@@ -5,9 +5,12 @@
 //
 // Required env : BUSINESS_BOT_TOKEN, OWNER_CHAT_ID, GROQ_API_KEY, GEMINI_API_KEY
 // Optional env : OWNER_NAME (default "Ananya"), GEMINI_MODEL (default
-//                "gemini-2.5-flash"), ANU_APP_URL, FIREBASE_API_KEY (appended as
-//                ?key= to Firestore REST calls), TELEGRAM_WEBHOOK_SECRET (checked
-//                against X-Telegram-Bot-Api-Secret-Token), ANU_DEBUG=1
+//                "gemini-2.5-flash"), CEREBRAS_API_KEY (3rd AI fallback),
+//                CEREBRAS_MODEL (default "llama-3.3-70b"), ANU_APP_URL,
+//                ANU_WEBHOOK_URL (overrides the webhook URL used by /webhook set),
+//                FIREBASE_API_KEY (appended as ?key= to Firestore REST calls),
+//                TELEGRAM_WEBHOOK_SECRET (checked against
+//                X-Telegram-Bot-Api-Secret-Token), ANU_DEBUG=1
 // ═══════════════════════════════════════════════════════════════════════════
 
 export const config = { maxDuration: 60 };
@@ -20,10 +23,25 @@ const GROQ_KEY = process.env.GROQ_API_KEY || '';
 const GEMINI_KEY = process.env.GEMINI_API_KEY || '';
 const GEMINI_MODEL = (process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim() || 'gemini-2.5-flash';
 const GROQ_MODEL = 'openai/gpt-oss-120b';
+const CEREBRAS_KEY = process.env.CEREBRAS_API_KEY || '';
+const CEREBRAS_MODEL = (process.env.CEREBRAS_MODEL || 'llama-3.3-70b').trim() || 'llama-3.3-70b';
+const CEREBRAS_URL = 'https://api.cerebras.ai/v1/chat/completions';
+const CEREBRAS_MODELS_URL = 'https://api.cerebras.ai/v1/models';
 const APP_URL = (process.env.ANU_APP_URL || '').trim();
 const FIREBASE_KEY = process.env.FIREBASE_API_KEY || '';
 const WEBHOOK_SECRET = process.env.TELEGRAM_WEBHOOK_SECRET || '';
 const DEBUG = process.env.ANU_DEBUG === '1';
+
+// Public URL Telegram should deliver updates to. Explicit env wins, then the
+// app URL, then the known production deployment. Used by /webhook set so the
+// webhook can be restored from Telegram itself if it is ever lost.
+function resolveWebhookUrl() {
+  const explicit = (process.env.ANU_WEBHOOK_URL || '').trim();
+  if (explicit) return explicit.replace(/\/$/, '');
+  if (APP_URL) return `${APP_URL.replace(/\/$/, '')}/api/business_bot`;
+  return 'https://anu-ai.vercel.app/api/business_bot';
+}
+const WEBHOOK_URL = resolveWebhookUrl();
 
 const PROJECT_ID = 'my-ai-eaf27';
 const FS_ROOT = `projects/${PROJECT_ID}/databases/(default)/documents`;
@@ -613,6 +631,20 @@ const RATE_LIMIT_REPLY = {
   english: "You're sending messages very quickly — please give me a minute and try again 🙏"
 };
 
+// Dedicated customer welcome for /start — answered directly, without an AI call,
+// so a first contact always gets a reply even if the AI providers are down.
+const WELCOME_REPLY = {
+  geez: (name) => `ሰላም ${name}! 👋 እኔ Anu ነኝ — የአናንያ AI assistant። መልእክትህን እኔ እመልስልሃለሁ። ምን ልርዳህ?`,
+  latin_amharic: (name) => `Selam ${name}! 👋 Ene Anu negn — ye Ananya AI assistant. Meliktehn ene emelisalehu. Min liridah?`,
+  english: (name) => `Hi ${name}! 👋 I'm Anu — Ananya's AI assistant. I'll reply to your messages here. How can I help?`
+};
+
+const CUSTOMER_HELP_REPLY = {
+  geez: 'እኔ Anu ነኝ — የአናንያ AI assistant። ጥያቄህን በቀጥታ ጽፈህ ላክልኝ፣ እኔ እመልስልሃለሁ። የአናንያን ማግኘት ከፈልግህ “አናንያን አግኝ” ብለህ ጽፍ።',
+  latin_amharic: "Ene Anu negn — ye Ananya AI assistant. Tiyak'ehin beketita tsiheh lakilign, ene emelisalehu. Ananyan magenyet kefelgeh 'Ananyan agign' bileh tsif.",
+  english: "I'm Anu — Ananya's AI assistant. Just type your question and I'll reply. If you need Ananya himself, write “I want to reach Ananya”."
+};
+
 // ───────────────────────────── CLASSIFICATION ─────────────────────────────
 const COMPLEX_KEYWORDS = /\b(explain|analy[sz]e|write|how does|why does|solve|calculate|translate|summari[sz]e|describe)\b/i;
 
@@ -732,12 +764,12 @@ function cleanReply(raw) {
 }
 
 async function callProvider(ctx, provider, messages, opts = {}) {
-  const isGemini = provider === 'gemini';
-  const key = isGemini ? GEMINI_KEY : GROQ_KEY;
+  const key = provider === 'gemini' ? GEMINI_KEY : provider === 'groq' ? GROQ_KEY : CEREBRAS_KEY;
   if (!key) throw new Error(`${provider} API key is missing`);
-  const url = isGemini ? GEMINI_URL : GROQ_URL;
+  const url = provider === 'gemini' ? GEMINI_URL : provider === 'groq' ? GROQ_URL : CEREBRAS_URL;
+  const model = provider === 'gemini' ? GEMINI_MODEL : provider === 'groq' ? GROQ_MODEL : CEREBRAS_MODEL;
   const base = {
-    model: isGemini ? GEMINI_MODEL : GROQ_MODEL,
+    model,
     messages,
     temperature: opts.temperature === undefined ? 0.7 : opts.temperature,
     max_tokens: opts.maxTokens || 1024
@@ -826,7 +858,8 @@ function toTextOnlyConversation(conv, photoNote) {
 }
 
 // Core AI strategy: photo → Gemini vision; complex → Gemini+Groq drafts → Gemini verify;
-// simple → Gemini; any failure degrades to the other provider. Returns text or null.
+// simple → Gemini; any failure degrades to the next provider (Groq, then Cerebras).
+// Returns text or null.
 async function generateAiReply(ctx, p) {
   const system = { role: 'system', content: buildSystemPrompt(p) };
   const hasImage = Boolean(p.image && p.image.b64);
@@ -841,18 +874,22 @@ async function generateAiReply(ctx, p) {
   const messages = [system, ...conv];
   const textOnly = [system, ...toTextOnlyConversation(conv, '(The customer sent a photo that you cannot see right now. Tell them kindly, and ask them to describe it or resend it.)')];
 
-  // 1) Photo → Gemini vision, then Groq text-only
+  // 1) Photo → Gemini vision, then Groq text-only, then Cerebras text-only
   if (hasImage) {
     const vision = await tryProvider(ctx, 'gemini', messages, { maxTokens: 1024 });
     if (vision) return vision;
-    return tryProvider(ctx, 'groq', textOnly, { maxTokens: 1024 });
+    const groqText = await tryProvider(ctx, 'groq', textOnly, { maxTokens: 1024 });
+    if (groqText) return groqText;
+    return tryProvider(ctx, 'cerebras', textOnly, { maxTokens: 1024 });
   }
 
-  // 2) Simple (or forced simple) → Gemini, then Groq
+  // 2) Simple (or forced simple) → Gemini, then Groq, then Cerebras
   if (!p.complex || p.forceSimple) {
     const g = await tryProvider(ctx, 'gemini', messages, { maxTokens: 1024 });
     if (g) return g;
-    return tryProvider(ctx, 'groq', messages, { maxTokens: 1024 });
+    const q = await tryProvider(ctx, 'groq', messages, { maxTokens: 1024 });
+    if (q) return q;
+    return tryProvider(ctx, 'cerebras', messages, { maxTokens: 1024 });
   }
 
   // 3) Complex → parallel drafts, then Gemini verifies & synthesizes
@@ -860,7 +897,10 @@ async function generateAiReply(ctx, p) {
     tryProvider(ctx, 'gemini', messages, { maxTokens: 1200 }),
     tryProvider(ctx, 'groq', messages, { maxTokens: 1200 })
   ]);
-  if (!draftG && !draftQ) return null;
+  if (!draftG && !draftQ) {
+    // Both main providers failed — one last try with Cerebras before giving up.
+    return tryProvider(ctx, 'cerebras', messages, { maxTokens: 1200 });
+  }
   if (!draftG || !draftQ) return draftG || draftQ; // graceful degradation: only one provider answered
 
   const customerText = lastUserText(conv);
@@ -926,6 +966,25 @@ async function notifyOwner(chatId, bizConnId, firstName, originalText, reply) {
   await sendText(OWNER_ID, html, { html: true });
 }
 
+// Alert the owner when every AI provider failed for a customer (throttled to
+// one alert per 10 minutes per instance, so a provider outage does not spam).
+let lastAiFailAlertAt = 0;
+async function notifyAiFailure(chatId, firstName, userText) {
+  if (!OWNER_ID) return;
+  const now = Date.now();
+  if (now - lastAiFailAlertAt < 10 * 60 * 1000) return;
+  lastAiFailAlertAt = now;
+  const providers = ['Gemini', 'Groq', ...(CEREBRAS_KEY ? ['Cerebras'] : [])].join(', ');
+  await sendAdmin(
+    OWNER_ID,
+    `⚠️ <b>AI failure</b> — ${esc(providers)} all failed.\n` +
+    `🆔 Chat: <code>${esc(chatId)}</code>\n` +
+    `👤 ${esc(clip(firstName, 60))}\n` +
+    `💬 <i>"${esc(clip(userText || '', 200))}"</i>\n\n` +
+    `The customer got a fallback reply. Check API keys / quotas, or run /health.`
+  );
+}
+
 // ───────────────────────────── CUSTOMER FLOW ──────────────────────────────
 async function typeAndWait(ctx, chatId, bizConnId, reply) {
   let delay = Math.max(5000, Math.min(reply.length * 30, 9000));
@@ -967,6 +1026,39 @@ async function customerFlow(ctx, { chatId, bizConnId, message, updateId, edited 
     }
     if (Number.isFinite(updateId) && chatDoc.recentUpdates.includes(updateId)) {
       console.log('[Anu] duplicate update ignored');
+      return;
+    }
+
+    // ── /start and /help from a customer get a direct welcome (no AI call) ──
+    // A first contact must always get a reply, even if every AI provider is down.
+    const cmdMatch = /^\/([a-zA-Z_]+)(?:@\w+)?\s*$/.exec(userText);
+    const cmd = cmdMatch ? cmdMatch[1].toLowerCase() : '';
+    if ((cmd === 'start' || cmd === 'help') && !hasPhoto && !edited) {
+      const priorUsers = (chatDoc.messages || []).filter(m => m.role === 'user').slice(-2).map(m => normalizeForCompare(m.content));
+      const normCmd = normalizeForCompare(userText);
+      if (priorUsers.length === 2 && priorUsers.every(x => x === normCmd)) {
+        console.log('[Anu] repeated customer command ignored');
+        return;
+      }
+      const welcome = cmd === 'start'
+        ? (WELCOME_REPLY[lang] || WELCOME_REPLY.english)(firstName)
+        : (CUSTOMER_HELP_REPLY[lang] || CUSTOMER_HELP_REPLY.english);
+      try {
+        await sendText(chatId, PREFIX + welcome, { bizConnId, replyTo: message.message_id });
+        const now = Date.now();
+        const isNewToday = chatDoc.ok && (!chatDoc.updatedAt || addisDate(chatDoc.updatedAt) !== todayStr());
+        await Promise.allSettled([
+          claimUpdate(chatKey, updateId, chatDoc.recentUpdates, bizConnId),
+          chatDoc.ok
+            ? saveMemory(chatKey, [...chatDoc.messages, { role: 'user', content: userText, ts: now }, { role: 'assistant', content: welcome, ts: now + 1 }].slice(-MAX_HISTORY))
+            : Promise.resolve(),
+          setIntroduced(chatKey, firstName),
+          bumpAnalytics({ messages: 1, conversations: isNewToday ? 1 : 0 })
+        ]);
+        console.log(`[Anu] customer /${cmd} welcome sent`);
+      } catch (e) {
+        logErr('customer welcome', e);
+      }
       return;
     }
 
@@ -1080,6 +1172,9 @@ async function customerFlow(ctx, { chatId, bizConnId, message, updateId, edited 
       console.error(`[Anu] using fallback reply (${reason})`);
       reply = FALLBACK_REPLY[lang] || FALLBACK_REPLY.english;
       usedFallback = true;
+      if (reason === 'ai_failed') {
+        await notifyAiFailure(chatId, firstName, userText);
+      }
     }
 
     // ── typing indicator + send ──
@@ -1154,6 +1249,8 @@ function helpText() {
     `/broadcast &lt;text&gt; — message all known chats\n` +
     `/export &lt;chatId&gt; — memory as JSON file\n` +
     `/health — check services\n` +
+    `/webhook — webhook status\n` +
+    `/webhook set — (re)set the webhook\n` +
     `/help — this list\n\n` +
     `↩️ Or reply to any notification to answer the customer directly.`
   );
@@ -1171,10 +1268,12 @@ async function buildDashboard() {
     `📢 Daily Status: ${status ? 'Set ✅' : 'None'}\n\n` +
     `━━━ <b>PROVIDERS</b> ━━━\n` +
     `${GEMINI_KEY ? '✅' : '❌'} Gemini API\n` +
-    `${GROQ_KEY ? '✅' : '❌'} Groq API\n\n` +
+    `${GROQ_KEY ? '✅' : '❌'} Groq API\n` +
+    `${CEREBRAS_KEY ? '✅' : '➖'} Cerebras API${CEREBRAS_KEY ? '' : ' (optional 3rd fallback)'}\n\n` +
     `━━━ <b>MODELS</b> ━━━\n` +
     `🌟 Gemini: ${esc(GEMINI_MODEL)}\n` +
     `🧠 Groq Master: ${esc(GROQ_MODEL)}\n` +
+    `⚡ Cerebras: ${esc(CEREBRAS_MODEL)}\n` +
     `👁️ Vision: ${esc(GEMINI_MODEL)}\n\n` +
     `━━━ <b>TODAY</b> ━━━\n` +
     `💬 Messages: ${stats.messages}\n` +
@@ -1185,7 +1284,7 @@ async function buildDashboard() {
     `━━━ <b>SYSTEM</b> ━━━\n` +
     `💾 Memory: Firebase (${MAX_HISTORY}/chat)\n` +
     `⏱️ Typing delay: 5-9s\n` +
-    `🔗 Chain: Gemini + Groq → Verify`
+    `🔗 Chain: Gemini → Groq → Cerebras`
   );
 }
 
@@ -1201,6 +1300,7 @@ function dashboardKeyboard() {
     ],
     [
       { text: '🩺 Health', callback_data: 'cmd_health' },
+      { text: '🔗 Webhook', callback_data: 'cmd_webhook' },
       { text: '❓ Help', callback_data: 'cmd_help' }
     ]
   ];
@@ -1233,6 +1333,12 @@ async function healthReport() {
           if (!r.ok) throw new Error(`HTTP ${r.status}`);
         })
       : { ok: false, ms: 0, err: 'key missing' },
+    CEREBRAS_KEY
+      ? timedCheck(async () => {
+          const r = await httpRequest(CEREBRAS_MODELS_URL, bearer(CEREBRAS_KEY), 8000);
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        })
+      : { ok: false, ms: 0, err: 'key missing (optional)' },
     timedCheck(async () => {
       await fsGet('bot_settings/global');
     }),
@@ -1245,8 +1351,9 @@ async function healthReport() {
     `🩺 <b>Service Health</b>\n\n` +
     `${line('Gemini API', checks[0])}\n` +
     `${line('Groq API', checks[1])}\n` +
-    `${line('Firestore', checks[2])}\n` +
-    `${line('Telegram', checks[3])}`
+    `${line('Cerebras API', checks[2])}\n` +
+    `${line('Firestore', checks[3])}\n` +
+    `${line('Telegram', checks[4])}`
   );
 }
 
@@ -1268,6 +1375,59 @@ async function runBroadcast(chatId, text) {
     await sleep(120);
   }
   await sendAdmin(chatId, `📣 <b>Broadcast finished</b>\n✅ Sent: ${sent}\n❌ Failed: ${failed}`);
+}
+
+// Owner-only: check or (re)set the Telegram webhook from inside Telegram.
+// This is the self-repair for the 2026-11-28 outage, when the webhook had
+// never been set and Anu went silent with no visible error anywhere.
+async function handleWebhookCommand(ctx, chatId, args) {
+  const sub = String(args || '').trim().toLowerCase();
+  if (sub === 'set') {
+    try {
+      const payload = {
+        url: WEBHOOK_URL,
+        allowed_updates: ['message', 'edited_message', 'callback_query', 'business_connection', 'business_message', 'edited_business_message']
+      };
+      if (WEBHOOK_SECRET) payload.secret_token = WEBHOOK_SECRET;
+      await tgCall('setWebhook', payload, { retries: 1, timeoutMs: 10000 });
+      await sendAdmin(
+        chatId,
+        `✅ <b>Webhook set</b>\n🔗 <code>${esc(WEBHOOK_URL)}</code>\n${WEBHOOK_SECRET ? '🔐 Secret token: set ✅' : '🔐 Secret token: not set'}\n\nSend /webhook to verify.`
+      );
+    } catch (e) {
+      logErr('webhook set', e);
+      await sendAdmin(chatId, `❌ Webhook set failed: ${esc(clip(redact((e && e.message) || 'unknown error'), 200))}`);
+    }
+    return;
+  }
+  if (sub === 'delete' || sub === 'off') {
+    try {
+      await tgCall('deleteWebhook', { drop_pending_updates: false }, { retries: 1, timeoutMs: 10000 });
+      await sendAdmin(chatId, '🗑️ Webhook deleted. Anu will stop receiving updates until you run /webhook set.');
+    } catch (e) {
+      logErr('webhook delete', e);
+      await sendAdmin(chatId, `❌ Webhook delete failed: ${esc(clip(redact((e && e.message) || 'unknown error'), 200))}`);
+    }
+    return;
+  }
+  try {
+    const info = await tgCall('getWebhookInfo', {}, { retries: 1, timeoutMs: 10000 });
+    const url = (info && info.url) || '';
+    const pending = info && typeof info.pending_update_count === 'number' ? info.pending_update_count : 0;
+    const lastErr = info && info.last_error_message
+      ? `⚠️ Last error: ${esc(clip(String(info.last_error_message), 200))}`
+      : '✅ No recent delivery errors';
+    const hint = url
+      ? `Expected URL:\n<code>${esc(WEBHOOK_URL)}</code>${url === WEBHOOK_URL ? ' ✅ matches' : ' ⚠️ MISMATCH — run /webhook set'}`
+      : 'Set it with /webhook set';
+    await sendAdmin(
+      chatId,
+      `🔗 <b>Webhook status</b>\n\nURL: ${url ? `<code>${esc(url)}</code>` : '<b>NOT SET ❌</b>'}\nPending updates: ${pending}\n${lastErr}\n\n${hint}`
+    );
+  } catch (e) {
+    logErr('webhook status', e);
+    await sendAdmin(chatId, `❌ Could not read webhook status: ${esc(clip(redact((e && e.message) || 'unknown error'), 200))}`);
+  }
 }
 
 async function runAdminCommand(ctx, chatId, rawText, { withKeyboard = false } = {}) {
@@ -1397,6 +1557,10 @@ async function runAdminCommand(ctx, chatId, rawText, { withKeyboard = false } = 
         await sendAdmin(chatId, await healthReport());
         break;
       }
+      case 'webhook': {
+        await handleWebhookCommand(ctx, chatId, args);
+        break;
+      }
       default: {
         await sendAdmin(chatId, `❓ Unknown command <code>/${esc(cmd)}</code>. Send /help.`);
       }
@@ -1467,11 +1631,29 @@ async function handleCallback(ctx, cq) {
     cmd_stats: '/stats',
     cmd_status: '/status',
     cmd_health: '/health',
+    cmd_webhook: '/webhook',
     cmd_help: '/help'
   };
   const command = map[String(cq.data || '')];
   if (!command) return;
   await runAdminCommand(ctx, chatId, command, { withKeyboard: true });
+}
+
+// Telegram sends this when the business connection is created or removed.
+// Tell the owner immediately — a removed connection means Anu can no longer
+// reply on his behalf, and silence is the worst way to find out.
+async function handleBusinessConnection(ctx, bc) {
+  const enabled = Boolean(bc && bc.is_enabled);
+  const name = (bc && bc.user && bc.user.first_name) || '';
+  const connId = (bc && bc.id) || '';
+  console.log(`[Anu] business_connection ${enabled ? 'enabled' : 'disabled'} id=${connId}`);
+  if (!OWNER_ID) return;
+  await sendAdmin(
+    OWNER_ID,
+    enabled
+      ? `✅ <b>Business connection enabled</b>${name ? ` — ${esc(name)}` : ''}\nAnu can now reply on your behalf.`
+      : `⚠️ <b>Business connection disabled</b>${name ? ` — ${esc(name)}` : ''}\nAnu can no longer reply on your behalf. Reconnect it in Telegram Settings → Telegram Business → Chatbots.`
+  );
 }
 
 // ───────────────────────────── ROUTING ────────────────────────────────────
@@ -1520,6 +1702,10 @@ async function routeUpdate(ctx, update) {
     await handleCallback(ctx, update.callback_query);
     return;
   }
+  if (update.business_connection) {
+    await handleBusinessConnection(ctx, update.business_connection);
+    return;
+  }
   const bm = update.business_message || update.edited_business_message;
   if (bm) {
     await handleBusinessMessage(ctx, update, bm, Boolean(update.edited_business_message));
@@ -1538,6 +1724,23 @@ export default async function handler(req, res) {
   const ctx = { startedAt: Date.now() };
   try {
     if (!req || req.method !== 'POST') {
+      // GET ?health=1 — deployment check without exposing any secret value.
+      const q = (req && req.query) || {};
+      if (req && req.method === 'GET' && (q.health === '1' || q.health === 'true')) {
+        return res.status(200).json({
+          ok: true,
+          env: {
+            botToken: Boolean(BOT_TOKEN),
+            ownerId: Boolean(OWNER_ID),
+            gemini: Boolean(GEMINI_KEY),
+            groq: Boolean(GROQ_KEY),
+            cerebras: Boolean(CEREBRAS_KEY),
+            firebase: Boolean(FIREBASE_KEY),
+            webhookSecret: Boolean(WEBHOOK_SECRET)
+          },
+          webhookUrl: WEBHOOK_URL
+        });
+      }
       return res.status(200).json({ ok: true });
     }
     if (WEBHOOK_SECRET) {
