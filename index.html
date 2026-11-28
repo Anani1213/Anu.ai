@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="theme-color" content="#0A0B10" />
 <title>Anu AI — Neural Intelligence Platform</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2064%2064%27%3E%3Cpath%20d%3D%27M9%2059%20C13%2041%2019%2020%2032%205%20C45%2020%2051%2041%2055%2059%27%20fill%3D%27none%27%20stroke%3D%27%2300F2FE%27%20stroke-width%3D%277%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%2F%3E%3Cpath%20d%3D%27M32%2019%20L34%2031%20L45%2033%20L34%2036%20L32%2048%20L30%2036%20L19%2033%20L30%2031%20Z%27%20fill%3D%27%2300C8FF%27%2F%3E%3Ccircle%20cx%3D%2732%27%20cy%3D%2733%27%20r%3D%273%27%20fill%3D%27%23fff%27%2F%3E%3C%2Fsvg%3E">
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -91,85 +92,120 @@ input,textarea,select{ font-family:inherit; }
 }
 
 /* ============================================================
-   NEURAL EYE LOGO
+   ANU LOGO — pure inline SVG, no photo at all (v8)
+   The mark is rebuilt in code from the reference photo: one
+   continuous neon stroke forms the A (two arcs meeting at the
+   apex), a 4-point star with a white core sits at the centre
+   (the living eye), and two tilted orbital rings sweep around
+   it. Every logo is an inline <svg class="anu-logo"> — produced
+   by anuLogoSVG() in JS or inlined in the HTML — and every
+   instance references the permanent defs block (#anuGrad,
+   #starGrad, #ringGrad, #logoGlow, #ringClip) placed right after
+   #bgGlow. Never move those defs inside #splash: boot removes
+   the splash and the logos would go invisible (the v1 bug).
+   Variants: .logo--sting (splash / auth / hero orb — full life:
+   stroke draw-in, star pop, blinking eye) and .logo--calm
+   (sidebar / avatars / dashboard — breathe only).
    ============================================================ */
-.anu-logo{
-  display:block; overflow:visible;
-  filter:drop-shadow(0 0 10px rgba(0,242,254,.38)) drop-shadow(0 0 32px rgba(0,255,198,.13));
-}
-.anu-logo .line{
-  fill:none; stroke:url(#anuGrad); stroke-width:7;
+.anu-logo{ display:block; overflow:visible; animation:logoBreathe 3s ease-in-out infinite; }
+.anu-logo .logo-arc{
+  fill:none; stroke:url(#anuGrad); stroke-width:17;
   stroke-linecap:round; stroke-linejoin:round;
 }
-.anu-logo .line--bar{ stroke-width:6; }
-.anu-logo .logo-shimmer path{
-  fill:none; stroke:#FFFFFF; stroke-width:7; stroke-linecap:round;
-  opacity:0; stroke-dasharray:14 100;
-  animation:shimmer 2.2s cubic-bezier(.55,0,.45,1) .85s infinite;
+.anu-logo .logo-star{ fill:url(#starGrad); stroke:rgba(255,255,255,.35); stroke-width:1; }
+.anu-logo .logo-core{ fill:#fff; }
+.anu-logo .logo-halo{ fill:none; stroke:#00FFC6; stroke-width:1.2; opacity:.3; }
+.anu-logo .logo-ring{ fill:none; stroke:url(#ringGrad); }
+.anu-logo .logo-ring--back{ stroke-width:2; opacity:.45; }
+.anu-logo .logo-ring--front{ stroke-width:2.6; opacity:.95; }
+/* SVG transform origin for the eye groups and the rings */
+.anu-logo .eye-drift, .anu-logo .eye-blink, .anu-logo .eye-pulse,
+.anu-logo .logo-eye, .anu-logo .logo-halo, .anu-logo .logo-ring{
+  transform-box:fill-box; transform-origin:center;
 }
-.anu-logo .logo-shimmer path:nth-child(2){ animation-delay:1s; }
-.anu-logo .logo-shimmer path:nth-child(3){ animation-delay:1.15s; stroke-width:6; }
-@keyframes shimmer{
-  0%  { stroke-dashoffset:114; opacity:0; }
-  10% { opacity:.95; } 80% { opacity:.95; }
+/* ---- TILE GLOWS (unchanged from v4–v7) ---- */
+@keyframes orbGlow{
+  0%,100%{ box-shadow:0 0 70px -12px rgba(0,242,254,.62), 0 0 110px -30px rgba(139,124,255,.55), inset 0 0 44px -12px rgba(0,255,198,.34); }
+  50%{ box-shadow:0 0 95px -8px rgba(0,242,254,.85), 0 0 145px -26px rgba(139,124,255,.78), inset 0 0 56px -10px rgba(0,255,198,.48); }
+}
+@keyframes orbRingSpin{ to{ transform:rotate(360deg); } }
+@keyframes authGlow{
+  0%,100%{ box-shadow:0 0 44px -8px rgba(0,242,254,.55), inset 0 0 0 1px rgba(0,242,254,.14); }
+  50%{ box-shadow:0 0 66px -4px rgba(0,242,254,.9), 0 0 96px -20px rgba(0,255,198,.55), inset 0 0 0 1px rgba(0,242,254,.24); }
+}
+@keyframes sideGlow{
+  0%,100%{ box-shadow:0 0 22px -6px rgba(0,242,254,.5), inset 0 0 0 1px rgba(0,242,254,.12); }
+  50%{ box-shadow:0 0 34px -4px rgba(0,242,254,.78), inset 0 0 0 1px rgba(0,242,254,.22); }
+}
+@keyframes avatarGlow{
+  0%,100%{ box-shadow:0 0 24px -8px rgba(0,242,254,.5); }
+  50%{ box-shadow:0 0 32px -6px rgba(0,242,254,.68); }
+}
+/* ---- LIVING EYE — the original eye, on the SVG star itself ----
+   Same timings as the original SVG logo and v6: drift looks around
+   (5.5s), blink winks (3.6s), pulse breathes (3s), halo breathes
+   (2.4s), core glows (2s). Nested groups so each motion composes
+   on its own transform: drift > blink > pulse. */
+.logo--sting .eye-drift{ animation:irisDrift 5.5s ease-in-out var(--eye-delay,.8s) infinite; }
+.logo--sting .eye-blink{ animation:eyeBlink 3.6s cubic-bezier(.4,0,.2,1) var(--eye-delay,.8s) infinite; }
+.logo--sting .eye-pulse{ animation:eyePulse 3s ease-in-out var(--eye-delay,.8s) infinite; }
+.logo--sting .logo-core{ animation:coreGlow 2s ease-in-out var(--eye-delay,.8s) infinite; }
+.logo--sting .logo-halo{ animation:haloPulse 2.4s ease-in-out var(--eye-delay,.8s) infinite; }
+/* stagger the winks so the three big logos don't all blink at once */
+.splash__logo{ --eye-delay:.4s; }
+.auth-brand__mark{ --eye-delay:1.2s; }
+/* ---- ENTRANCE STING — the A draws itself, the star pops, rings sweep in ---- */
+.logo--sting .logo-arc{
+  stroke-dasharray:100; stroke-dashoffset:100;
+  animation:arcDraw 1.1s cubic-bezier(.4,0,.2,1) .15s forwards;
+}
+@keyframes arcDraw{ to{ stroke-dashoffset:0; } }
+.logo--sting .logo-eye{ animation:starPop .7s cubic-bezier(.2,1.4,.4,1) .55s both; }
+@keyframes starPop{
+  0%{ transform:scale(0); opacity:0; }
+  60%{ transform:scale(1.35); opacity:1; }
+  100%{ transform:scale(1); opacity:1; }
+}
+.logo--sting .logo-ring{ animation:ringSway 9s ease-in-out .9s infinite, ringIn .9s ease-out .6s both; }
+.logo--sting .logo-ring--front{ animation-duration:11s; }
+.logo--calm .logo-ring{ animation:ringSway 11s ease-in-out infinite; }
+@keyframes ringIn{ from{ opacity:0; } }
+@keyframes ringSway{ 0%,100%{ transform:rotate(-2deg); } 50%{ transform:rotate(2deg); } }
+/* ---- SHIMMER — a white highlight travelling along the A strokes ---- */
+.anu-logo .logo-shimmer path{
+  fill:none; stroke:#fff; stroke-width:17; stroke-linecap:round;
+  opacity:0; stroke-dasharray:14 100;
+  animation:shimmerSweep 2.2s cubic-bezier(.55,0,.45,1) .85s infinite;
+}
+@keyframes shimmerSweep{
+  0%{ stroke-dashoffset:114; opacity:0; }
+  10%{ opacity:.9; } 80%{ opacity:.9; }
   100%{ stroke-dashoffset:14; opacity:0; }
 }
-.anu-logo .eye-pulse{
-  transform-box:fill-box; transform-origin:center;
-  animation:eyePulse 3s ease-in-out .8s infinite;
-}
+.logo--calm .logo-shimmer path{ animation-duration:7s; animation-delay:3s; }
+/* ---- EYE KEYFRAMES (original timings) ---- */
 @keyframes eyePulse{ 0%,100%{ transform:scale(1); } 50%{ transform:scale(1.045); } }
-.anu-logo .eye-blink{
-  transform-box:fill-box; transform-origin:center;
-  animation:blink 3.6s cubic-bezier(.4,0,.2,1) .8s infinite;
-}
-@keyframes blink{
+@keyframes eyeBlink{
   0%,4%{ transform:scaleY(1); } 8%{ transform:scaleY(.06); }
   12%{ transform:scaleY(1); } 100%{ transform:scaleY(1); }
-}
-.anu-logo .eye-diamond{
-  fill:rgba(0,242,254,.18); stroke:url(#anuGradSoft);
-  stroke-width:2.4; stroke-linejoin:round;
-  filter:drop-shadow(0 0 4px rgba(0,242,254,.55));
-}
-.anu-logo .eye-iris{
-  transform-box:fill-box;
-  animation:irisDrift 5.5s ease-in-out .8s infinite;
 }
 @keyframes irisDrift{
   0%{ transform:translate(0,0); } 25%{ transform:translate(-4px,1px); }
   50%{ transform:translate(0,-1px); } 75%{ transform:translate(4px,1px); }
   100%{ transform:translate(0,0); }
 }
-.anu-logo .iris-halo{
-  fill:var(--cyan); opacity:.55;
-  transform-box:fill-box; transform-origin:center;
-  animation:haloPulse 2.4s ease-in-out .8s infinite;
-}
 @keyframes haloPulse{
-  0%,100%{ transform:scale(1); opacity:.55; }
+  0%,100%{ transform:scale(1); opacity:.3; }
   50%{ transform:scale(1.9); opacity:.08; }
 }
-.anu-logo .iris-ring{ fill:none; stroke:var(--mint); stroke-width:1.6; opacity:.95; }
-.anu-logo .iris-dot{
-  fill:#FFFFFF;
-  animation:dotGlow 2s ease-in-out .8s infinite;
+@keyframes coreGlow{
+  0%,100%{ filter:drop-shadow(0 0 3px #fff) drop-shadow(0 0 8px rgba(0,242,254,.9)); }
+  50%{ filter:drop-shadow(0 0 5px #fff) drop-shadow(0 0 14px rgba(0,255,198,1)); }
 }
-@keyframes dotGlow{
-  0%,100%{ filter:drop-shadow(0 0 4px #fff) drop-shadow(0 0 9px rgba(0,242,254,.95)); }
-  50%{ filter:drop-shadow(0 0 6px #fff) drop-shadow(0 0 16px rgba(0,255,198,1)); }
+@keyframes logoBreathe{
+  0%,100%{ transform:scale(1); } 50%{ transform:scale(1.03); }
 }
-.anu-logo.compact .logo-shimmer{ display:none; }
-.anu-logo.compact .line{ stroke-width:9; }
-.anu-logo.compact .line--bar{ stroke-width:8; }
-.anu-logo.compact .eye-diamond{
-  fill:rgba(0,242,254,.32); stroke-width:3.2;
-  filter:drop-shadow(0 0 5px rgba(0,242,254,.85));
-}
-.anu-logo.compact .iris-halo{ opacity:.75; }
-.anu-logo.compact .iris-ring{ stroke-width:2.4; opacity:1; }
-.anu-logo.compact .iris-dot{ r:4.2; }
-.anu-logo.compact .eye-pulse{ animation-duration:2.6s; }
+
 
 /* ============================================================
    SPLASH
@@ -196,22 +232,26 @@ input,textarea,select{ font-family:inherit; }
 }
 .splash__logo{
   position:relative;
-  animation:logoIn 800ms cubic-bezier(.22,1,.36,1) both;
+  width:clamp(148px,38vw,200px); aspect-ratio:1/1;
+  display:grid; place-items:center;
+  animation:logoIn 1s cubic-bezier(.22,1,.36,1) both;
 }
 .splash__logo::before{
   content:''; position:absolute; inset:-22px; border-radius:50%;
   background:conic-gradient(from 0deg, transparent 0deg, rgba(0,242,254,.55) 90deg, rgba(0,255,198,.45) 180deg, transparent 270deg);
   -webkit-mask:radial-gradient(circle, transparent 62%, #000 63%);
   mask:radial-gradient(circle, transparent 62%, #000 63%);
-  animation:splashRing 3.2s linear infinite; opacity:.8;
+  animation:splashRing 6s linear infinite, ringIn 1s ease-out .1s both; opacity:.8;
 }
 @keyframes splashRing{ to{ transform:rotate(360deg); } }
+@keyframes ringIn{ from{ opacity:0; } }
 @keyframes logoIn{
-  0%{ opacity:0; transform:scale(.8); filter:brightness(.35); }
-  55%{ opacity:1; filter:brightness(1.75); }
+  0%{ opacity:0; transform:scale(.82); filter:brightness(.3); }
+  45%{ opacity:1; filter:brightness(1.9); }
+  70%{ filter:brightness(1.15); }
   100%{ opacity:1; transform:scale(1); filter:brightness(1); }
 }
-.splash__logo .anu-logo{ width:clamp(148px,38vw,200px); height:auto; aspect-ratio:1/1; }
+.splash__logo .anu-logo{ width:100%; height:auto; }
 .splash__word{
   position:relative; margin-top:28px;
   font-family:var(--font-display);
@@ -265,8 +305,14 @@ input,textarea,select{ font-family:inherit; }
   background:radial-gradient(circle at center, rgba(0,242,254,.18) 0%, rgba(0,255,198,.06) 48%, transparent 78%);
   border-radius:26px;
   box-shadow:0 0 44px -8px rgba(0,242,254,.55), inset 0 0 0 1px rgba(0,242,254,.14);
+  animation:authGlow 4.5s ease-in-out infinite, markIn 1s cubic-bezier(.22,1,.36,1) both;
 }
-.auth-brand__mark .anu-logo{ width:84px; height:84px; }
+@keyframes markIn{
+  0%{ opacity:0; filter:brightness(.4); }
+  55%{ opacity:1; filter:brightness(1.55); }
+  100%{ opacity:1; filter:brightness(1); }
+}
+.auth-brand__mark .anu-logo{ width:84px; height:auto; }
 .auth-brand__name{
   margin:18px 0 6px; font-family:var(--font-display);
   font-size:27px; font-weight:800; letter-spacing:-.03em;
@@ -422,8 +468,9 @@ input,textarea,select{ font-family:inherit; }
   background:radial-gradient(circle at center, rgba(0,242,254,.18) 0%, rgba(0,255,198,.06) 50%, transparent 78%);
   border-radius:14px;
   box-shadow:0 0 22px -6px rgba(0,242,254,.5), inset 0 0 0 1px rgba(0,242,254,.12);
+  animation:sideGlow 5s ease-in-out infinite;
 }
-.side-brand__logo .anu-logo{ width:42px; height:42px; }
+.side-brand__logo .anu-logo{ width:42px; height:auto; }
 .side-brand__meta{ flex:1; min-width:0; }
 .side-brand__name{
   font-family:var(--font-display);
@@ -590,15 +637,16 @@ input,textarea,select{ font-family:inherit; }
   background:radial-gradient(circle at center, rgba(0,242,254,.18) 0%, rgba(0,255,198,.06) 55%, transparent 82%);
   position:relative; margin-top:2px;
   box-shadow:0 0 24px -8px rgba(0,242,254,.5);
+  animation:avatarGlow 5s ease-in-out infinite;
 }
-.msg-avatar .anu-logo{ width:40px; height:40px; }
-.msg-body{ flex:1; min-width:0; }
+.msg-avatar .anu-logo{ width:40px; height:auto; }
+.msg-body{ flex:1; min-width:0; max-width:640px; }
 .user-bubble{
   max-width:85%; padding:13px 17px;
   border-radius:20px 20px 6px 20px;
   background:linear-gradient(135deg, rgba(0,242,254,.15), rgba(0,255,198,.10));
   border:1px solid rgba(0,242,254,.24);
-  color:var(--crystal); font-size:14.8px; line-height:1.68;
+  color:var(--crystal); font-size:14.8px; font-weight:500; line-height:1.68;
   white-space:pre-wrap; word-break:break-word;
   box-shadow:0 10px 30px -18px rgba(0,242,254,.6);
 }
@@ -663,7 +711,7 @@ input,textarea,select{ font-family:inherit; }
 }
 .reason-steps li.done{ color:#A9B0BF; }
 
-.prose{ font-size:15px; line-height:1.78; color:#E7E9EE; word-break:break-word; }
+.prose{ font-size:15.5px; font-weight:500; line-height:1.7; color:#EDEFF3; word-break:break-word; }
 .prose > *:first-child{ margin-top:0 !important; }
 .prose > *:last-child{ margin-bottom:0 !important; }
 .prose p{ margin:0 0 13px; }
@@ -823,7 +871,12 @@ input,textarea,select{ font-family:inherit; }
   position:relative;
   background:radial-gradient(circle at center, rgba(0,242,254,.28) 0%, rgba(0,255,198,.12) 50%, rgba(139,124,255,.10) 78%, transparent 88%);
   box-shadow:0 0 70px -12px rgba(0,242,254,.62), 0 0 110px -30px rgba(139,124,255,.55), inset 0 0 44px -12px rgba(0,255,198,.34);
-  animation:orbFloat 6s ease-in-out infinite;
+  animation:orbFloat 6s ease-in-out infinite, orbGlow 4.5s ease-in-out infinite, orbIn 1s cubic-bezier(.22,1,.36,1) both;
+}
+@keyframes orbIn{
+  0%{ opacity:0; filter:brightness(.35); }
+  55%{ opacity:1; filter:brightness(1.6); }
+  100%{ opacity:1; filter:brightness(1); }
 }
 .welcome-orb::after{
   content:''; position:absolute; inset:-2px; border-radius:36px; padding:2px;
@@ -833,6 +886,7 @@ input,textarea,select{ font-family:inherit; }
   mask:linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   mask-composite:exclude;
   opacity:.9; pointer-events:none;
+  animation:orbRingSpin 14s linear infinite, ringIn 1.1s ease-out .15s both;
 }
 .welcome-orb::before{
   content:''; position:absolute; inset:-14px; border-radius:38px;
@@ -842,7 +896,7 @@ input,textarea,select{ font-family:inherit; }
 @keyframes orbFloat{
   0%,100%{ transform:translateY(0); } 50%{ transform:translateY(-7px); }
 }
-.welcome-orb .anu-logo{ width:104px; height:104px; }
+.welcome-orb .anu-logo{ width:104px; height:auto; }
 .welcome-title{
   margin:0 0 12px; font-family:var(--font-display);
   font-size:38px; font-weight:800; letter-spacing:-.035em; line-height:1.14;
@@ -1042,10 +1096,15 @@ input,textarea,select{ font-family:inherit; }
     animation-duration:.001ms !important; animation-iteration-count:1 !important;
     transition-duration:.001ms !important;
   }
-  .splash__glow, .anu-logo .eye-pulse, .anu-logo .eye-blink,
-  .anu-logo .eye-iris, .anu-logo .iris-halo, .anu-logo .iris-dot,
-  .anu-logo .logo-shimmer path, #bgGlow::after, .splash__logo::before,
-  .welcome-orb{ animation:none !important; }
+  .splash__glow, #bgGlow::after, .splash__logo::before,
+  .welcome-orb, .welcome-orb::after, .splash__logo,
+  .auth-brand__mark,
+  .side-brand__logo,
+  .msg-avatar, .tool-btn.recording,
+  svg.anu-logo, .anu-logo .logo-arc, .anu-logo .logo-ring,
+  .anu-logo .logo-shimmer path, .anu-logo .logo-eye,
+  .anu-logo .eye-drift, .anu-logo .eye-blink, .anu-logo .eye-pulse,
+  .anu-logo .logo-core, .anu-logo .logo-halo{ animation:none !important; }
 }
 @media (max-width:640px){
   .sugg-grid{ grid-template-columns:1fr; }
@@ -1057,15 +1116,15 @@ input,textarea,select{ font-family:inherit; }
   .auth-card{ padding:28px 21px 24px; border-radius:24px; }
   .auth-brand__name{ font-size:24px; }
   .auth-brand__mark{ width:76px; height:76px; }
-  .auth-brand__mark .anu-logo{ width:76px; height:76px; }
+  .auth-brand__mark .anu-logo{ width:76px; height:auto; }
   #messages{ padding:22px 14px 14px; }
   #composerWrap{ padding:8px 12px calc(12px + env(safe-area-inset-bottom, 0px)); }
   .msg{ gap:11px; margin-bottom:24px; }
   .msg-avatar{ width:34px; height:34px; }
-  .msg-avatar .anu-logo{ width:34px; height:34px; }
+  .msg-avatar .anu-logo{ width:34px; height:auto; }
   .welcome-orb{ width:88px; height:88px; }
-  .welcome-orb .anu-logo{ width:88px; height:88px; }
-  .welcome-sub{ font-size:13.8px; }
+  .welcome-orb .anu-logo{ width:88px; height:auto; }
+    .welcome-sub{ font-size:13.8px; }
   .dropdown{ min-width:0; width:calc(100vw - 32px); left:50%; transform:translateX(-50%); }
   #mainHeader{ padding:0 12px; gap:8px; }
   .model-btn{ padding:9px 11px; font-size:13px; }
@@ -1073,66 +1132,119 @@ input,textarea,select{ font-family:inherit; }
   .modal-body{ padding:18px 18px 22px; }
   .modal-head{ padding:18px 18px 14px; }
 }
+/* ============================================================
+   DASHBOARD · MESSAGE ACTIONS · VOICE
+   ============================================================ */
+.dash-nav{
+  display:flex; align-items:center; gap:10px;
+  width:calc(100% - 28px); margin:2px 14px 8px;
+  min-height:44px; padding:11px 15px; border-radius:13px; cursor:pointer;
+  background:transparent; border:1px solid transparent;
+  color:#B7BDC9; font-weight:600; font-size:13.6px; font-family:inherit;
+  transition:all .2s ease; text-align:left;
+}
+.dash-nav:hover{ background:#1A1D25; color:var(--crystal); }
+.dash-nav.active{
+  background:linear-gradient(90deg, rgba(0,242,254,.14), rgba(0,255,198,.05));
+  border-color:rgba(0,242,254,.26); color:#EAF9FF;
+}
+#dashboardView{ flex:1; overflow-y:auto; overflow-x:hidden; }
+.dash{ max-width:780px; margin:0 auto; padding:28px 24px 44px; animation:fadeUp .5s ease both; }
+.dash-head{ display:flex; align-items:center; gap:14px; }
+.dash-head .anu-logo{ width:52px; height:auto; }
+.dash-title{ font-family:var(--font-display); font-size:23px; font-weight:800; letter-spacing:-.02em; color:var(--crystal); line-height:1.15; }
+.dash-date{ font-size:12.4px; color:var(--dim); margin-top:4px; }
+.dash-sub{ color:#8A91A0; font-size:13.4px; line-height:1.65; margin:12px 0 0; }
+.dash-sec{ font-size:11px; font-weight:700; letter-spacing:.13em; text-transform:uppercase; color:var(--dim2); margin:28px 0 12px; }
+.dash-stats{ display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
+.dash-stat{ background:var(--surface); border:1px solid var(--line); border-radius:16px; padding:14px 15px; }
+.dash-stat .v{ font-size:20px; font-weight:800; font-family:var(--font-display); color:var(--crystal); }
+.dash-stat .k{ font-size:11.4px; color:var(--dim); margin-top:3px; }
+.dash-engines{ display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
+.dash-engine{ background:var(--surface); border:1px solid var(--line); border-radius:16px; padding:15px; display:flex; flex-direction:column; gap:8px; text-align:left; }
+.dash-engine .en{ font-size:13.6px; font-weight:700; color:var(--crystal); display:flex; align-items:center; gap:8px; }
+.dash-engine .ed{ font-size:12.2px; color:#8A91A0; line-height:1.55; flex:1; }
+.dash-engine .eu{ align-self:flex-start; min-height:32px; padding:6px 13px; border-radius:10px; cursor:pointer; background:var(--grad-soft); border:1px solid rgba(0,242,254,.32); color:#EAF9FF; font-size:12.2px; font-weight:700; font-family:inherit; }
+.dash-engine .eu:hover{ border-color:rgba(0,242,254,.55); }
+.dash-engine.active{ border-color:rgba(0,242,254,.45); box-shadow:0 0 26px -12px rgba(0,242,254,.7); }
+.dash-engine .dot{ width:8px; height:8px; border-radius:99px; background:linear-gradient(135deg,#00F2FE,#00FFC6); box-shadow:0 0 9px rgba(0,242,254,.9); flex:0 0 auto; }
+.dash-recent{ display:flex; flex-direction:column; gap:8px; }
+.dash-chat{ display:flex; align-items:center; gap:12px; width:100%; text-align:left; background:var(--surface); border:1px solid var(--line); border-radius:14px; padding:12px 14px; cursor:pointer; font-family:inherit; color:var(--crystal); transition:all .18s ease; }
+.dash-chat:hover{ border-color:rgba(0,242,254,.4); background:#1A1D25; }
+.dash-chat .t{ flex:1; min-width:0; }
+.dash-chat .ti{ font-size:13.5px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.dash-chat .me{ font-size:11.5px; color:var(--dim); margin-top:2px; }
+.dash-chat .go{ color:var(--dim); flex:0 0 auto; }
+.dash-actions{ display:flex; flex-wrap:wrap; gap:8px; }
+.dash-empty{ padding:20px; text-align:center; color:var(--dim2); font-size:12.5px; line-height:1.6; border:1px dashed var(--line); border-radius:14px; }
+.dash-cta{ display:flex; gap:10px; flex-wrap:wrap; margin-top:28px; }
+.dash-cta .ghost-btn{ flex:1; min-width:140px; }
+.msg-actions{ display:flex; align-items:center; gap:4px; margin-top:10px; }
+.msg-act{ display:inline-flex; align-items:center; gap:6px; min-height:32px; padding:5px 10px; border-radius:9px; background:transparent; border:1px solid transparent; color:#7C8393; font-size:11.8px; font-weight:600; font-family:inherit; cursor:pointer; transition:all .18s ease; }
+.msg-act:hover{ color:#C3C9D4; border-color:#262A35; background:rgba(22,24,30,.7); }
+.msg-act.active{ color:#00F2FE; border-color:rgba(0,242,254,.35); background:rgba(0,242,254,.07); }
+.msg-act.copied{ color:#00FFC6; }
+.msg-time{ font-size:11px; color:#565C6B; margin-left:auto; padding-right:2px; white-space:nowrap; }
+.msg.user .msg-time{ display:block; text-align:right; font-size:11px; color:#565C6B; margin-top:6px; }
+.tool-btn.recording{ color:#FF8296; border-color:rgba(255,107,129,.55); background:rgba(255,107,129,.12); animation:micPulse 1.1s ease-in-out infinite; }
+@keyframes micPulse{
+  0%,100%{ box-shadow:0 0 0 0 rgba(255,107,129,.45); }
+  50%{ box-shadow:0 0 0 7px rgba(255,107,129,0); }
+}
+.enter-hint{ display:none; max-width:780px; margin:6px auto 0; text-align:center; font-size:11px; color:#4B505C; }
+@media (min-width:901px){ .enter-hint{ display:block; } }
+@media (max-width:640px){
+  .dash-stats, .dash-engines{ grid-template-columns:1fr; }
+  .dash{ padding:22px 16px 36px; }
+}
 
 </style>
 </head>
 <body>
 
-<!-- Permanent logo gradient defs: the splash (which defines #anuGrad) is removed after boot, so these keep every Anu logo rendering. -->
-<svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <defs>
-    <linearGradient id="anuGrad" x1="0%" y1="100%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#00F2FE"/>
-      <stop offset="50%" stop-color="#33F8E2"/>
-      <stop offset="100%" stop-color="#00FFC6"/>
-    </linearGradient>
-    <linearGradient id="anuGradSoft" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#00F2FE"/>
-      <stop offset="100%" stop-color="#00FFC6"/>
-    </linearGradient>
-    <clipPath id="eyeClip"><path d="M100 71 L115 85 L100 99 L85 85 Z"/></clipPath>
-  </defs>
-</svg>
 
 <div id="bgGlow"></div>
+
+<!-- ANU LOGO DEFS — permanent; every inline logo references these ids.
+     Never move inside #splash: boot removes the splash and the logos
+     would go invisible (the v1 bug). -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
+  <linearGradient id="anuGrad" x1="0" y1="1" x2="1" y2="0">
+    <stop offset="0" stop-color="#0066FF"/><stop offset=".45" stop-color="#00B8FF"/>
+    <stop offset=".75" stop-color="#00F2FE"/><stop offset="1" stop-color="#00FFC6"/>
+  </linearGradient>
+  <radialGradient id="starGrad" cx=".5" cy=".5" r=".55">
+    <stop offset="0" stop-color="#E4FEFF"/><stop offset=".35" stop-color="#7FE9FF"/>
+    <stop offset=".65" stop-color="#00A8FF"/><stop offset="1" stop-color="#0057FF"/>
+  </radialGradient>
+  <linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0" stop-color="#00F2FE" stop-opacity="0"/>
+    <stop offset=".22" stop-color="#00F2FE"/><stop offset=".55" stop-color="#00FFC6"/>
+    <stop offset=".8" stop-color="#8B7CFF"/><stop offset="1" stop-color="#00F2FE" stop-opacity="0"/>
+  </linearGradient>
+  <filter id="logoGlow" x="-40%" y="-40%" width="180%" height="180%">
+    <feGaussianBlur stdDeviation="2.4" result="b"/>
+    <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+  </filter>
+  <clipPath id="ringClip"><rect x="0" y="92" width="200" height="108"/></clipPath>
+</defs></svg>
 
 <!-- SPLASH -->
 <div id="splash" role="status" aria-label="Anu AI loading">
   <div class="splash__glow"></div>
   <div class="splash__logo">
-    <svg class="anu-logo" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Anu AI logo">
-      <defs>
-        <linearGradient id="anuGrad" x1="0%" y1="100%" x2="100%" y2="0%">
-          <stop offset="0%" stop-color="#00F2FE"/>
-          <stop offset="50%" stop-color="#33F8E2"/>
-          <stop offset="100%" stop-color="#00FFC6"/>
-        </linearGradient>
-        <linearGradient id="anuGradSoft" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="#00F2FE"/>
-          <stop offset="100%" stop-color="#00FFC6"/>
-        </linearGradient>
-        <clipPath id="eyeClip"><path d="M100 71 L115 85 L100 99 L85 85 Z"/></clipPath>
-      </defs>
-      <g class="logo-lines">
-        <path class="line" d="M100 34 L46 168"/>
-        <path class="line" d="M100 34 L154 168"/>
-        <path class="line line--bar" d="M68 130 L132 130"/>
+    <svg class="anu-logo logo--sting" viewBox="0 0 200 200" role="img" aria-label="Anu AI logo">
+      <g filter="url(#logoGlow)">
+        <ellipse class="logo-ring logo-ring--back" cx="100" cy="106" rx="97" ry="29" transform="rotate(-18 100 106)"/>
+        <path class="logo-arc" pathLength="100" d="M28 184 C40 128 58 64 100 16 C142 64 160 128 172 184"/>
+        <ellipse class="logo-ring logo-ring--front" cx="100" cy="106" rx="97" ry="29" transform="rotate(-18 100 106)" clip-path="url(#ringClip)"/>
+        <g class="logo-eye"><g class="eye-drift"><g class="eye-blink"><g class="eye-pulse">
+          <path class="logo-star" d="M100 58 Q107 96 140 104 Q107 112 100 150 Q93 112 60 104 Q93 96 100 58 Z"/>
+          <circle class="logo-halo" cx="100" cy="104" r="15"/>
+          <circle class="logo-core" cx="100" cy="104" r="9"/>
+        </g></g></g></g>
       </g>
-      <g class="logo-shimmer">
-        <path pathLength="100" d="M100 34 L46 168"/>
-        <path pathLength="100" d="M100 34 L154 168"/>
-        <path pathLength="100" d="M68 130 L132 130"/>
-      </g>
-      <g class="eye-pulse">
-        <g class="eye-blink">
-          <path class="eye-diamond" d="M100 71 L115 85 L100 99 L85 85 Z"/>
-          <g class="eye-iris">
-            <circle class="iris-halo" cx="100" cy="85" r="11" clip-path="url(#eyeClip)"/>
-            <circle class="iris-ring" cx="100" cy="85" r="6.5"/>
-            <circle class="iris-dot" cx="100" cy="85" r="3"/>
-          </g>
-        </g>
-      </g>
+      <g class="logo-shimmer" aria-hidden="true"><path pathLength="100" d="M28 184 C40 128 58 64 100 16 C142 64 160 128 172 184"/></g>
     </svg>
   </div>
   <div class="splash__word">Anu&nbsp;AI</div>
@@ -1144,34 +1256,18 @@ input,textarea,select{ font-family:inherit; }
   <div class="auth-card">
     <div class="auth-brand">
       <div class="auth-brand__mark">
-        <svg class="anu-logo compact" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-          <defs>
-            <linearGradient id="anuGradA" x1="0%" y1="100%" x2="100%" y2="0%">
-              <stop offset="0%" stop-color="#00F2FE"/>
-              <stop offset="50%" stop-color="#33F8E2"/>
-              <stop offset="100%" stop-color="#00FFC6"/>
-            </linearGradient>
-            <linearGradient id="anuGradSoftA" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stop-color="#00F2FE"/>
-              <stop offset="100%" stop-color="#00FFC6"/>
-            </linearGradient>
-            <clipPath id="eyeClipA"><path d="M100 71 L115 85 L100 99 L85 85 Z"/></clipPath>
-          </defs>
-          <g class="logo-lines">
-            <path class="line" d="M100 34 L46 168" stroke="url(#anuGradA)"/>
-            <path class="line" d="M100 34 L154 168" stroke="url(#anuGradA)"/>
-            <path class="line line--bar" d="M68 130 L132 130" stroke="url(#anuGradA)"/>
+        <svg class="anu-logo logo--sting" viewBox="0 0 200 200" role="img" aria-label="Anu AI logo">
+          <g filter="url(#logoGlow)">
+            <ellipse class="logo-ring logo-ring--back" cx="100" cy="106" rx="97" ry="29" transform="rotate(-18 100 106)"/>
+            <path class="logo-arc" pathLength="100" d="M28 184 C40 128 58 64 100 16 C142 64 160 128 172 184"/>
+            <ellipse class="logo-ring logo-ring--front" cx="100" cy="106" rx="97" ry="29" transform="rotate(-18 100 106)" clip-path="url(#ringClip)"/>
+            <g class="logo-eye"><g class="eye-drift"><g class="eye-blink"><g class="eye-pulse">
+              <path class="logo-star" d="M100 58 Q107 96 140 104 Q107 112 100 150 Q93 112 60 104 Q93 96 100 58 Z"/>
+              <circle class="logo-halo" cx="100" cy="104" r="15"/>
+              <circle class="logo-core" cx="100" cy="104" r="9"/>
+            </g></g></g></g>
           </g>
-          <g class="eye-pulse">
-            <g class="eye-blink">
-              <path class="eye-diamond" d="M100 71 L115 85 L100 99 L85 85 Z" stroke="url(#anuGradSoftA)"/>
-              <g class="eye-iris">
-                <circle class="iris-halo" cx="100" cy="85" r="11" clip-path="url(#eyeClipA)"/>
-                <circle class="iris-ring" cx="100" cy="85" r="6.5"/>
-                <circle class="iris-dot" cx="100" cy="85" r="3"/>
-              </g>
-            </g>
-          </g>
+          <g class="logo-shimmer" aria-hidden="true"><path pathLength="100" d="M28 184 C40 128 58 64 100 16 C142 64 160 128 172 184"/></g>
         </svg>
       </div>
       <h1 class="auth-brand__name">Anu AI</h1>
@@ -1225,29 +1321,18 @@ input,textarea,select{ font-family:inherit; }
   <aside id="sidebar">
     <div class="side-brand">
       <div class="side-brand__logo">
-        <svg class="anu-logo compact" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-          <defs>
-            <linearGradient id="anuGradB" x1="0%" y1="100%" x2="100%" y2="0%">
-              <stop offset="0%" stop-color="#00F2FE"/>
-              <stop offset="100%" stop-color="#00FFC6"/>
-            </linearGradient>
-            <linearGradient id="anuGradSoftB" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stop-color="#00F2FE"/>
-              <stop offset="100%" stop-color="#00FFC6"/>
-            </linearGradient>
-          </defs>
-          <g class="logo-lines">
-            <path class="line" d="M100 34 L46 168" stroke="url(#anuGradB)"/>
-            <path class="line" d="M100 34 L154 168" stroke="url(#anuGradB)"/>
-            <path class="line line--bar" d="M68 130 L132 130" stroke="url(#anuGradB)"/>
+        <svg class="anu-logo logo--calm" viewBox="0 0 200 200" role="img" aria-label="Anu AI logo">
+          <g filter="url(#logoGlow)">
+            <ellipse class="logo-ring logo-ring--back" cx="100" cy="106" rx="97" ry="29" transform="rotate(-18 100 106)"/>
+            <path class="logo-arc" pathLength="100" d="M28 184 C40 128 58 64 100 16 C142 64 160 128 172 184"/>
+            <ellipse class="logo-ring logo-ring--front" cx="100" cy="106" rx="97" ry="29" transform="rotate(-18 100 106)" clip-path="url(#ringClip)"/>
+            <g class="logo-eye"><g class="eye-drift"><g class="eye-blink"><g class="eye-pulse">
+              <path class="logo-star" d="M100 58 Q107 96 140 104 Q107 112 100 150 Q93 112 60 104 Q93 96 100 58 Z"/>
+              <circle class="logo-halo" cx="100" cy="104" r="15"/>
+              <circle class="logo-core" cx="100" cy="104" r="9"/>
+            </g></g></g></g>
           </g>
-          <g class="eye-pulse">
-            <g class="eye-blink">
-              <path class="eye-diamond" d="M100 71 L115 85 L100 99 L85 85 Z" stroke="url(#anuGradSoftB)"/>
-              <circle class="iris-ring" cx="100" cy="85" r="6.5"/>
-              <circle class="iris-dot" cx="100" cy="85" r="3"/>
-            </g>
-          </g>
+          <g class="logo-shimmer" aria-hidden="true"><path pathLength="100" d="M28 184 C40 128 58 64 100 16 C142 64 160 128 172 184"/></g>
         </svg>
       </div>
       <div class="side-brand__meta">
@@ -1258,6 +1343,11 @@ input,textarea,select{ font-family:inherit; }
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
       </button>
     </div>
+
+    <button class="dash-nav" id="dashNavBtn" type="button">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9.5 12 3l9 6.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>
+      Dashboard
+    </button>
 
     <button class="new-chat-btn" id="newChatBtn" type="button">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
@@ -1302,6 +1392,8 @@ input,textarea,select{ font-family:inherit; }
 
     <div id="chatScroll"><div id="messages"></div></div>
 
+    <div id="dashboardView" class="hidden"></div>
+
     <div id="composerWrap">
       <div id="composer">
         <div id="attachPreview"></div>
@@ -1312,6 +1404,9 @@ input,textarea,select{ font-family:inherit; }
           </button>
           <button class="tool-btn" id="ideaBtn" title="Prompt ideas" type="button">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v2M12 19v2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M3 12h2M19 12h2M5.6 18.4 7 17M17 7l1.4-1.4"/><circle cx="12" cy="12" r="3.2"/></svg>
+          </button>
+          <button class="tool-btn hidden" id="micBtn" title="Voice input" type="button">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v4M8 23h8"/></svg>
           </button>
           <input type="file" id="fileInput" class="hidden" accept=".txt,.md,.json,.csv,.js,.py,.html,.css,.log,.xml,.yml,.yaml" multiple />
           <div style="flex:1;"></div>
@@ -1324,6 +1419,7 @@ input,textarea,select{ font-family:inherit; }
         </div>
       </div>
       <p class="disclaimer">Anu AI can make mistakes. Verify important information.</p>
+      <div class="enter-hint">Enter to send · Shift + Enter for a new line</div>
     </div>
   </div>
 </div>
@@ -1401,6 +1497,18 @@ input,textarea,select{ font-family:inherit; }
         </div>
         <button class="toggle" id="soundToggle" type="button"></button>
       </div>
+
+      <div style="height:24px;"></div>
+
+      <label class="settings-label">Voice</label>
+      <div class="settings-row">
+        <div class="settings-row__meta">
+          <div class="settings-row__label">Read answers aloud</div>
+          <div class="settings-row__desc">Anu reads each reply out loud when it arrives</div>
+        </div>
+        <button class="toggle" id="readAloudToggle" type="button"></button>
+      </div>
+      <p style="font-size:11.6px;color:#7C8393;line-height:1.6;margin:2px 0 0;">Voice input uses your device microphone and works in Amharic and English. Tap the mic in the composer to dictate; tap the speaker on any answer to hear it.</p>
 
       <div style="height:26px;"></div>
       <div style="height:1px;background:#22252F;margin-bottom:22px;"></div>
@@ -1500,7 +1608,7 @@ const state = {
   systemPrompt: "", preferredEngine: 1,
   attachments: [], firebaseReady: false, firestoreReady: false,
   localMode: false, firestoreLoaded: false,
-  settings: { responseLength: 4096, temperature: 70, streaming: true, showReasoning: true, sound: false }
+  settings: { responseLength: 4096, temperature: 70, streaming: true, showReasoning: true, sound: false, readAloud: false }
 };
 
 let db = null;
@@ -1952,6 +2060,7 @@ async function enterApp() {
   $("streamingToggle").classList.toggle("on", state.settings.streaming);
   $("reasoningToggle").classList.toggle("on", state.settings.showReasoning);
   $("soundToggle").classList.toggle("on", state.settings.sound);
+  $("readAloudToggle").classList.toggle("on", state.settings.readAloud);
 
   setAuthLoading(false);
   hideAuthError();
@@ -2108,6 +2217,7 @@ function loadFromLocalStorage() {
       state.settings.streaming = s.streaming !== false;
       state.settings.showReasoning = s.showReasoning !== false;
       state.settings.sound = s.sound === true;
+      state.settings.readAloud = s.readAloud === true;
     }
   } catch (e) {}
 
@@ -2145,6 +2255,7 @@ function createChat() {
   state.chats.unshift(chat);
   state.currentChatId = chat.id;
   saveChats(); renderSidebar(); renderMessages();
+  showChatView();
   return chat;
 }
 function deleteChat(id) {
@@ -2154,8 +2265,10 @@ function deleteChat(id) {
 }
 function selectChat(id) {
   if (state.streaming) return;
+  stopSpeaking();
   state.currentChatId = id;
   renderSidebar(); renderMessages();
+  showChatView();
   closeMobileSidebar();
 }
 
@@ -2253,32 +2366,21 @@ const WELCOME_SUGGESTIONS = [
   { t: "Summarize deeply", d: "Turn dense text into clear insights", p: "Summarize the key principles of systems thinking and give three practical applications for software teams." }
 ];
 
-function anuLogoSVG(uidSuffix) {
-  return `
-    <svg class="anu-logo compact" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-      <defs>
-        <linearGradient id="anuGradW${uidSuffix}" x1="0%" y1="100%" x2="100%" y2="0%">
-          <stop offset="0%" stop-color="#00F2FE"/>
-          <stop offset="100%" stop-color="#00FFC6"/>
-        </linearGradient>
-        <linearGradient id="anuGradSoftW${uidSuffix}" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="#00F2FE"/>
-          <stop offset="100%" stop-color="#00FFC6"/>
-        </linearGradient>
-      </defs>
-      <g class="logo-lines">
-        <path class="line" d="M100 34 L46 168" stroke="url(#anuGradW${uidSuffix})"/>
-        <path class="line" d="M100 34 L154 168" stroke="url(#anuGradW${uidSuffix})"/>
-        <path class="line line--bar" d="M68 130 L132 130" stroke="url(#anuGradW${uidSuffix})"/>
-      </g>
-      <g class="eye-pulse">
-        <g class="eye-blink">
-          <path class="eye-diamond" d="M100 71 L115 85 L100 99 L85 85 Z" stroke="url(#anuGradSoftW${uidSuffix})"/>
-          <circle class="iris-ring" cx="100" cy="85" r="6.5"/>
-          <circle class="iris-dot" cx="100" cy="85" r="3"/>
-        </g>
-      </g>
-    </svg>`;
+function anuLogoSVG(variant) {
+  const v = variant === 'sting' ? 'logo--sting' : 'logo--calm';
+  return '<svg class="anu-logo ' + v + '" viewBox="0 0 200 200" role="img" aria-label="Anu AI logo">'
+    + '<g filter="url(#logoGlow)">'
+    + '<ellipse class="logo-ring logo-ring--back" cx="100" cy="106" rx="97" ry="29" transform="rotate(-18 100 106)"/>'
+    + '<path class="logo-arc" pathLength="100" d="M28 184 C40 128 58 64 100 16 C142 64 160 128 172 184"/>'
+    + '<ellipse class="logo-ring logo-ring--front" cx="100" cy="106" rx="97" ry="29" transform="rotate(-18 100 106)" clip-path="url(#ringClip)"/>'
+    + '<g class="logo-eye"><g class="eye-drift"><g class="eye-blink"><g class="eye-pulse">'
+    + '<path class="logo-star" d="M100 58 Q107 96 140 104 Q107 112 100 150 Q93 112 60 104 Q93 96 100 58 Z"/>'
+    + '<circle class="logo-halo" cx="100" cy="104" r="15"/>'
+    + '<circle class="logo-core" cx="100" cy="104" r="9"/>'
+    + '</g></g></g></g>'
+    + '</g>'
+    + '<g class="logo-shimmer" aria-hidden="true"><path pathLength="100" d="M28 184 C40 128 58 64 100 16 C142 64 160 128 172 184"/></g>'
+    + '</svg>';
 }
 
 function renderWelcome() {
@@ -2286,7 +2388,7 @@ function renderWelcome() {
   wrap.className = "welcome";
   const orb = document.createElement("div");
   orb.className = "welcome-orb";
-  orb.innerHTML = anuLogoSVG("Welcome");
+  orb.innerHTML = anuLogoSVG('sting');
 
   const badge = document.createElement("span");
   badge.className = "orb-badge";
@@ -2396,11 +2498,12 @@ function renderMessages() {
   if (!chat || !chat.messages.length) { renderWelcome(); return; }
 
   chat.messages.forEach((m) => {
-    if (m.role === "user") messagesEl.appendChild(buildUserNode(m.content));
+    if (m.role === "user") messagesEl.appendChild(buildUserNode(m.content, m.ts));
     else {
       const node = buildAssistantNode();
       node.setThinkingDone();
       node.setContent(m.content);
+      node.setTime(m.ts);
       node.finalize();
       messagesEl.appendChild(node.el);
     }
@@ -2408,13 +2511,23 @@ function renderMessages() {
   requestAnimationFrame(() => { scroller.scrollTop = scroller.scrollHeight; });
 }
 
-function buildUserNode(text) {
+function fmtTime(ts) {
+  if (!ts) return "";
+  try { return new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); }
+  catch (e) { return ""; }
+}
+
+function buildUserNode(text, ts) {
   const wrap = document.createElement("div");
   wrap.className = "msg user";
   const bubble = document.createElement("div");
   bubble.className = "user-bubble";
   bubble.textContent = text;
   wrap.appendChild(bubble);
+  const time = document.createElement("div");
+  time.className = "msg-time";
+  time.textContent = fmtTime(ts || Date.now());
+  wrap.appendChild(time);
   return wrap;
 }
 
@@ -2424,7 +2537,7 @@ function buildAssistantNode() {
 
   const avatar = document.createElement("div");
   avatar.className = "msg-avatar";
-  avatar.innerHTML = anuLogoSVG("Msg" + Math.random().toString(36).slice(2, 6));
+  avatar.innerHTML = anuLogoSVG('calm');
 
   const body = document.createElement("div");
   body.className = "msg-body";
@@ -2464,7 +2577,42 @@ function buildAssistantNode() {
   const content = document.createElement("div");
   content.className = "prose";
 
-  body.appendChild(name); body.appendChild(reasoning); body.appendChild(content);
+  const actions = document.createElement("div");
+  actions.className = "msg-actions";
+  const copyBtn = document.createElement("button");
+  copyBtn.className = "msg-act";
+  copyBtn.type = "button";
+  copyBtn.innerHTML = ICON_COPY + "<span>Copy</span>";
+  const speakBtn = document.createElement("button");
+  speakBtn.className = "msg-act";
+  speakBtn.type = "button";
+  speakBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14"/></svg><span>Read aloud</span>';
+  const timeEl = document.createElement("span");
+  timeEl.className = "msg-time";
+  timeEl.textContent = fmtTime(Date.now());
+  actions.appendChild(copyBtn); actions.appendChild(speakBtn); actions.appendChild(timeEl);
+
+  copyBtn.addEventListener("click", () => {
+    const text = latestText || "";
+    if (!text) return;
+    const done = () => {
+      copyBtn.classList.add("copied");
+      copyBtn.innerHTML = ICON_CHECK + "<span>Copied</span>";
+      setTimeout(() => {
+        copyBtn.classList.remove("copied");
+        copyBtn.innerHTML = ICON_COPY + "<span>Copy</span>";
+      }, 1600);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+    } else fallbackCopy(text, done);
+  });
+  speakBtn.addEventListener("click", () => {
+    if (currentSpeech && currentSpeech.btn === speakBtn) { stopSpeaking(); return; }
+    if (latestText) speakText(latestText, speakBtn);
+  });
+
+  body.appendChild(name); body.appendChild(reasoning); body.appendChild(content); body.appendChild(actions);
   wrap.appendChild(avatar); wrap.appendChild(body);
 
   let stepIndex = 0;
@@ -2540,7 +2688,13 @@ function buildAssistantNode() {
     } else finalize();
   }
 
-  return { el: wrap, setContent, finalize, fail, setThinkingDone, reasoningEl: reasoning };
+  function setTime(ts) {
+    const t = fmtTime(ts);
+    timeEl.textContent = t;
+    timeEl.style.display = t ? "" : "none";
+  }
+
+  return { el: wrap, setContent, finalize, fail, setThinkingDone, reasoningEl: reasoning, setTime, speakBtn };
 }
 
 /* ============================================================
@@ -2650,6 +2804,8 @@ function buildApiMessages(chat) {
 
 async function sendMessage(rawText) {
   if (state.streaming) return;
+  stopVoiceInput();
+  stopSpeaking();
   let text = (rawText || "").trim();
   if (state.attachments.length) {
     const filesBlock = state.attachments
@@ -2664,7 +2820,7 @@ async function sendMessage(rawText) {
 
   inputEl.value = ""; autoGrow(); clearAttachments();
 
-  chat.messages.push({ role: "user", content: text });
+  chat.messages.push({ role: "user", content: text, ts: Date.now() });
   if (chat.messages.filter((m) => m.role === "user").length === 1) {
     const t = text.replace(/\s+/g, " ").trim();
     chat.title = t.length > 44 ? t.slice(0, 44) + "…" : t;
@@ -2698,18 +2854,19 @@ async function sendMessage(rawText) {
     );
     node.setThinkingDone();
     node.finalize();
-    if (accumulated) chat.messages.push({ role: "assistant", content: accumulated });
-    else chat.messages.push({ role: "assistant", content: "_(No content returned. Please try again.)_" });
+    if (accumulated) chat.messages.push({ role: "assistant", content: accumulated, ts: Date.now() });
+    else chat.messages.push({ role: "assistant", content: "_(No content returned. Please try again.)_", ts: Date.now() });
+    if (state.settings.readAloud && accumulated) speakText(accumulated, node.speakBtn);
   } catch (err) {
     if (err && err.name === "AbortError") {
       node.setThinkingDone();
       const statusEl = node.reasoningEl.querySelector(".reason-status");
       if (statusEl) statusEl.textContent = "Stopped";
       node.finalize();
-      if (accumulated) chat.messages.push({ role: "assistant", content: accumulated });
+      if (accumulated) chat.messages.push({ role: "assistant", content: accumulated, ts: Date.now() });
     } else {
       node.fail();
-      if (accumulated) chat.messages.push({ role: "assistant", content: accumulated });
+      if (accumulated) chat.messages.push({ role: "assistant", content: accumulated, ts: Date.now() });
       toast("Neural cluster unavailable. Please retry.", true);
     }
   } finally {
@@ -2831,6 +2988,334 @@ function applyEngineLabel() {
 }
 
 /* ============================================================
+   VOICE — dictation (SpeechRecognition) + read aloud (speechSynthesis)
+   Both use the device's own speech engines. Nothing is recorded
+   or sent anywhere by Anu; dictation goes to the browser's
+   recognizer, speech to the device's voices. Buttons only appear
+   when the browser actually supports them.
+   ============================================================ */
+function detectVoiceLang(text) {
+  return /[\u1200-\u137F]/.test(text || "") ? "am-ET" : "en-US";
+}
+
+/* --- Voice input --- */
+let recognition = null;
+let listening = false;
+let recogBase = "";
+function voiceInputSupported() {
+  return !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+}
+function initVoiceInput() {
+  const btn = $("micBtn");
+  if (!btn) return;
+  if (voiceInputSupported()) btn.classList.remove("hidden");
+}
+function toggleVoiceInput() {
+  if (listening) { stopVoiceInput(); return; }
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { toast("Voice input is not supported in this browser.", true); return; }
+  try {
+    recognition = new SR();
+    recognition.lang = detectVoiceLang(inputEl.value);
+    recognition.interimResults = true;
+    recognition.continuous = false;
+    recognition.maxAlternatives = 1;
+    recogBase = inputEl.value ? inputEl.value.replace(/\s+$/, "") + " " : "";
+    recognition.onresult = (e) => {
+      let interim = "", finalT = "";
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        if (e.results[i].isFinal) finalT += e.results[i][0].transcript;
+        else interim += e.results[i][0].transcript;
+      }
+      inputEl.value = recogBase + (finalT || interim);
+      autoGrow(); updateComposerState();
+    };
+    recognition.onerror = (e) => {
+      stopVoiceInput();
+      if (e && e.error === "not-allowed") toast("Microphone blocked — allow mic access to use voice input.", true);
+      else if (e && e.error === "no-speech") toast("Didn't hear anything — try again.", true);
+      else if (e && e.error !== "aborted") toast("Voice input failed — please try again.", true);
+    };
+    recognition.onend = () => { stopVoiceInput(); };
+    recognition.start();
+    listening = true;
+    const btn = $("micBtn");
+    if (btn) { btn.classList.add("recording"); btn.title = "Stop listening"; }
+  } catch (err) {
+    listening = false;
+    toast("Voice input is not available right now.", true);
+  }
+}
+function stopVoiceInput() {
+  listening = false;
+  try { if (recognition) recognition.stop(); } catch (e) {}
+  recognition = null;
+  const btn = $("micBtn");
+  if (btn) { btn.classList.remove("recording"); btn.title = "Voice input"; }
+}
+
+/* --- Read aloud --- */
+let currentSpeech = null;
+function speechSupported() {
+  return ("speechSynthesis" in window) && ("SpeechSynthesisUtterance" in window);
+}
+function plainTextForSpeech(md) {
+  return String(md || "")
+    .replace(/```[\s\S]*?```/g, " code block. ")
+    .replace(/`[^`]*`/g, "")
+    .replace(/!?\[[^\]]*\]\([^)]*\)/g, "")
+    .replace(/[*_#>`~]/g, "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ").trim();
+}
+function pickVoice(langPrefix) {
+  try {
+    const voices = window.speechSynthesis.getVoices() || [];
+    return voices.find((v) => v.lang && v.lang.toLowerCase().indexOf(langPrefix) === 0) || null;
+  } catch (e) { return null; }
+}
+function setSpeakBtn(btn, active) {
+  if (!btn) return;
+  btn.classList.toggle("active", !!active);
+  const span = btn.querySelector("span");
+  if (span) span.textContent = active ? "Stop" : "Read aloud";
+}
+function speakText(md, btn) {
+  if (!speechSupported()) { toast("Read aloud is not supported in this browser.", true); return; }
+  const text = plainTextForSpeech(md);
+  if (!text) return;
+  stopSpeaking();
+  const lang = detectVoiceLang(text);
+  // Long answers are read in sentence chunks so device voices don't cut off.
+  const chunks = text.match(/[^.!?።]+[.!?።]+|[^.!?።]+$/g) || [text];
+  const queue = [];
+  let buf = "";
+  chunks.forEach((c) => {
+    const piece = c.trim();
+    if (!piece) return;
+    if ((buf + " " + piece).trim().length > 220 && buf) { queue.push(buf.trim()); buf = piece; }
+    else buf = (buf + " " + piece).trim();
+  });
+  if (buf) queue.push(buf.trim());
+  if (!queue.length) return;
+  const voice = pickVoice(lang === "am-ET" ? "am" : "en");
+  let idx = 0;
+  const speakNext = () => {
+    if (idx >= queue.length || !currentSpeech) { stopSpeaking(); return; }
+    const u = new SpeechSynthesisUtterance(queue[idx]);
+    u.lang = lang;
+    if (voice) u.voice = voice;
+    u.rate = 1;
+    u.onend = () => { idx++; speakNext(); };
+    u.onerror = () => { stopSpeaking(); };
+    try { window.speechSynthesis.speak(u); } catch (e) { stopSpeaking(); }
+  };
+  currentSpeech = { btn: btn || null };
+  if (btn) setSpeakBtn(btn, true);
+  speakNext();
+}
+function stopSpeaking() {
+  try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {}
+  if (currentSpeech && currentSpeech.btn) setSpeakBtn(currentSpeech.btn, false);
+  currentSpeech = null;
+}
+
+/* ============================================================
+   DASHBOARD
+   ============================================================ */
+let currentView = "chat";
+function showDashboard() {
+  currentView = "dashboard";
+  stopSpeaking();
+  $("dashboardView").classList.remove("hidden");
+  $("chatScroll").classList.add("hidden");
+  $("composerWrap").classList.add("hidden");
+  const nav = $("dashNavBtn");
+  if (nav) nav.classList.add("active");
+  renderDashboard();
+  closeMobileSidebar();
+}
+function showChatView() {
+  currentView = "chat";
+  $("dashboardView").classList.add("hidden");
+  $("chatScroll").classList.remove("hidden");
+  $("composerWrap").classList.remove("hidden");
+  const nav = $("dashNavBtn");
+  if (nav) nav.classList.remove("active");
+}
+function fmtRelTime(ts) {
+  if (!ts) return "";
+  const d = new Date(ts);
+  const now = new Date();
+  const sameDay = d.toDateString() === now.toDateString();
+  const y = new Date(now); y.setDate(now.getDate() - 1);
+  if (sameDay) return "Today · " + fmtTime(ts);
+  if (d.toDateString() === y.toDateString()) return "Yesterday · " + fmtTime(ts);
+  return d.toLocaleDateString([], { month: "short", day: "numeric" });
+}
+function renderDashboard() {
+  const view = $("dashboardView");
+  if (!view) return;
+  view.innerHTML = "";
+  const dash = document.createElement("div");
+  dash.className = "dash";
+
+  const first = state.user && state.user.name ? state.user.name.split(" ")[0] : "";
+  const today = new Date().toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" });
+
+  const head = document.createElement("div");
+  head.className = "dash-head";
+  head.innerHTML = anuLogoSVG('calm');
+  const headTxt = document.createElement("div");
+  const title = document.createElement("div");
+  title.className = "dash-title";
+  title.textContent = first ? "Hello, " + first : "Hello";
+  const date = document.createElement("div");
+  date.className = "dash-date";
+  date.textContent = today;
+  headTxt.appendChild(title); headTxt.appendChild(date);
+  head.appendChild(headTxt);
+  dash.appendChild(head);
+
+  const sub = document.createElement("p");
+  sub.className = "dash-sub";
+  sub.textContent = "Your neural workspace — three engines, personal memory, and every conversation in one place.";
+  dash.appendChild(sub);
+
+  // Real stats only — counts from the user's own chats.
+  const totalMsgs = state.chats.reduce((n, c) => n + ((c.messages || []).length), 0);
+  const engine = ENGINES[state.preferredEngine] || ENGINES[1];
+  const stats = document.createElement("div");
+  stats.className = "dash-stats";
+  [
+    { v: String(state.chats.length), k: "Conversations" },
+    { v: String(totalMsgs), k: "Messages" },
+    { v: engine.name, k: "Active engine" }
+  ].forEach((s) => {
+    const card = document.createElement("div");
+    card.className = "dash-stat";
+    card.innerHTML = '<div class="v">' + escapeHtml(s.v) + '</div><div class="k">' + escapeHtml(s.k) + "</div>";
+    stats.appendChild(card);
+  });
+  dash.appendChild(stats);
+
+  const engSec = document.createElement("div");
+  engSec.className = "dash-sec";
+  engSec.textContent = "Your engines";
+  dash.appendChild(engSec);
+  const engGrid = document.createElement("div");
+  engGrid.className = "dash-engines";
+  ENGINES.forEach((eng, idx) => {
+    const card = document.createElement("div");
+    card.className = "dash-engine" + (idx === state.preferredEngine ? " active" : "");
+    const nm = document.createElement("div");
+    nm.className = "en";
+    nm.innerHTML = '<span class="dot"></span>' + escapeHtml(eng.name);
+    const ds = document.createElement("div");
+    ds.className = "ed";
+    ds.textContent = eng.desc;
+    const use = document.createElement("button");
+    use.className = "eu";
+    use.type = "button";
+    use.textContent = idx === state.preferredEngine ? "Active" : "Use engine";
+    use.addEventListener("click", () => {
+      state.preferredEngine = idx;
+      savePreferredEngine();
+      applyEngineLabel(); buildModelDropdown();
+      const sel = $("settingsEngineSelect");
+      if (sel) sel.value = String(idx);
+      toast("Engine switched to " + eng.name);
+      createChat();
+      showChatView();
+      inputEl.focus();
+    });
+    card.appendChild(nm); card.appendChild(ds); card.appendChild(use);
+    engGrid.appendChild(card);
+  });
+  dash.appendChild(engGrid);
+
+  const recSec = document.createElement("div");
+  recSec.className = "dash-sec";
+  recSec.textContent = "Recent conversations";
+  dash.appendChild(recSec);
+  const recent = document.createElement("div");
+  recent.className = "dash-recent";
+  const sorted = [...state.chats].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 5);
+  if (!sorted.length) {
+    const empty = document.createElement("div");
+    empty.className = "dash-empty";
+    empty.textContent = "No conversations yet. Start your first chat below.";
+    recent.appendChild(empty);
+  } else {
+    sorted.forEach((c) => {
+      const row = document.createElement("button");
+      row.className = "dash-chat";
+      row.type = "button";
+      const t = document.createElement("div");
+      t.className = "t";
+      const ti = document.createElement("div");
+      ti.className = "ti";
+      ti.textContent = c.title || "New Chat";
+      const me = document.createElement("div");
+      me.className = "me";
+      me.textContent = fmtRelTime(c.updatedAt || c.createdAt) + " · " + ((c.messages || []).length) + " messages";
+      t.appendChild(ti); t.appendChild(me);
+      const go = document.createElement("span");
+      go.className = "go";
+      go.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>';
+      row.appendChild(t); row.appendChild(go);
+      row.addEventListener("click", () => { selectChat(c.id); });
+      recent.appendChild(row);
+    });
+  }
+  dash.appendChild(recent);
+
+  const actSec = document.createElement("div");
+  actSec.className = "dash-sec";
+  actSec.textContent = "Quick start";
+  dash.appendChild(actSec);
+  const acts = document.createElement("div");
+  acts.className = "dash-actions";
+  const CHIP_PROMPTS = [
+    { label: "Reasoning", prompt: "Think step by step and explain your reasoning clearly." },
+    { label: "Code", prompt: "Write clean, production-ready code with comments." },
+    { label: "Writing", prompt: "Help me write a clear, professional message." },
+    { label: "Analysis", prompt: "Analyze this problem and give me the key points." }
+  ];
+  CHIP_PROMPTS.forEach((c) => {
+    const chip = document.createElement("button");
+    chip.className = "chip";
+    chip.type = "button";
+    chip.innerHTML = "<span>" + escapeHtml(c.label) + "</span>";
+    chip.addEventListener("click", () => {
+      createChat();
+      showChatView();
+      inputEl.value = c.prompt;
+      autoGrow(); updateComposerState(); inputEl.focus();
+    });
+    acts.appendChild(chip);
+  });
+  dash.appendChild(acts);
+
+  const cta = document.createElement("div");
+  cta.className = "dash-cta";
+  const newBtn = document.createElement("button");
+  newBtn.className = "btn-primary";
+  newBtn.type = "button";
+  newBtn.textContent = "Start a new chat";
+  newBtn.addEventListener("click", () => { createChat(); showChatView(); inputEl.focus(); });
+  const setBtn = document.createElement("button");
+  setBtn.className = "ghost-btn";
+  setBtn.type = "button";
+  setBtn.textContent = "Open Settings";
+  setBtn.addEventListener("click", openSettings);
+  cta.appendChild(newBtn); cta.appendChild(setBtn);
+  dash.appendChild(cta);
+
+  view.appendChild(dash);
+}
+
+/* ============================================================
    PROFILE / SETTINGS
    ============================================================ */
 function updateProfileUI() {
@@ -2887,7 +3372,7 @@ function updateProfileUI() {
   ENGINES.forEach((engine, idx) => {
     const opt = document.createElement("option");
     opt.value = String(idx);
-    opt.textContent = engine.name + " — " + engine.desc;
+    opt.textContent = engine.name;
     opt.style.background = "#16181E";
     sel.appendChild(opt);
   });
@@ -2904,6 +3389,7 @@ function openSettings() {
   $("streamingToggle").classList.toggle("on", state.settings.streaming);
   $("reasoningToggle").classList.toggle("on", state.settings.showReasoning);
   $("soundToggle").classList.toggle("on", state.settings.sound);
+  $("readAloudToggle").classList.toggle("on", state.settings.readAloud);
   $("settingsModal").classList.remove("hidden");
 }
 function closeSettings() { $("settingsModal").classList.add("hidden"); }
@@ -2931,8 +3417,16 @@ function wireEvents() {
   $("authForm").addEventListener("submit", handleAuthSubmit);
 
   $("guestBtn").addEventListener("click", async () => {
+    // Stable guest id: settings, engine and chats must survive reloads.
+    // A random id on every visit used to reset them all.
+    let guestUid = null;
+    try { guestUid = localStorage.getItem("anu_guest_uid"); } catch (e) {}
+    if (!guestUid) {
+      guestUid = "guest_" + Math.random().toString(36).slice(2, 10);
+      try { localStorage.setItem("anu_guest_uid", guestUid); } catch (e) {}
+    }
     state.user = {
-      uid: "guest_" + Math.random().toString(36).slice(2, 10),
+      uid: guestUid,
       name: "Guest",
       email: "guest@anu.ai"
     };
@@ -2976,6 +3470,8 @@ function wireEvents() {
   });
   $("sendBtn").addEventListener("click", () => { if (!state.streaming) sendMessage(inputEl.value); });
   $("stopBtn").addEventListener("click", stopGeneration);
+  $("micBtn").addEventListener("click", toggleVoiceInput);
+  $("dashNavBtn").addEventListener("click", showDashboard);
   $("attachBtn").addEventListener("click", () => $("fileInput").click());
   $("fileInput").addEventListener("change", (e) => { handleFiles(e.target.files); e.target.value = ""; });
   $("ideaBtn").addEventListener("click", () => {
@@ -3033,6 +3529,13 @@ function wireEvents() {
     $("soundToggle").classList.toggle("on", state.settings.sound);
     saveSettings();
   });
+  $("readAloudToggle").addEventListener("click", () => {
+    state.settings.readAloud = !state.settings.readAloud;
+    $("readAloudToggle").classList.toggle("on", state.settings.readAloud);
+    saveSettings();
+    if (!state.settings.readAloud) stopSpeaking();
+    toast(state.settings.readAloud ? "Answers will be read aloud" : "Read aloud off");
+  });
 
   $("clearHistoryBtn").addEventListener("click", () => $("confirmModal").classList.remove("hidden"));
   $("confirmCancel").addEventListener("click", () => $("confirmModal").classList.add("hidden"));
@@ -3077,6 +3580,8 @@ function boot() {
   wireEvents();
   setAuthMode("signin");
   updateComposerState();
+  initVoiceInput();
+  try { if (window.speechSynthesis) window.speechSynthesis.getVoices(); } catch (e) {}
 
   if (typeof marked !== "undefined" && marked.setOptions) {
     marked.setOptions({ breaks: true, gfm: true, headerIds: false, mangle: false });
