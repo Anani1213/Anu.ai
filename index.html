@@ -646,7 +646,7 @@ input,textarea,select{ font-family:inherit; }
   border-radius:20px 20px 6px 20px;
   background:linear-gradient(135deg, rgba(0,242,254,.15), rgba(0,255,198,.10));
   border:1px solid rgba(0,242,254,.24);
-  color:var(--crystal); font-size:14.8px; font-weight:500; line-height:1.68;
+  color:var(--crystal); font-size:15px; font-weight:400; line-height:1.6;
   white-space:pre-wrap; word-break:break-word;
   box-shadow:0 10px 30px -18px rgba(0,242,254,.6);
 }
@@ -711,7 +711,7 @@ input,textarea,select{ font-family:inherit; }
 }
 .reason-steps li.done{ color:#A9B0BF; }
 
-.prose{ font-size:15.5px; font-weight:500; line-height:1.7; color:#EDEFF3; word-break:break-word; }
+.prose{ font-size:15px; font-weight:400; line-height:1.6; color:#EDEFF3; word-break:break-word; }
 .prose > *:first-child{ margin-top:0 !important; }
 .prose > *:last-child{ margin-bottom:0 !important; }
 .prose p{ margin:0 0 13px; }
@@ -1166,6 +1166,28 @@ input,textarea,select{ font-family:inherit; }
 .dash-engine .ed{ font-size:12.2px; color:#8A91A0; line-height:1.55; flex:1; }
 .dash-engine .eu{ align-self:flex-start; min-height:32px; padding:6px 13px; border-radius:10px; cursor:pointer; background:var(--grad-soft); border:1px solid rgba(0,242,254,.32); color:#EAF9FF; font-size:12.2px; font-weight:700; font-family:inherit; }
 .dash-engine .eu:hover{ border-color:rgba(0,242,254,.55); }
+/* ── Telegram bot control (START / STOP) ── */
+.bot-box{ background:var(--surface); border:1px solid var(--line); border-radius:16px; padding:15px; display:flex; flex-direction:column; gap:10px; }
+.bot-mode{ font-size:14px; font-weight:800; color:var(--crystal); padding:10px 12px; border-radius:12px; background:rgba(0,255,198,.12); border:1px solid rgba(0,255,198,.35); }
+.bot-mode.off{ background:rgba(255,107,129,.12); border-color:rgba(255,107,129,.4); }
+.bot-mode.unknown{ background:rgba(255,255,255,.06); border-color:var(--line); }
+.bot-mode-sub{ font-size:12.2px; color:#8A91A0; line-height:1.6; }
+.bot-mode-btns{ display:flex; gap:8px; flex-wrap:wrap; }
+.bot-start-btn,.bot-stop-btn{ min-height:38px; padding:8px 14px; border-radius:11px; cursor:pointer; font-size:13px; font-weight:800; font-family:inherit; border:1px solid transparent; }
+.bot-start-btn{ background:linear-gradient(135deg,#00F2FE,#00FFC6); color:#04222A; }
+.bot-stop-btn{ background:rgba(255,107,129,.16); border-color:rgba(255,107,129,.45); color:#FFB3C0; }
+.bot-start-btn:disabled,.bot-stop-btn:disabled{ opacity:.45; cursor:default; }
+.bot-mode-note{ font-size:11.8px; color:#7C8393; line-height:1.6; }
+.bot-mini-sec{ font-size:11px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--dim2); margin-top:6px; }
+.bot-contact,.bot-draft{ background:#12141A; border:1px solid var(--line); border-radius:12px; padding:11px 12px; margin-top:8px; }
+.bot-contact .nm,.bot-draft .nm{ font-size:13px; font-weight:700; color:var(--crystal); }
+.bot-contact .meta,.bot-draft .meta{ font-size:11.8px; color:#8A91A0; margin-top:3px; line-height:1.55; }
+.bot-draft .txt{ font-size:12.6px; color:#C9CEDA; margin-top:7px; line-height:1.6; font-style:italic; }
+.bot-draft .draft-txt{ font-size:12.6px; color:#EAF9FF; margin-top:7px; line-height:1.6; background:rgba(0,242,254,.07); border:1px solid rgba(0,242,254,.22); border-radius:9px; padding:8px 10px; }
+.bot-row-btns{ display:flex; gap:8px; margin-top:9px; flex-wrap:wrap; }
+.bot-mini-btn{ min-height:30px; padding:5px 11px; border-radius:9px; cursor:pointer; background:var(--grad-soft); border:1px solid rgba(0,242,254,.32); color:#EAF9FF; font-size:11.8px; font-weight:700; font-family:inherit; }
+.bot-test input{ width:100%; box-sizing:border-box; background:#12141A; border:1px solid var(--line); border-radius:10px; color:var(--crystal); font-family:inherit; font-size:12.6px; padding:9px 11px; margin-top:8px; }
+.bot-test-out{ font-size:12.4px; color:#C9CEDA; line-height:1.65; margin-top:10px; white-space:pre-wrap; }
 .dash-engine.active{ border-color:rgba(0,242,254,.45); box-shadow:0 0 26px -12px rgba(0,242,254,.7); }
 .dash-engine .dot{ width:8px; height:8px; border-radius:99px; background:linear-gradient(135deg,#00F2FE,#00FFC6); box-shadow:0 0 9px rgba(0,242,254,.9); flex:0 0 auto; }
 .dash-recent{ display:flex; flex-direction:column; gap:8px; }
@@ -1501,7 +1523,7 @@ input,textarea,select{ font-family:inherit; }
       <div style="height:24px;"></div>
 
       <label class="settings-label">Voice</label>
-      <div class="settings-row">
+      <div class="settings-row" id="readAloudRow">
         <div class="settings-row__meta">
           <div class="settings-row__label">Read answers aloud</div>
           <div class="settings-row__desc">Anu reads each reply out loud when it arrives</div>
@@ -1558,6 +1580,10 @@ input,textarea,select{ font-family:inherit; }
 
 /* ---------------- CONFIG ---------------- */
 const API_ENDPOINT = "/api/chat";
+/* Telegram bot backend (Vercel) — read-only status for the dashboard.
+   START/STOP is written to Firestore (bot_settings/global), which the
+   bot already reads. No bot token ever lives in this page. */
+const BOT_API_URL = "https://anu-ai.vercel.app/api/business_bot";
 
 const ENGINES = [
   { id: "llama-3.1-8b-instant", name: "Anu Fast",
@@ -2061,6 +2087,7 @@ async function enterApp() {
   $("reasoningToggle").classList.toggle("on", state.settings.showReasoning);
   $("soundToggle").classList.toggle("on", state.settings.sound);
   $("readAloudToggle").classList.toggle("on", state.settings.readAloud);
+  const raRow = $("readAloudRow"); if (raRow) raRow.classList.toggle("hidden", !speechSupported());
 
   setAuthLoading(false);
   hideAuthError();
@@ -2590,7 +2617,7 @@ function buildAssistantNode() {
   const timeEl = document.createElement("span");
   timeEl.className = "msg-time";
   timeEl.textContent = fmtTime(Date.now());
-  actions.appendChild(copyBtn); actions.appendChild(speakBtn); actions.appendChild(timeEl);
+  actions.appendChild(copyBtn); if (speechSupported()) actions.appendChild(speakBtn); actions.appendChild(timeEl);
 
   copyBtn.addEventListener("click", () => {
     const text = latestText || "";
@@ -2856,7 +2883,7 @@ async function sendMessage(rawText) {
     node.finalize();
     if (accumulated) chat.messages.push({ role: "assistant", content: accumulated, ts: Date.now() });
     else chat.messages.push({ role: "assistant", content: "_(No content returned. Please try again.)_", ts: Date.now() });
-    if (state.settings.readAloud && accumulated) speakText(accumulated, node.speakBtn);
+    if (state.settings.readAloud && speechSupported() && accumulated) speakText(accumulated, node.speakBtn);
   } catch (err) {
     if (err && err.name === "AbortError") {
       node.setThinkingDone();
@@ -3081,7 +3108,7 @@ function setSpeakBtn(btn, active) {
   if (span) span.textContent = active ? "Stop" : "Read aloud";
 }
 function speakText(md, btn) {
-  if (!speechSupported()) { toast("Read aloud is not supported in this browser.", true); return; }
+  if (!speechSupported()) { toast("Voice isn't available in this browser — open Anu in Chrome to hear replies.", true); return; }
   const text = plainTextForSpeech(md);
   if (!text) return;
   stopSpeaking();
@@ -3153,6 +3180,227 @@ function fmtRelTime(ts) {
   if (d.toDateString() === y.toDateString()) return "Yesterday · " + fmtTime(ts);
   return d.toLocaleDateString([], { month: "short", day: "numeric" });
 }
+/* ============================================================
+   TELEGRAM BOT CONTROL (START / STOP) — dashboard side
+   State lives in Firestore bot_settings/global (the bot reads the same
+   document), so a Vercel redeploy never resets it. If the Firestore
+   write fails (rules), the buttons say so honestly and point to the
+   Telegram /pause and /resume commands, which always work.
+   ============================================================ */
+let botStateCache = null;
+let botContactsCache = [];
+async function loadBotState() {
+  // 1) Firestore (same doc the bot reads) — preferred, live.
+  try {
+    if (db && isCloudUser()) {
+      const snap = await db.collection("bot_settings").doc("global").get();
+      if (snap && snap.exists) {
+        const d = snap.data() || {};
+        const paused = d.paused === true || d.mode === "paused";
+        botStateCache = { source: "firestore", paused, mode: paused ? "paused" : "auto",
+          pausedSince: d.pausedSince || d.pausedAt || 0, pauseReason: d.pauseReason || "",
+          changedBy: d.changedBy || "", changedAt: d.changedAt || 0 };
+        return botStateCache;
+      }
+      botStateCache = { source: "firestore", paused: false, mode: "auto", pausedSince: 0, pauseReason: "", changedBy: "", changedAt: 0 };
+      return botStateCache;
+    }
+  } catch (e) { console.warn("[Anu] bot state via Firestore failed:", e); }
+  // 2) Bot's read-only status endpoint — server truth, no secrets.
+  try {
+    const res = await fetch(BOT_API_URL + "?admin=status");
+    if (res.ok) {
+      const j = await res.json();
+      botStateCache = { source: "server", paused: j.paused === true, mode: j.mode || (j.paused ? "paused" : "auto"),
+        pausedSince: j.pausedSince || 0, pauseReason: j.pauseReason || "",
+        changedBy: j.changedBy || "", changedAt: j.changedAt || 0 };
+      return botStateCache;
+    }
+  } catch (e) { console.warn("[Anu] bot status endpoint failed:", e); }
+  botStateCache = { source: "none", paused: false, mode: "auto", pausedSince: 0, pauseReason: "", changedBy: "", changedAt: 0 };
+  return botStateCache;
+}
+async function setBotMode(mode) {
+  const startBtn = $("botStartBtn"), stopBtn = $("botStopBtn");
+  if (startBtn) startBtn.disabled = true;
+  if (stopBtn) stopBtn.disabled = true;
+  try {
+    if (!db || !isCloudUser()) {
+      toast("Sign in with Telegram first — or use /pause and /resume in Telegram.", true);
+      return;
+    }
+    const now = Date.now();
+    const stopping = mode === "stop";
+    await db.collection("bot_settings").doc("global").set({
+      paused: stopping, mode: stopping ? "paused" : "auto",
+      pausedAt: stopping ? now : 0, pausedSince: stopping ? now : 0,
+      pauseReason: stopping ? "Paused from dashboard" : "",
+      changedBy: "dashboard", changedAt: now
+    }, { merge: true });
+    // Re-read to confirm the write really landed.
+    const st = await loadBotState();
+    if (st.paused !== stopping) throw new Error("state did not change");
+    toast(stopping ? "Anu paused (STOP) — it keeps learning, but will not reply." : "Anu started — auto-reply is on.");
+    refreshBotControl();
+  } catch (e) {
+    console.warn("[Anu] setBotMode failed:", e);
+    toast("Could not save in Firestore — use /pause or /resume in Telegram instead.", true);
+    refreshBotControl();
+  } finally {
+    if (startBtn) startBtn.disabled = false;
+    if (stopBtn) stopBtn.disabled = false;
+  }
+}
+function fmtBotTime(ms) {
+  if (!ms) return "";
+  try { return new Date(ms).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }); }
+  catch (e) { return ""; }
+}
+async function loadBotContacts() {
+  botContactsCache = [];
+  try {
+    if (!db || !isCloudUser()) return botContactsCache;
+    const snap = await db.collection("bot_profiles").orderBy("lastSeen", "desc").limit(12).get();
+    snap.forEach((doc) => {
+      if (doc.id === "global") return;
+      botContactsCache.push({ id: doc.id, ...(doc.data() || {}) });
+    });
+  } catch (e) { console.warn("[Anu] bot contacts failed:", e); }
+  return botContactsCache;
+}
+async function loadPausedInbox() {
+  try {
+    if (!db || !isCloudUser()) return [];
+    const snap = await db.collection("bot_paused_inbox").orderBy("updatedAt", "desc").limit(10).get();
+    const out = [];
+    snap.forEach((doc) => { const d = doc.data() || {}; if (d.status === "pending") out.push({ id: doc.id, ...d }); });
+    return out;
+  } catch (e) { console.warn("[Anu] paused inbox failed:", e); return []; }
+}
+async function markDraftDone(chatId, btn) {
+  try {
+    await db.collection("bot_paused_inbox").doc(String(chatId)).set({ status: "done" }, { merge: true });
+    if (btn) { btn.textContent = "Done ✓"; btn.disabled = true; }
+    toast("Draft marked done.");
+  } catch (e) { toast("Could not update the draft.", true); }
+}
+function copyText(text, btn) {
+  const done = () => { if (btn) { const old = btn.textContent; btn.textContent = "Copied ✓"; setTimeout(() => { btn.textContent = old; }, 1500); } toast("Copied."); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+  else fallbackCopy(text, done);
+}
+function detectLangLocal(text) {
+  const t = String(text || "");
+  if (/[\u1200-\u137F]/.test(t)) return "geez";
+  const latin = ["selam", "salam", "endet", "neh", "nesh", "dehna", "eshi", "awo", "wendme", "amesegn"];
+  const low = t.toLowerCase();
+  if (latin.some((w) => low.includes(w))) return "latin_amharic";
+  return "english";
+}
+function localDraftPreview() {
+  const chatId = ($("botTestChat") || {}).value || "";
+  const text = ($("botTestText") || {}).value || "";
+  const out = $("botTestOut");
+  if (!out) return;
+  if (!text.trim()) { out.textContent = "Type a message they sent first."; return; }
+  const lang = detectLangLocal(text);
+  const contact = botContactsCache.find((c) => String(c.id) === String(chatId).trim());
+  const langName = lang === "geez" ? "Ge'ez Amharic" : lang === "latin_amharic" ? "Latin-letter Amharic" : "English";
+  const greet = lang === "geez" ? "ሰላም!" : lang === "latin_amharic" ? "Selam!" : "Hi!";
+  const line = lang === "geez"
+    ? "መልእክትህን አይቻለሁ — ትንሽ ቆይተህ እመልስልሃለሁ 🙏"
+    : lang === "latin_amharic"
+      ? "Meliktehn ayichehu — tinish kehone emelisalehu 🙏"
+      : "I saw your message — I'll get back to you shortly 🙏";
+  out.textContent =
+    "Detected language: " + langName + "\n" +
+    (contact
+      ? "Person: " + (contact.firstName || chatId) + " — writes in " + (contact.lang || "?") + ", tone " + (contact.tone || "mixed") + ", topics: " + ((contact.topics || []).join(", ") || "—") + ".\n"
+      : "New person — Anu would use Ananya's usual style.\n") +
+    "Template preview (not an AI reply):\n" + greet + " " + line +
+    "\n\nFor a real AI draft, send in Telegram: /test " + (chatId.trim() || "<chat id>") + " " + text.trim();
+}
+async function refreshBotControl() {
+  const banner = $("botModeBanner"), sub = $("botModeSub");
+  if (!banner) return;
+  const st = await loadBotState();
+  banner.classList.remove("off", "unknown");
+  if (st.source === "none") {
+    banner.classList.add("unknown");
+    banner.textContent = "Anu status unavailable — use /pause and /resume in Telegram.";
+    if (sub) sub.textContent = "";
+  } else if (st.paused) {
+    banner.classList.add("off");
+    banner.textContent = "⏸ STOP — Anu is paused (learning only, no auto-replies)";
+    if (sub) sub.textContent = "Paused since " + (fmtBotTime(st.pausedSince) || "—") + (st.pauseReason ? " · " + st.pauseReason : "") + " · Source: " + st.source + ". Anu still reads every message and drafts replies for you below.";
+  } else {
+    banner.textContent = "▶ START — Anu is replying automatically";
+    if (sub) sub.textContent = "Source: " + st.source + ". Press STOP any time to pause replies — Anu keeps learning while paused.";
+  }
+  // Contacts
+  const cWrap = $("botContactsWrap");
+  if (cWrap) {
+    const contacts = await loadBotContacts();
+    let html = '<div class="bot-mini-sec">People Anu is learning from</div>';
+    if (!contacts.length) html += '<div class="bot-mode-sub">No per-person profiles yet — they appear after Anu chats with someone.</div>';
+    else contacts.slice(0, 8).forEach((c) => {
+      const langName = c.lang === "geez" ? "Ge'ez Amharic" : c.lang === "latin_amharic" ? "Latin Amharic" : c.lang === "english" ? "English" : "—";
+      html += '<div class="bot-contact"><div class="nm">' + escapeHtml(c.firstName || c.id) + '</div>' +
+        '<div class="meta">' + escapeHtml(langName) + ' · ' + escapeHtml(c.tone || "mixed") + ' · ' + (c.msgCount || 0) + ' msgs · topics: ' + escapeHtml((c.topics || []).join(", ") || "—") + '</div></div>';
+    });
+    cWrap.innerHTML = html;
+  }
+  // Paused inbox
+  const iWrap = $("botInboxWrap");
+  if (iWrap) {
+    const inbox = await loadPausedInbox();
+    let html = '<div class="bot-mini-sec">Paused inbox — drafts for you</div>';
+    if (!inbox.length) html += '<div class="bot-mode-sub">No pending drafts. While Anu is paused, drafts appear here with a copy button.</div>';
+    iWrap.innerHTML = html;
+    inbox.forEach((d) => {
+      const card = document.createElement("div");
+      card.className = "bot-draft";
+      const nm = document.createElement("div");
+      nm.className = "nm";
+      nm.textContent = (d.firstName || d.id) + (d.unread > 1 ? " · " + d.unread + " new" : "");
+      const meta = document.createElement("div");
+      meta.className = "meta";
+      meta.textContent = "They wrote:";
+      const txt = document.createElement("div");
+      txt.className = "txt";
+      txt.textContent = "“" + (d.lastText || "") + "”";
+      const draftTxt = document.createElement("div");
+      draftTxt.className = "draft-txt";
+      draftTxt.textContent = d.draft || "";
+      const row = document.createElement("div");
+      row.className = "bot-row-btns";
+      const copyBtn = document.createElement("button");
+      copyBtn.className = "bot-mini-btn"; copyBtn.type = "button"; copyBtn.textContent = "Copy draft";
+      copyBtn.addEventListener("click", () => copyText(d.draft || "", copyBtn));
+      const doneBtn = document.createElement("button");
+      doneBtn.className = "bot-mini-btn"; doneBtn.type = "button"; doneBtn.textContent = "Mark done";
+      doneBtn.addEventListener("click", () => markDraftDone(d.id, doneBtn));
+      row.appendChild(copyBtn); row.appendChild(doneBtn);
+      card.appendChild(nm); card.appendChild(meta); card.appendChild(txt); card.appendChild(draftTxt); card.appendChild(row);
+      iWrap.appendChild(card);
+    });
+  }
+  // Test section (local preview — never sends anything)
+  const tWrap = $("botTestWrap");
+  if (tWrap && !tWrap.dataset.built) {
+    tWrap.dataset.built = "1";
+    tWrap.innerHTML = '<div class="bot-mini-sec">Test a draft (safe — nothing is sent)</div>' +
+      '<div class="bot-test">' +
+      '<input id="botTestChat" placeholder="Chat id, e.g. 123456789" />' +
+      '<input id="botTestText" placeholder="Message they sent, e.g. selam endet neh?" />' +
+      '<div class="bot-row-btns"><button class="bot-mini-btn" id="botTestBtn" type="button">Preview draft</button></div>' +
+      '<div class="bot-test-out" id="botTestOut"></div>' +
+      '<div class="bot-mode-note">This preview is made on this page from the person\u2019s learned profile — no AI call, nothing sent. For a real AI draft, use /test in Telegram.</div>' +
+      '</div>';
+    const btn = $("botTestBtn");
+    if (btn) btn.addEventListener("click", localDraftPreview);
+  }
+}
 function renderDashboard() {
   const view = $("dashboardView");
   if (!view) return;
@@ -3198,6 +3446,25 @@ function renderDashboard() {
     stats.appendChild(card);
   });
   dash.appendChild(stats);
+
+  // ── Telegram bot control (START / STOP) — live state from the server ──
+  const botSec = document.createElement("div");
+  botSec.className = "dash-sec";
+  botSec.textContent = "Telegram bot — Anu on your account";
+  dash.appendChild(botSec);
+  const botBox = document.createElement("div");
+  botBox.className = "bot-box";
+  botBox.innerHTML = '<div class="bot-mode unknown" id="botModeBanner">Checking Anu status…</div>' +
+    '<div class="bot-mode-sub" id="botModeSub"></div>' +
+    '<div class="bot-mode-btns">' +
+    '<button class="bot-start-btn" id="botStartBtn" type="button">▶ START — auto-reply on</button>' +
+    '<button class="bot-stop-btn" id="botStopBtn" type="button">⏹ STOP — pause replies</button>' +
+    '</div>' +
+    '<div class="bot-mode-note">STOP: Anu keeps reading every message and learning from it, and drafts a reply for you — but never replies to customers. You reply yourself. START: Anu replies automatically again. The same control also works in Telegram with /pause and /resume.</div>' +
+    '<div id="botContactsWrap"></div>' +
+    '<div id="botInboxWrap"></div>' +
+    '<div id="botTestWrap"></div>';
+  dash.appendChild(botBox);
 
   const engSec = document.createElement("div");
   engSec.className = "dash-sec";
@@ -3313,6 +3580,10 @@ function renderDashboard() {
   dash.appendChild(cta);
 
   view.appendChild(dash);
+  const botStartBtn = $("botStartBtn"), botStopBtn = $("botStopBtn");
+  if (botStartBtn) botStartBtn.addEventListener("click", () => setBotMode("start"));
+  if (botStopBtn) botStopBtn.addEventListener("click", () => setBotMode("stop"));
+  refreshBotControl();
 }
 
 /* ============================================================
@@ -3390,6 +3661,7 @@ function openSettings() {
   $("reasoningToggle").classList.toggle("on", state.settings.showReasoning);
   $("soundToggle").classList.toggle("on", state.settings.sound);
   $("readAloudToggle").classList.toggle("on", state.settings.readAloud);
+  const raRow2 = $("readAloudRow"); if (raRow2) raRow2.classList.toggle("hidden", !speechSupported());
   $("settingsModal").classList.remove("hidden");
 }
 function closeSettings() { $("settingsModal").classList.add("hidden"); }
@@ -3530,6 +3802,7 @@ function wireEvents() {
     saveSettings();
   });
   $("readAloudToggle").addEventListener("click", () => {
+    if (!state.settings.readAloud && !speechSupported()) { toast("Voice isn't available in this browser — open Anu in Chrome to hear replies.", true); return; }
     state.settings.readAloud = !state.settings.readAloud;
     $("readAloudToggle").classList.toggle("on", state.settings.readAloud);
     saveSettings();
