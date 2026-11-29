@@ -1930,13 +1930,35 @@ async function runAdminCommand(ctx, chatId, rawText, { withKeyboard = false } = 
         break;
       }
       case 'pause': {
-        await setPaused(true, { reason: args, changedBy: 'telegram' });
+        try {
+          await setPaused(true, { reason: args, changedBy: 'telegram' });
+        } catch (e) {
+          logErr('pause command', e);
+          const msg = (e && e.message) || '';
+          if (msg.includes('403') || msg.includes('PERMISSION_DENIED')) {
+            await sendAdmin(chatId, `⏸️ <b>STOP አልተሳካም — Firestore rule የለም</b>\n\nAnu modeውን በFirestore <code>bot_settings/global</code> ላይ መጻፍ ሲሞክር Google ከልክሎታል (403 PERMISSION_DENIED)።\n\n<b>መፍትሔ (2 ደቂቃ):</b> Firebase console → project <code>my-ai-eaf27</code> → Firestore Database → Rules → <code>bot_settings</code>, <code>bot_profiles</code>, <code>bot_paused_inbox</code> የሚሉትን collections allow አድርግ እና Publish ተጫን። ሙሉ rules በ<code>firestore-rules-fix.md</code> ውስጥ አለ።\n\nከዛ እንደገና ሞክር: /pause`);
+          } else {
+            await sendAdmin(chatId, `⏸️ <b>STOP አልተሳካም</b>\n\n${esc(clip(redact(msg || 'unknown error'), 200))}\n\nእንደገና ሞክር: /pause`);
+          }
+          break;
+        }
         await sendAdmin(chatId, `⏸️ Anu is now <b>paused (STOP)</b>${args ? `\n📝 Reason: ${esc(clip(args, 200))}` : ''}\n\nAnu still reads every message and learns from it, and drafts replies for you in the dashboard — but it will NOT reply to customers. Resume with /resume.`);
         break;
       }
       case 'resume': {
         const before = await getBotState();
-        await setPaused(false, { changedBy: 'telegram' });
+        try {
+          await setPaused(false, { changedBy: 'telegram' });
+        } catch (e) {
+          logErr('resume command', e);
+          const msg = (e && e.message) || '';
+          if (msg.includes('403') || msg.includes('PERMISSION_DENIED')) {
+            await sendAdmin(chatId, `▶️ <b>START አልተሳካም — Firestore rule የለም</b>\n\nFirestore <code>bot_settings/global</code> መጻፍ ተከልክሏል (403 PERMISSION_DENIED)። Firebase console → project <code>my-ai-eaf27</code> → Firestore Rules ውስጥ የbot collections allow አድርገህ Publish አድርግ — ሙሉ rules በ<code>firestore-rules-fix.md</code> ውስጥ አለ። ከዛ እንደገና ሞክር: /resume`);
+          } else {
+            await sendAdmin(chatId, `▶️ <b>START አልተሳካም</b>\n\n${esc(clip(redact(msg || 'unknown error'), 200))}\n\nእንደገና ሞክር: /resume`);
+          }
+          break;
+        }
         const mins = before.paused && before.pausedSince ? Math.max(1, Math.round((Date.now() - before.pausedSince) / 60000)) : 0;
         await sendAdmin(chatId, `▶️ Anu is <b>active (START)</b> again.${mins ? `\nPaused for about ${mins} min.` : ''}`);
         break;
