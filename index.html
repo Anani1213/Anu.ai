@@ -169,7 +169,6 @@ input,textarea,select{ font-family:inherit; }
 .logo--sting .logo-ring{ animation:ringSway 9s ease-in-out .9s infinite, ringIn .9s ease-out .6s both; }
 .logo--sting .logo-ring--front{ animation-duration:11s; }
 .logo--calm .logo-ring{ animation:ringSway 11s ease-in-out infinite; }
-@keyframes ringIn{ from{ opacity:0; } }
 @keyframes ringSway{ 0%,100%{ transform:rotate(-2deg); } 50%{ transform:rotate(2deg); } }
 /* ---- SHIMMER — a white highlight travelling along the A strokes ---- */
 .anu-logo .logo-shimmer path{
@@ -277,14 +276,14 @@ input,textarea,select{ font-family:inherit; }
    ============================================================ */
 #authScreen{
   position:fixed; inset:0; z-index:8000;
-  display:flex; align-items:center; justify-content:center;
+  display:flex; align-items:flex-start; justify-content:center;
   padding:20px; overflow-y:auto;
   background:radial-gradient(1000px 620px at 50% -10%, rgba(0,242,254,.10), transparent 60%), var(--obsidian);
   animation:fadeIn .5s ease;
 }
 @keyframes fadeIn{ from{opacity:0} to{opacity:1} }
 .auth-card{
-  position:relative; width:100%; max-width:440px;
+  position:relative; width:100%; max-width:440px; margin:auto;
   background:linear-gradient(180deg, rgba(26,29,38,.94), rgba(18,20,28,.97)) padding-box,
     linear-gradient(150deg, rgba(0,242,254,.55), rgba(0,255,198,.12) 38%, rgba(139,124,255,.42) 82%) border-box;
   border:1px solid transparent; border-radius:28px;
@@ -540,9 +539,10 @@ input,textarea,select{ font-family:inherit; }
   opacity:0; flex:0 0 auto; color:var(--dim);
   transition:opacity .18s, color .18s;
   background:none; border:none; cursor:pointer;
-  min-width:28px; min-height:28px; display:grid; place-items:center;
+  min-width:36px; min-height:36px; display:grid; place-items:center;
 }
 .hist-item:hover .del, .hist-item:focus-within .del{ opacity:1; }
+@media (hover:none){ .hist-item .del{ opacity:1; } }
 .hist-item .del:hover{ color:var(--danger); }
 .profile-card{
   display:flex; align-items:center; gap:11px;
@@ -630,7 +630,11 @@ input,textarea,select{ font-family:inherit; }
 @keyframes msgIn{
   from{ opacity:0; transform:translateY(12px); } to{ opacity:1; transform:none; }
 }
-.msg.user{ justify-content:flex-end; }
+.msg.user{ justify-content:flex-start; }
+.msg.assistant{ flex-direction:row-reverse; }
+.msg.assistant .msg-name{ text-align:right; }
+.msg.assistant .msg-actions{ justify-content:flex-end; }
+.msg.assistant .msg-time{ margin-left:6px; }
 .msg-avatar{
   width:40px; height:40px; border-radius:14px; flex:0 0 auto;
   display:grid; place-items:center;
@@ -643,7 +647,7 @@ input,textarea,select{ font-family:inherit; }
 .msg-body{ flex:1; min-width:0; max-width:640px; }
 .user-bubble{
   max-width:85%; padding:13px 17px;
-  border-radius:20px 20px 6px 20px;
+  border-radius:20px 20px 20px 6px;
   background:linear-gradient(135deg, rgba(0,242,254,.15), rgba(0,255,198,.10));
   border:1px solid rgba(0,242,254,.24);
   color:var(--crystal); font-size:15px; font-weight:400; line-height:1.6;
@@ -747,6 +751,8 @@ input,textarea,select{ font-family:inherit; }
 }
 .prose td{ padding:10px 12px; border-bottom:1px solid #21242E; color:#C3C9D4; }
 .prose tr:last-child td{ border-bottom:none; }
+.prose img{ max-width:100%; height:auto; border-radius:12px; display:block; }
+.table-scroll{ overflow-x:auto; }
 .prose :not(pre) > code{
   font-family:'JetBrains Mono',monospace; font-size:12.8px;
   background:rgba(0,242,254,.09); color:#7DE9FF;
@@ -768,7 +774,7 @@ input,textarea,select{ font-family:inherit; }
 }
 .copy-btn{
   display:flex; align-items:center; gap:6px;
-  min-height:30px; padding:5px 11px; border-radius:9px; cursor:pointer;
+  min-height:40px; padding:5px 11px; border-radius:9px; cursor:pointer;
   background:var(--surface-2); border:1px solid var(--line); color:var(--muted);
   font-size:11.6px; font-weight:600; font-family:inherit;
   transition:all .2s ease;
@@ -910,7 +916,7 @@ input,textarea,select{ font-family:inherit; }
 }
 .chip{
   display:inline-flex; align-items:center; gap:7px;
-  min-height:36px; padding:7px 14px; border-radius:999px; cursor:pointer;
+  min-height:40px; padding:7px 14px; border-radius:999px; cursor:pointer;
   background:rgba(22,24,30,.75); border:1px solid #262A35;
   color:#C3C9D4; font-size:12.6px; font-weight:600; font-family:inherit;
   transition:all .2s ease;
@@ -1057,6 +1063,11 @@ input,textarea,select{ font-family:inherit; }
 }
 .toggle.on{ background:var(--grad); }
 .toggle.on::after{ left:23px; background:#04121A; }
+.toggle:disabled{ opacity:.4; cursor:not-allowed; }
+#settingsEngineSelect{
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%237C8393' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat:no-repeat; background-position:right 14px center; padding-right:38px;
+}
 .slider{
   -webkit-appearance:none; appearance:none;
   width:100%; height:5px; border-radius:99px; background:#2A2D37; outline:none;
@@ -1105,6 +1116,7 @@ input,textarea,select{ font-family:inherit; }
   .anu-logo .logo-shimmer path, .anu-logo .logo-eye,
   .anu-logo .eye-drift, .anu-logo .eye-blink, .anu-logo .eye-pulse,
   .anu-logo .logo-core, .anu-logo .logo-halo{ animation:none !important; }
+  .logo--sting .logo-arc{ stroke-dashoffset:0 !important; }
 }
 @media (max-width:640px){
   .sugg-grid{ grid-template-columns:1fr; }
@@ -1125,7 +1137,7 @@ input,textarea,select{ font-family:inherit; }
   .welcome-orb{ width:88px; height:88px; }
   .welcome-orb .anu-logo{ width:88px; height:auto; }
     .welcome-sub{ font-size:13.8px; }
-  .dropdown{ min-width:0; width:calc(100vw - 32px); left:50%; transform:translateX(-50%); }
+  .dropdown{ position:fixed; top:64px; left:16px; right:16px; min-width:0; width:auto; transform:none; }
   #mainHeader{ padding:0 12px; gap:8px; }
   .model-btn{ padding:9px 11px; font-size:13px; }
   .modal-panel{ border-radius:22px; }
@@ -1164,30 +1176,8 @@ input,textarea,select{ font-family:inherit; }
 .dash-engine{ background:var(--surface); border:1px solid var(--line); border-radius:16px; padding:15px; display:flex; flex-direction:column; gap:8px; text-align:left; }
 .dash-engine .en{ font-size:13.6px; font-weight:700; color:var(--crystal); display:flex; align-items:center; gap:8px; }
 .dash-engine .ed{ font-size:12.2px; color:#8A91A0; line-height:1.55; flex:1; }
-.dash-engine .eu{ align-self:flex-start; min-height:32px; padding:6px 13px; border-radius:10px; cursor:pointer; background:var(--grad-soft); border:1px solid rgba(0,242,254,.32); color:#EAF9FF; font-size:12.2px; font-weight:700; font-family:inherit; }
+.dash-engine .eu{ align-self:flex-start; min-height:40px; padding:6px 13px; border-radius:10px; cursor:pointer; background:var(--grad-soft); border:1px solid rgba(0,242,254,.32); color:#EAF9FF; font-size:12.2px; font-weight:700; font-family:inherit; }
 .dash-engine .eu:hover{ border-color:rgba(0,242,254,.55); }
-/* ── Telegram bot control (START / STOP) ── */
-.bot-box{ background:var(--surface); border:1px solid var(--line); border-radius:16px; padding:15px; display:flex; flex-direction:column; gap:10px; }
-.bot-mode{ font-size:14px; font-weight:800; color:var(--crystal); padding:10px 12px; border-radius:12px; background:rgba(0,255,198,.12); border:1px solid rgba(0,255,198,.35); }
-.bot-mode.off{ background:rgba(255,107,129,.12); border-color:rgba(255,107,129,.4); }
-.bot-mode.unknown{ background:rgba(255,255,255,.06); border-color:var(--line); }
-.bot-mode-sub{ font-size:12.2px; color:#8A91A0; line-height:1.6; }
-.bot-mode-btns{ display:flex; gap:8px; flex-wrap:wrap; }
-.bot-start-btn,.bot-stop-btn{ min-height:38px; padding:8px 14px; border-radius:11px; cursor:pointer; font-size:13px; font-weight:800; font-family:inherit; border:1px solid transparent; }
-.bot-start-btn{ background:linear-gradient(135deg,#00F2FE,#00FFC6); color:#04222A; }
-.bot-stop-btn{ background:rgba(255,107,129,.16); border-color:rgba(255,107,129,.45); color:#FFB3C0; }
-.bot-start-btn:disabled,.bot-stop-btn:disabled{ opacity:.45; cursor:default; }
-.bot-mode-note{ font-size:11.8px; color:#7C8393; line-height:1.6; }
-.bot-mini-sec{ font-size:11px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--dim2); margin-top:6px; }
-.bot-contact,.bot-draft{ background:#12141A; border:1px solid var(--line); border-radius:12px; padding:11px 12px; margin-top:8px; }
-.bot-contact .nm,.bot-draft .nm{ font-size:13px; font-weight:700; color:var(--crystal); }
-.bot-contact .meta,.bot-draft .meta{ font-size:11.8px; color:#8A91A0; margin-top:3px; line-height:1.55; }
-.bot-draft .txt{ font-size:12.6px; color:#C9CEDA; margin-top:7px; line-height:1.6; font-style:italic; }
-.bot-draft .draft-txt{ font-size:12.6px; color:#EAF9FF; margin-top:7px; line-height:1.6; background:rgba(0,242,254,.07); border:1px solid rgba(0,242,254,.22); border-radius:9px; padding:8px 10px; }
-.bot-row-btns{ display:flex; gap:8px; margin-top:9px; flex-wrap:wrap; }
-.bot-mini-btn{ min-height:30px; padding:5px 11px; border-radius:9px; cursor:pointer; background:var(--grad-soft); border:1px solid rgba(0,242,254,.32); color:#EAF9FF; font-size:11.8px; font-weight:700; font-family:inherit; }
-.bot-test input{ width:100%; box-sizing:border-box; background:#12141A; border:1px solid var(--line); border-radius:10px; color:var(--crystal); font-family:inherit; font-size:12.6px; padding:9px 11px; margin-top:8px; }
-.bot-test-out{ font-size:12.4px; color:#C9CEDA; line-height:1.65; margin-top:10px; white-space:pre-wrap; }
 .dash-engine.active{ border-color:rgba(0,242,254,.45); box-shadow:0 0 26px -12px rgba(0,242,254,.7); }
 .dash-engine .dot{ width:8px; height:8px; border-radius:99px; background:linear-gradient(135deg,#00F2FE,#00FFC6); box-shadow:0 0 9px rgba(0,242,254,.9); flex:0 0 auto; }
 .dash-recent{ display:flex; flex-direction:column; gap:8px; }
@@ -1202,12 +1192,12 @@ input,textarea,select{ font-family:inherit; }
 .dash-cta{ display:flex; gap:10px; flex-wrap:wrap; margin-top:28px; }
 .dash-cta .ghost-btn{ flex:1; min-width:140px; }
 .msg-actions{ display:flex; align-items:center; gap:4px; margin-top:10px; }
-.msg-act{ display:inline-flex; align-items:center; gap:6px; min-height:32px; padding:5px 10px; border-radius:9px; background:transparent; border:1px solid transparent; color:#7C8393; font-size:11.8px; font-weight:600; font-family:inherit; cursor:pointer; transition:all .18s ease; }
+.msg-act{ display:inline-flex; align-items:center; gap:6px; min-height:40px; padding:5px 10px; border-radius:9px; background:transparent; border:1px solid transparent; color:#7C8393; font-size:11.8px; font-weight:600; font-family:inherit; cursor:pointer; transition:all .18s ease; }
 .msg-act:hover{ color:#C3C9D4; border-color:#262A35; background:rgba(22,24,30,.7); }
 .msg-act.active{ color:#00F2FE; border-color:rgba(0,242,254,.35); background:rgba(0,242,254,.07); }
 .msg-act.copied{ color:#00FFC6; }
 .msg-time{ font-size:11px; color:#565C6B; margin-left:auto; padding-right:2px; white-space:nowrap; }
-.msg.user .msg-time{ display:block; text-align:right; font-size:11px; color:#565C6B; margin-top:6px; }
+.msg.user .msg-time{ display:block; text-align:left; font-size:11px; color:#565C6B; margin-top:6px; }
 .tool-btn.recording{ color:#FF8296; border-color:rgba(255,107,129,.55); background:rgba(255,107,129,.12); animation:micPulse 1.1s ease-in-out infinite; }
 @keyframes micPulse{
   0%,100%{ box-shadow:0 0 0 0 rgba(255,107,129,.45); }
@@ -1530,7 +1520,7 @@ input,textarea,select{ font-family:inherit; }
         </div>
         <button class="toggle" id="readAloudToggle" type="button"></button>
       </div>
-      <p style="font-size:11.6px;color:#7C8393;line-height:1.6;margin:2px 0 0;">Voice input uses your device microphone and works in Amharic and English. Tap the mic in the composer to dictate; tap the speaker on any answer to hear it.</p>
+      <p id="voiceHint" style="font-size:11.6px;color:#7C8393;line-height:1.6;margin:2px 0 0;">Voice input uses your device microphone and works in Amharic and English. Tap the mic in the composer to dictate; tap the speaker on any answer to hear it.</p>
 
       <div style="height:26px;"></div>
       <div style="height:1px;background:#22252F;margin-bottom:22px;"></div>
@@ -1580,10 +1570,6 @@ input,textarea,select{ font-family:inherit; }
 
 /* ---------------- CONFIG ---------------- */
 const API_ENDPOINT = "/api/chat";
-/* Telegram bot backend (Vercel) — read-only status for the dashboard.
-   START/STOP is written to Firestore (bot_settings/global), which the
-   bot already reads. No bot token ever lives in this page. */
-const BOT_API_URL = "https://anu-ai.vercel.app/api/business_bot";
 
 const ENGINES = [
   { id: "llama-3.1-8b-instant", name: "Anu Fast",
@@ -1632,14 +1618,15 @@ const state = {
   user: null, chats: [], currentChatId: null,
   streaming: false, abortController: null,
   systemPrompt: "", preferredEngine: 1,
-  attachments: [], firebaseReady: false, firestoreReady: false,
-  localMode: false, firestoreLoaded: false,
+  attachments: [], firebaseReady: false,
+  localMode: false,
   settings: { responseLength: 4096, temperature: 70, streaming: true, showReasoning: true, sound: false, readAloud: false }
 };
 
 let db = null;
 let firestoreSaveTimer = null;
 let firestoreSuspended = false;
+let lastCloudSaveToast = 0;
 
 const $ = (id) => document.getElementById(id);
 const scroller = $("chatScroll");
@@ -1704,9 +1691,10 @@ function detectTelegramUser() {
   let tgUser = null;
 
   // --- 1. Telegram WebApp SDK ---
+  // (A previous Sign out is honoured: no auto-login when the flag is set.)
   try {
     const tg = window.Telegram && window.Telegram.WebApp;
-    if (tg && tg.initDataUnsafe && tg.initDataUnsafe.user) {
+    if (tg && tg.initDataUnsafe && tg.initDataUnsafe.user && !explicitlyLoggedOut) {
       const u = tg.initDataUnsafe.user;
       tgUser = {
         uid: "tg_" + u.id,
@@ -1718,6 +1706,8 @@ function detectTelegramUser() {
         languageCode: u.language_code || "en",
         isTelegram: true
       };
+    }
+    if (tg) {
       try { tg.ready(); } catch (e) {}
       try { tg.expand(); } catch (e) {}
       try { tg.setHeaderColor && tg.setHeaderColor("#0D0E12"); } catch (e) {}
@@ -1725,31 +1715,18 @@ function detectTelegramUser() {
     }
   } catch (e) {}
 
-  // --- 2. URL query params ---
-  if (!tgUser) {
-    try {
-      const params = new URLSearchParams(location.search);
-      const tgId = params.get("tg_id");
-      if (tgId && /^[0-9]+$/.test(tgId)) {
-        tgUser = {
-          uid: "tg_" + tgId,
-          telegramId: parseInt(tgId, 10),
-          name: params.get("tg_name") || "Telegram User",
-          username: params.get("tg_username") || null,
-          email: (params.get("tg_username") ? "@" + params.get("tg_username") : "tg_" + tgId + "@telegram"),
-          photo: params.get("tg_photo") || null,
-          isTelegram: true
-        };
-      }
-    } catch (e) {}
-  }
+  // NOTE: Telegram login via ?tg_id= URL parameters was removed — anyone
+  // could open the link with someone else's Telegram ID and be logged in
+  // as them. Telegram identity now comes only from the WebApp itself.
 
-  // --- 3. Saved session ---
+  // --- 2. Saved session ---
   if (!tgUser && !explicitlyLoggedOut) {
     try {
       const saved = JSON.parse(localStorage.getItem("anu_tg_last_session") || "null");
-      if (saved && saved.uid && saved.uid.startsWith("tg_")) {
+      if (saved && saved.uid && saved.uid.startsWith("tg_") && /^[0-9]+$/.test(String(saved.telegramId))) {
         tgUser = saved;
+      } else if (saved) {
+        try { localStorage.removeItem("anu_tg_last_session"); } catch (e) {}
       }
     } catch (e) {}
   }
@@ -1824,12 +1801,16 @@ function decorateCodeBlocks(root) {
   });
 }
 function fallbackCopy(text, cb) {
+  let ok = false;
+  const ta = document.createElement("textarea");
   try {
-    const ta = document.createElement("textarea");
     ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
     document.body.appendChild(ta); ta.select();
-    document.execCommand("copy"); document.body.removeChild(ta); cb();
-  } catch (e) {}
+    ok = document.execCommand("copy");
+  } catch (e) { ok = false; }
+  try { if (ta.parentNode) ta.parentNode.removeChild(ta); } catch (e) {}
+  if (ok) { if (cb) cb(); }
+  else toast("Copy failed — long-press the text to copy it.", true);
 }
 function sanitizeNode(root) {
   root.querySelectorAll("script").forEach((s) => s.remove());
@@ -1846,6 +1827,14 @@ function renderMarkdownInto(el, text) {
   el.innerHTML = html;
   sanitizeNode(el);
   decorateCodeBlocks(el);
+  el.querySelectorAll("table").forEach((t) => {
+    if (t.parentElement && !t.parentElement.classList.contains("table-scroll")) {
+      const w = document.createElement("div");
+      w.className = "table-scroll";
+      t.parentNode.insertBefore(w, t);
+      w.appendChild(t);
+    }
+  });
 }
 
 /* ============================================================
@@ -1853,7 +1842,7 @@ function renderMarkdownInto(el, text) {
    ============================================================ */
 function initFirebase() {
   try {
-    if (typeof firebase === "undefined" || !firebase.initializeApp) {
+    if (typeof firebase === "undefined" || !firebase.initializeApp || !firebase.auth) {
       state.firebaseReady = false; return;
     }
     if (!firebase.apps || !firebase.apps.length) firebase.initializeApp(firebaseConfig);
@@ -1861,11 +1850,10 @@ function initFirebase() {
     try {
       if (firebase.firestore) {
         db = firebase.firestore();
-        state.firestoreReady = true;
         console.log("[Anu] Firestore ready");
       }
     } catch (fsErr) {
-      db = null; state.firestoreReady = false;
+      db = null;
       console.warn("[Anu] Firestore unavailable:", fsErr);
     }
   } catch (e) {
@@ -1892,16 +1880,37 @@ async function loadFromFirestore() {
       if (existingLocal) {
         try { state.chats = JSON.parse(existingLocal) || []; } catch (e) {}
       }
+      // Seed the cloud doc even while sync is suspended during enterApp.
+      const _suspended = firestoreSuspended;
+      firestoreSuspended = false;
       await pushToFirestore();
+      firestoreSuspended = _suspended;
       return true;
     }
     const data = snap.data() || {};
-    state.chats = Array.isArray(data.chats) ? data.chats : [];
-    state.systemPrompt = typeof data.systemPrompt === "string" ? data.systemPrompt : "";
-    state.preferredEngine = (typeof data.preferredEngine === "number" &&
-      data.preferredEngine >= 0 && data.preferredEngine < ENGINES.length) ? data.preferredEngine : 1;
-    if (data.settings && typeof data.settings === "object") {
-      Object.assign(state.settings, data.settings);
+    // Merge, don't overwrite: a newer local chat must not be lost when the
+    // cloud doc is older (e.g. written from another device / stale cache).
+    let lastPush = 0;
+    try { lastPush = parseInt(localStorage.getItem("anu_last_push_" + state.user.uid) || "0", 10) || 0; } catch (e) {}
+    const cloudMs = (data.updatedAt && typeof data.updatedAt.toMillis === "function") ? data.updatedAt.toMillis() : 0;
+    const takeCloud = cloudMs ? cloudMs > lastPush : (!state.chats.length && !state.systemPrompt);
+    const cloudChats = Array.isArray(data.chats) ? data.chats : [];
+    const byId = new Map();
+    state.chats.forEach((c) => { if (c && c.id) byId.set(c.id, c); });
+    cloudChats.forEach((c) => {
+      if (!c || !c.id) return;
+      const local = byId.get(c.id);
+      if (!local || (c.updatedAt || 0) >= (local.updatedAt || 0)) byId.set(c.id, c);
+    });
+    state.chats = Array.from(byId.values()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    if (takeCloud) {
+      state.systemPrompt = typeof data.systemPrompt === "string" ? data.systemPrompt : "";
+      state.preferredEngine = (typeof data.preferredEngine === "number" &&
+        data.preferredEngine >= 0 && data.preferredEngine < ENGINES.length) ? data.preferredEngine : 1;
+      if (data.settings && typeof data.settings === "object") {
+        Object.assign(state.settings, data.settings);
+      }
+      validateSettings();
     }
     try { localStorage.setItem("anu_chats_" + state.user.uid, JSON.stringify(state.chats)); } catch (e) {}
     console.log("[Anu] Loaded from Firestore:", state.chats.length, "chats");
@@ -1935,9 +1944,15 @@ async function pushToFirestore() {
       }
     }
     await firestoreUserPath().set(payload, { merge: true });
+    try { localStorage.setItem("anu_last_push_" + state.user.uid, String(Date.now())); } catch (e) {}
     console.log("[Anu] Saved to Firestore");
   } catch (err) {
     console.warn("[Anu] Firestore save failed:", err);
+    const now = Date.now();
+    if (now - lastCloudSaveToast > 30000) {
+      lastCloudSaveToast = now;
+      toast("Couldn't save to cloud — your chats are saved on this device.", true);
+    }
   }
 }
 
@@ -1951,6 +1966,8 @@ function scheduleFirestoreSync() {
    AUTH
    ============================================================ */
 let authMode = "signin";
+let authFirstCheckDone = false;
+let guestUidMemory = null;
 
 function setAuthMode(mode) {
   authMode = mode;
@@ -2000,29 +2017,41 @@ function initAuth() {
   if (tgUser) {
     console.log("[Anu] Telegram user detected:", tgUser.username || tgUser.telegramId);
     state.user = tgUser;
-    enterApp();
+    enterAppSafe();
     return;
   }
 
   // 2. FIREBASE AUTH
   if (state.firebaseReady) {
     firebase.auth().setPersistence(firebase.auth.Auth.Persistence.LOCAL)
-      .catch(() => {})
+      .catch(() => { toast("Browser storage is blocked — you'll need to sign in each visit.", true); })
       .then(() => {
         firebase.auth().onAuthStateChanged(async (user) => {
+          const firstCheck = !authFirstCheckDone;
+          authFirstCheckDone = true;
           if (user) {
             state.user = {
               uid: user.uid,
               name: user.displayName || (user.email ? user.email.split("@")[0] : "User"),
               email: user.email || "—"
             };
-            await enterApp();
+            await enterAppSafe();
           } else {
-            // No Firebase user AND no Telegram → show auth screen
+            // No Firebase user AND no Telegram → restore a previous guest on
+            // first load, otherwise show the auth screen. (Guest restore is
+            // first-load only, so a deliberate Sign out is never undone.)
+            if (firstCheck) {
+              let guestUid = null;
+              try { guestUid = localStorage.getItem("anu_guest_uid"); } catch (e) {}
+              if (guestUid) {
+                state.user = { uid: guestUid, name: "Guest", email: "guest@anu.ai" };
+                await enterAppSafe();
+                return;
+              }
+            }
             state.user = null;
             state.chats = [];
             state.currentChatId = null;
-            state.firestoreLoaded = false;
             if (messagesEl) messagesEl.innerHTML = "";
             if ($("historyList")) $("historyList").innerHTML = "";
             resetAuthForm();
@@ -2037,7 +2066,7 @@ function initAuth() {
     try { saved = JSON.parse(localStorage.getItem("anu_local_session") || "null"); } catch (e) { saved = null; }
     if (saved && saved.uid) {
       state.user = saved;
-      enterApp();
+      enterAppSafe();
     } else {
       resetAuthForm();
       showAuthScreen();
@@ -2048,6 +2077,18 @@ function initAuth() {
 function showAuthScreen() {
   $("app").classList.add("hidden");
   $("authScreen").classList.remove("hidden");
+}
+
+async function enterAppSafe() {
+  // enterApp() can throw from a render step; every caller uses this wrapper
+  // so a failure shows the auth screen with a message instead of an
+  // unhandled rejection and a half-rendered app.
+  try { await enterApp(); }
+  catch (e) {
+    console.error("[Anu] enterApp failed:", e);
+    try { toast("Something went wrong loading the app. Please reload.", true); } catch (e2) {}
+    try { showAuthScreen(); } catch (e2) {}
+  }
 }
 
 async function enterApp() {
@@ -2065,10 +2106,7 @@ async function enterApp() {
       if (loaded) state.currentChatId = state.chats.length ? state.chats[0].id : null;
     } finally {
       firestoreSuspended = false;
-      state.firestoreLoaded = true;
     }
-  } else {
-    state.firestoreLoaded = true;
   }
 
   // 3. Render UI
@@ -2087,7 +2125,7 @@ async function enterApp() {
   $("reasoningToggle").classList.toggle("on", state.settings.showReasoning);
   $("soundToggle").classList.toggle("on", state.settings.sound);
   $("readAloudToggle").classList.toggle("on", state.settings.readAloud);
-  const raRow = $("readAloudRow"); if (raRow) raRow.classList.toggle("hidden", !speechSupported());
+  syncVoiceSettingsUI();
 
   setAuthLoading(false);
   hideAuthError();
@@ -2118,7 +2156,10 @@ async function handleAuthSubmit(e) {
       if (authMode === "signup") {
         const cred = await firebase.auth().createUserWithEmailAndPassword(email, pass);
         if (cred.user && name) await cred.user.updateProfile({ displayName: name }).catch(() => {});
-        await cred.user.sendEmailVerification().catch(() => {});
+        try {
+          await cred.user.sendEmailVerification();
+          toast("Verification email sent — please check your inbox.");
+        } catch (e) {}
       } else {
         await firebase.auth().signInWithEmailAndPassword(email, pass);
       }
@@ -2183,7 +2224,9 @@ function friendlyAuthError(err) {
     case "auth/weak-password": return "Password is too weak. Use at least 6 characters.";
     case "auth/too-many-requests": return "Too many attempts. Please wait and try again.";
     case "auth/network-request-failed": return "Network error. Check your connection.";
-    default: return (err && err.message) ? err.message : "Authentication failed. Please retry.";
+    case "auth/operation-not-allowed": return "Email sign-in is not enabled. Please try again later.";
+    case "auth/account-exists-with-different-credential": return "This email is already registered with another sign-in method.";
+    default: return "Authentication failed. Please retry.";
   }
 }
 
@@ -2211,7 +2254,6 @@ async function signOutUser() {
   state.user = null;
   state.chats = [];
   state.currentChatId = null;
-  state.firestoreLoaded = false;
   messagesEl.innerHTML = "";
   $("historyList").innerHTML = "";
   resetAuthForm();
@@ -2247,6 +2289,7 @@ function loadFromLocalStorage() {
       state.settings.readAloud = s.readAloud === true;
     }
   } catch (e) {}
+  validateSettings();
 
   state.currentChatId = state.chats.length ? state.chats[0].id : null;
 }
@@ -2266,6 +2309,18 @@ function savePreferredEngine() {
 function saveSettings() {
   try { localStorage.setItem(storageKey("settings"), JSON.stringify(state.settings)); } catch (e) {}
   scheduleFirestoreSync();
+}
+// Clamp/validate settings after loading from storage or the cloud — a bad
+// value (e.g. responseLength 99999, temperature "hot") must never reach the
+// API or break a slider.
+function validateSettings() {
+  const s = state.settings;
+  s.responseLength = Math.min(8192, Math.max(512, parseInt(s.responseLength, 10) || 2048));
+  s.temperature = Math.min(100, Math.max(0, parseInt(s.temperature, 10) || 0));
+  s.streaming = s.streaming !== false;
+  s.showReasoning = s.showReasoning !== false;
+  s.sound = s.sound === true;
+  s.readAloud = s.readAloud === true;
 }
 
 /* ============================================================
@@ -2291,7 +2346,7 @@ function deleteChat(id) {
   saveChats(); renderSidebar(); renderMessages();
 }
 function selectChat(id) {
-  if (state.streaming) return;
+  if (state.streaming) { toast("Please stop the current response first.", true); return; }
   stopSpeaking();
   state.currentChatId = id;
   renderSidebar(); renderMessages();
@@ -2372,11 +2427,25 @@ function renderSidebar() {
       del.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>';
       del.addEventListener("click", (ev) => {
         ev.stopPropagation();
+        if (state.streaming) { toast("Please stop the current response first.", true); return; }
         deleteChat(chat.id);
         toast("Conversation deleted");
       });
 
-      item.appendChild(icon); item.appendChild(txt); item.appendChild(del);
+      const ren = document.createElement("button");
+      ren.className = "del";
+      ren.title = "Rename";
+      ren.textContent = "✎";
+      ren.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const next = prompt("Rename conversation", chat.title || "New Chat");
+        if (next === null) return;
+        chat.title = next.trim() || "New Chat";
+        chat.updatedAt = Date.now();
+        saveChats(); renderSidebar();
+      });
+
+      item.appendChild(icon); item.appendChild(txt); item.appendChild(ren); item.appendChild(del);
       item.addEventListener("click", () => selectChat(chat.id));
       list.appendChild(item);
     });
@@ -2553,7 +2622,9 @@ function buildUserNode(text, ts) {
   wrap.appendChild(bubble);
   const time = document.createElement("div");
   time.className = "msg-time";
-  time.textContent = fmtTime(ts || Date.now());
+  const t = fmtTime(ts);
+  time.textContent = t;
+  if (!t) time.style.display = "none";
   wrap.appendChild(time);
   return wrap;
 }
@@ -2667,7 +2738,7 @@ function buildAssistantNode() {
       const prev = stepsList.lastElementChild;
       if (prev) prev.classList.add("done");
       if (stepIndex < steps.length) { pushStep(steps[stepIndex]); stepIndex++; }
-      else stepIndex = 0;
+      else { clearInterval(stepTimer); stepTimer = null; stepsList.querySelectorAll("li").forEach((li) => li.classList.add("done")); }
     }, 780);
   }
 
@@ -2760,7 +2831,7 @@ async function streamCompletion(apiMessages, onDelta, signal) {
           model: engine.id,
           messages: apiMessages,
           stream: useStream,
-          temperature: (state.settings.temperature || 70) / 100,
+          temperature: ((typeof state.settings.temperature === "number" ? state.settings.temperature : 70)) / 100,
           max_tokens: state.settings.responseLength || 4096,
           top_p: 0.95
         }),
@@ -2772,8 +2843,9 @@ async function streamCompletion(apiMessages, onDelta, signal) {
       if (!useStream || !res.body) {
         const data = await res.json();
         const text = (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || "";
-        if (text) { received = true; onDelta(text); }
-        return engine;
+        if (text) { received = true; onDelta(text); return engine; }
+        lastError = new Error("Empty reply from engine");
+        continue;
       }
 
       const reader = res.body.getReader();
@@ -2800,7 +2872,9 @@ async function streamCompletion(apiMessages, onDelta, signal) {
           } catch (err) {}
         }
       }
-      return engine;
+      if (received) return engine;
+      lastError = new Error("Empty reply from engine");
+      continue;
     } catch (err) {
       if (err && err.name === "AbortError") throw err;
       if (received) throw err;
@@ -2834,6 +2908,7 @@ async function sendMessage(rawText) {
   stopVoiceInput();
   stopSpeaking();
   let text = (rawText || "").trim();
+  const attachedNames = state.attachments.map((f) => f.name);
   if (state.attachments.length) {
     const filesBlock = state.attachments
       .map((f) => "### Attached file: " + f.name + "\n```\n" + f.content + "\n```")
@@ -2849,14 +2924,15 @@ async function sendMessage(rawText) {
 
   chat.messages.push({ role: "user", content: text, ts: Date.now() });
   if (chat.messages.filter((m) => m.role === "user").length === 1) {
-    const t = text.replace(/\s+/g, " ").trim();
-    chat.title = t.length > 44 ? t.slice(0, 44) + "…" : t;
+    const rawT = (rawText || "").trim();
+    const t = (rawT || (attachedNames.length ? "📎 " + attachedNames.join(", ") : "")).replace(/\s+/g, " ").trim();
+    chat.title = t.length > 44 ? t.slice(0, 44) + "…" : (t || "New Chat");
   }
   chat.updatedAt = Date.now();
   saveChats();
 
   if (messagesEl.querySelector(".welcome")) messagesEl.innerHTML = "";
-  messagesEl.appendChild(buildUserNode(text));
+  messagesEl.appendChild(buildUserNode(text, Date.now()));
 
   const node = buildAssistantNode();
   messagesEl.appendChild(node.el);
@@ -2865,12 +2941,13 @@ async function sendMessage(rawText) {
   state.streaming = true;
   state.abortController = new AbortController();
   updateComposerState();
+  playBlip(660);
 
   const apiMessages = buildApiMessages(chat);
   let accumulated = "";
 
   try {
-    await streamCompletion(
+    const usedEngine = await streamCompletion(
       apiMessages,
       (delta) => {
         if (!accumulated) node.setThinkingDone();
@@ -2879,8 +2956,13 @@ async function sendMessage(rawText) {
       },
       state.abortController.signal
     );
+    if (usedEngine && ENGINES[state.preferredEngine] && usedEngine.id !== ENGINES[state.preferredEngine].id) {
+      toast("Switched to " + usedEngine.name + " — your selected engine was unavailable.", true);
+    }
     node.setThinkingDone();
+    if (!accumulated) node.setContent("_(No content returned. Please try again.)_");
     node.finalize();
+    playBlip(880);
     if (accumulated) chat.messages.push({ role: "assistant", content: accumulated, ts: Date.now() });
     else chat.messages.push({ role: "assistant", content: "_(No content returned. Please try again.)_", ts: Date.now() });
     if (state.settings.readAloud && speechSupported() && accumulated) speakText(accumulated, node.speakBtn);
@@ -2889,8 +2971,8 @@ async function sendMessage(rawText) {
       node.setThinkingDone();
       const statusEl = node.reasoningEl.querySelector(".reason-status");
       if (statusEl) statusEl.textContent = "Stopped";
-      node.finalize();
-      if (accumulated) chat.messages.push({ role: "assistant", content: accumulated, ts: Date.now() });
+      if (!accumulated) { node.el.remove(); }
+      else { node.finalize(); chat.messages.push({ role: "assistant", content: accumulated, ts: Date.now() }); }
     } else {
       node.fail();
       if (accumulated) chat.messages.push({ role: "assistant", content: accumulated, ts: Date.now() });
@@ -2900,6 +2982,7 @@ async function sendMessage(rawText) {
     state.streaming = false;
     state.abortController = null;
     updateComposerState();
+    node.setTime(Date.now());
     chat.updatedAt = Date.now();
     saveChats();
     renderSidebar();
@@ -3021,6 +3104,28 @@ function applyEngineLabel() {
    recognizer, speech to the device's voices. Buttons only appear
    when the browser actually supports them.
    ============================================================ */
+/* --- Sound effects (tiny WebAudio blips, no files) --- */
+let audioCtx = null;
+function playBlip(freq) {
+  if (!state.settings.sound) return;
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+    const o = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    o.type = "sine"; o.frequency.value = freq || 660;
+    g.gain.setValueAtTime(0.08, audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.15);
+    o.connect(g); g.connect(audioCtx.destination);
+    o.start(); o.stop(audioCtx.currentTime + 0.16);
+  } catch (e) {}
+}
+function defaultVoiceLang() {
+  const lc = state.user && state.user.languageCode;
+  if (lc && String(lc).toLowerCase().indexOf("am") === 0) return "am-ET";
+  if (lc && String(lc).toLowerCase().indexOf("en") === 0) return "en-US";
+  return "am-ET";
+}
 function detectVoiceLang(text) {
   return /[\u1200-\u137F]/.test(text || "") ? "am-ET" : "en-US";
 }
@@ -3043,7 +3148,7 @@ function toggleVoiceInput() {
   if (!SR) { toast("Voice input is not supported in this browser.", true); return; }
   try {
     recognition = new SR();
-    recognition.lang = detectVoiceLang(inputEl.value);
+    recognition.lang = inputEl.value.trim() ? detectVoiceLang(inputEl.value) : defaultVoiceLang();
     recognition.interimResults = true;
     recognition.continuous = false;
     recognition.maxAlternatives = 1;
@@ -3064,8 +3169,8 @@ function toggleVoiceInput() {
       else if (e && e.error !== "aborted") toast("Voice input failed — please try again.", true);
     };
     recognition.onend = () => { stopVoiceInput(); };
-    recognition.start();
     listening = true;
+    recognition.start();
     const btn = $("micBtn");
     if (btn) { btn.classList.add("recording"); btn.title = "Stop listening"; }
   } catch (err) {
@@ -3085,6 +3190,21 @@ function stopVoiceInput() {
 let currentSpeech = null;
 function speechSupported() {
   return ("speechSynthesis" in window) && ("SpeechSynthesisUtterance" in window);
+}
+// Keeps the Read-aloud setting visible (with a plain explanation) on
+// browsers without speech support, instead of hiding it silently.
+// Also clears a stale saved readAloud:true that could never be switched off there.
+function syncVoiceSettingsUI() {
+  const row = $("readAloudRow");
+  if (!row) return;
+  const ok = speechSupported();
+  const tgl = $("readAloudToggle");
+  if (tgl) { tgl.disabled = !ok; tgl.classList.toggle("on", state.settings.readAloud && ok); }
+  const desc = row.querySelector(".settings-row__desc");
+  if (desc) desc.textContent = ok ? "Anu reads each reply out loud when it arrives" : "Voice isn't available in this browser — open Anu in Chrome to hear replies.";
+  const hint = $("voiceHint");
+  if (hint) hint.textContent = ok ? "Voice input uses your device microphone and works in Amharic and English. Tap the mic in the composer to dictate; tap the speaker on any answer to hear it." : "Voice input and read aloud need a browser with speech support — open Anu in Chrome for voice features.";
+  if (!ok && state.settings.readAloud) { state.settings.readAloud = false; saveSettings(); }
 }
 function plainTextForSpeech(md) {
   return String(md || "")
@@ -3180,227 +3300,6 @@ function fmtRelTime(ts) {
   if (d.toDateString() === y.toDateString()) return "Yesterday · " + fmtTime(ts);
   return d.toLocaleDateString([], { month: "short", day: "numeric" });
 }
-/* ============================================================
-   TELEGRAM BOT CONTROL (START / STOP) — dashboard side
-   State lives in Firestore bot_settings/global (the bot reads the same
-   document), so a Vercel redeploy never resets it. If the Firestore
-   write fails (rules), the buttons say so honestly and point to the
-   Telegram /pause and /resume commands, which always work.
-   ============================================================ */
-let botStateCache = null;
-let botContactsCache = [];
-async function loadBotState() {
-  // 1) Firestore (same doc the bot reads) — preferred, live.
-  try {
-    if (db && isCloudUser()) {
-      const snap = await db.collection("bot_settings").doc("global").get();
-      if (snap && snap.exists) {
-        const d = snap.data() || {};
-        const paused = d.paused === true || d.mode === "paused";
-        botStateCache = { source: "firestore", paused, mode: paused ? "paused" : "auto",
-          pausedSince: d.pausedSince || d.pausedAt || 0, pauseReason: d.pauseReason || "",
-          changedBy: d.changedBy || "", changedAt: d.changedAt || 0 };
-        return botStateCache;
-      }
-      botStateCache = { source: "firestore", paused: false, mode: "auto", pausedSince: 0, pauseReason: "", changedBy: "", changedAt: 0 };
-      return botStateCache;
-    }
-  } catch (e) { console.warn("[Anu] bot state via Firestore failed:", e); }
-  // 2) Bot's read-only status endpoint — server truth, no secrets.
-  try {
-    const res = await fetch(BOT_API_URL + "?admin=status");
-    if (res.ok) {
-      const j = await res.json();
-      botStateCache = { source: "server", paused: j.paused === true, mode: j.mode || (j.paused ? "paused" : "auto"),
-        pausedSince: j.pausedSince || 0, pauseReason: j.pauseReason || "",
-        changedBy: j.changedBy || "", changedAt: j.changedAt || 0 };
-      return botStateCache;
-    }
-  } catch (e) { console.warn("[Anu] bot status endpoint failed:", e); }
-  botStateCache = { source: "none", paused: false, mode: "auto", pausedSince: 0, pauseReason: "", changedBy: "", changedAt: 0 };
-  return botStateCache;
-}
-async function setBotMode(mode) {
-  const startBtn = $("botStartBtn"), stopBtn = $("botStopBtn");
-  if (startBtn) startBtn.disabled = true;
-  if (stopBtn) stopBtn.disabled = true;
-  try {
-    if (!db || !isCloudUser()) {
-      toast("Sign in with Telegram first — or use /pause and /resume in Telegram.", true);
-      return;
-    }
-    const now = Date.now();
-    const stopping = mode === "stop";
-    await db.collection("bot_settings").doc("global").set({
-      paused: stopping, mode: stopping ? "paused" : "auto",
-      pausedAt: stopping ? now : 0, pausedSince: stopping ? now : 0,
-      pauseReason: stopping ? "Paused from dashboard" : "",
-      changedBy: "dashboard", changedAt: now
-    }, { merge: true });
-    // Re-read to confirm the write really landed.
-    const st = await loadBotState();
-    if (st.paused !== stopping) throw new Error("state did not change");
-    toast(stopping ? "Anu paused (STOP) — it keeps learning, but will not reply." : "Anu started — auto-reply is on.");
-    refreshBotControl();
-  } catch (e) {
-    console.warn("[Anu] setBotMode failed:", e);
-    toast("Could not save in Firestore — use /pause or /resume in Telegram instead.", true);
-    refreshBotControl();
-  } finally {
-    if (startBtn) startBtn.disabled = false;
-    if (stopBtn) stopBtn.disabled = false;
-  }
-}
-function fmtBotTime(ms) {
-  if (!ms) return "";
-  try { return new Date(ms).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }); }
-  catch (e) { return ""; }
-}
-async function loadBotContacts() {
-  botContactsCache = [];
-  try {
-    if (!db || !isCloudUser()) return botContactsCache;
-    const snap = await db.collection("bot_profiles").orderBy("lastSeen", "desc").limit(12).get();
-    snap.forEach((doc) => {
-      if (doc.id === "global") return;
-      botContactsCache.push({ id: doc.id, ...(doc.data() || {}) });
-    });
-  } catch (e) { console.warn("[Anu] bot contacts failed:", e); }
-  return botContactsCache;
-}
-async function loadPausedInbox() {
-  try {
-    if (!db || !isCloudUser()) return [];
-    const snap = await db.collection("bot_paused_inbox").orderBy("updatedAt", "desc").limit(10).get();
-    const out = [];
-    snap.forEach((doc) => { const d = doc.data() || {}; if (d.status === "pending") out.push({ id: doc.id, ...d }); });
-    return out;
-  } catch (e) { console.warn("[Anu] paused inbox failed:", e); return []; }
-}
-async function markDraftDone(chatId, btn) {
-  try {
-    await db.collection("bot_paused_inbox").doc(String(chatId)).set({ status: "done" }, { merge: true });
-    if (btn) { btn.textContent = "Done ✓"; btn.disabled = true; }
-    toast("Draft marked done.");
-  } catch (e) { toast("Could not update the draft.", true); }
-}
-function copyText(text, btn) {
-  const done = () => { if (btn) { const old = btn.textContent; btn.textContent = "Copied ✓"; setTimeout(() => { btn.textContent = old; }, 1500); } toast("Copied."); };
-  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
-  else fallbackCopy(text, done);
-}
-function detectLangLocal(text) {
-  const t = String(text || "");
-  if (/[\u1200-\u137F]/.test(t)) return "geez";
-  const latin = ["selam", "salam", "endet", "neh", "nesh", "dehna", "eshi", "awo", "wendme", "amesegn"];
-  const low = t.toLowerCase();
-  if (latin.some((w) => low.includes(w))) return "latin_amharic";
-  return "english";
-}
-function localDraftPreview() {
-  const chatId = ($("botTestChat") || {}).value || "";
-  const text = ($("botTestText") || {}).value || "";
-  const out = $("botTestOut");
-  if (!out) return;
-  if (!text.trim()) { out.textContent = "Type a message they sent first."; return; }
-  const lang = detectLangLocal(text);
-  const contact = botContactsCache.find((c) => String(c.id) === String(chatId).trim());
-  const langName = lang === "geez" ? "Ge'ez Amharic" : lang === "latin_amharic" ? "Latin-letter Amharic" : "English";
-  const greet = lang === "geez" ? "ሰላም!" : lang === "latin_amharic" ? "Selam!" : "Hi!";
-  const line = lang === "geez"
-    ? "መልእክትህን አይቻለሁ — ትንሽ ቆይተህ እመልስልሃለሁ 🙏"
-    : lang === "latin_amharic"
-      ? "Meliktehn ayichehu — tinish kehone emelisalehu 🙏"
-      : "I saw your message — I'll get back to you shortly 🙏";
-  out.textContent =
-    "Detected language: " + langName + "\n" +
-    (contact
-      ? "Person: " + (contact.firstName || chatId) + " — writes in " + (contact.lang || "?") + ", tone " + (contact.tone || "mixed") + ", topics: " + ((contact.topics || []).join(", ") || "—") + ".\n"
-      : "New person — Anu would use Ananya's usual style.\n") +
-    "Template preview (not an AI reply):\n" + greet + " " + line +
-    "\n\nFor a real AI draft, send in Telegram: /test " + (chatId.trim() || "<chat id>") + " " + text.trim();
-}
-async function refreshBotControl() {
-  const banner = $("botModeBanner"), sub = $("botModeSub");
-  if (!banner) return;
-  const st = await loadBotState();
-  banner.classList.remove("off", "unknown");
-  if (st.source === "none") {
-    banner.classList.add("unknown");
-    banner.textContent = "Anu status unavailable — use /pause and /resume in Telegram.";
-    if (sub) sub.textContent = "";
-  } else if (st.paused) {
-    banner.classList.add("off");
-    banner.textContent = "⏸ STOP — Anu is paused (learning only, no auto-replies)";
-    if (sub) sub.textContent = "Paused since " + (fmtBotTime(st.pausedSince) || "—") + (st.pauseReason ? " · " + st.pauseReason : "") + " · Source: " + st.source + ". Anu still reads every message and drafts replies for you below.";
-  } else {
-    banner.textContent = "▶ START — Anu is replying automatically";
-    if (sub) sub.textContent = "Source: " + st.source + ". Press STOP any time to pause replies — Anu keeps learning while paused.";
-  }
-  // Contacts
-  const cWrap = $("botContactsWrap");
-  if (cWrap) {
-    const contacts = await loadBotContacts();
-    let html = '<div class="bot-mini-sec">People Anu is learning from</div>';
-    if (!contacts.length) html += '<div class="bot-mode-sub">No per-person profiles yet — they appear after Anu chats with someone.</div>';
-    else contacts.slice(0, 8).forEach((c) => {
-      const langName = c.lang === "geez" ? "Ge'ez Amharic" : c.lang === "latin_amharic" ? "Latin Amharic" : c.lang === "english" ? "English" : "—";
-      html += '<div class="bot-contact"><div class="nm">' + escapeHtml(c.firstName || c.id) + '</div>' +
-        '<div class="meta">' + escapeHtml(langName) + ' · ' + escapeHtml(c.tone || "mixed") + ' · ' + (c.msgCount || 0) + ' msgs · topics: ' + escapeHtml((c.topics || []).join(", ") || "—") + '</div></div>';
-    });
-    cWrap.innerHTML = html;
-  }
-  // Paused inbox
-  const iWrap = $("botInboxWrap");
-  if (iWrap) {
-    const inbox = await loadPausedInbox();
-    let html = '<div class="bot-mini-sec">Paused inbox — drafts for you</div>';
-    if (!inbox.length) html += '<div class="bot-mode-sub">No pending drafts. While Anu is paused, drafts appear here with a copy button.</div>';
-    iWrap.innerHTML = html;
-    inbox.forEach((d) => {
-      const card = document.createElement("div");
-      card.className = "bot-draft";
-      const nm = document.createElement("div");
-      nm.className = "nm";
-      nm.textContent = (d.firstName || d.id) + (d.unread > 1 ? " · " + d.unread + " new" : "");
-      const meta = document.createElement("div");
-      meta.className = "meta";
-      meta.textContent = "They wrote:";
-      const txt = document.createElement("div");
-      txt.className = "txt";
-      txt.textContent = "“" + (d.lastText || "") + "”";
-      const draftTxt = document.createElement("div");
-      draftTxt.className = "draft-txt";
-      draftTxt.textContent = d.draft || "";
-      const row = document.createElement("div");
-      row.className = "bot-row-btns";
-      const copyBtn = document.createElement("button");
-      copyBtn.className = "bot-mini-btn"; copyBtn.type = "button"; copyBtn.textContent = "Copy draft";
-      copyBtn.addEventListener("click", () => copyText(d.draft || "", copyBtn));
-      const doneBtn = document.createElement("button");
-      doneBtn.className = "bot-mini-btn"; doneBtn.type = "button"; doneBtn.textContent = "Mark done";
-      doneBtn.addEventListener("click", () => markDraftDone(d.id, doneBtn));
-      row.appendChild(copyBtn); row.appendChild(doneBtn);
-      card.appendChild(nm); card.appendChild(meta); card.appendChild(txt); card.appendChild(draftTxt); card.appendChild(row);
-      iWrap.appendChild(card);
-    });
-  }
-  // Test section (local preview — never sends anything)
-  const tWrap = $("botTestWrap");
-  if (tWrap && !tWrap.dataset.built) {
-    tWrap.dataset.built = "1";
-    tWrap.innerHTML = '<div class="bot-mini-sec">Test a draft (safe — nothing is sent)</div>' +
-      '<div class="bot-test">' +
-      '<input id="botTestChat" placeholder="Chat id, e.g. 123456789" />' +
-      '<input id="botTestText" placeholder="Message they sent, e.g. selam endet neh?" />' +
-      '<div class="bot-row-btns"><button class="bot-mini-btn" id="botTestBtn" type="button">Preview draft</button></div>' +
-      '<div class="bot-test-out" id="botTestOut"></div>' +
-      '<div class="bot-mode-note">This preview is made on this page from the person\u2019s learned profile — no AI call, nothing sent. For a real AI draft, use /test in Telegram.</div>' +
-      '</div>';
-    const btn = $("botTestBtn");
-    if (btn) btn.addEventListener("click", localDraftPreview);
-  }
-}
 function renderDashboard() {
   const view = $("dashboardView");
   if (!view) return;
@@ -3447,24 +3346,6 @@ function renderDashboard() {
   });
   dash.appendChild(stats);
 
-  // ── Telegram bot control (START / STOP) — live state from the server ──
-  const botSec = document.createElement("div");
-  botSec.className = "dash-sec";
-  botSec.textContent = "Telegram bot — Anu on your account";
-  dash.appendChild(botSec);
-  const botBox = document.createElement("div");
-  botBox.className = "bot-box";
-  botBox.innerHTML = '<div class="bot-mode unknown" id="botModeBanner">Checking Anu status…</div>' +
-    '<div class="bot-mode-sub" id="botModeSub"></div>' +
-    '<div class="bot-mode-btns">' +
-    '<button class="bot-start-btn" id="botStartBtn" type="button">▶ START — auto-reply on</button>' +
-    '<button class="bot-stop-btn" id="botStopBtn" type="button">⏹ STOP — pause replies</button>' +
-    '</div>' +
-    '<div class="bot-mode-note">STOP: Anu keeps reading every message and learning from it, and drafts a reply for you — but never replies to customers. You reply yourself. START: Anu replies automatically again. The same control also works in Telegram with /pause and /resume.</div>' +
-    '<div id="botContactsWrap"></div>' +
-    '<div id="botInboxWrap"></div>' +
-    '<div id="botTestWrap"></div>';
-  dash.appendChild(botBox);
 
   const engSec = document.createElement("div");
   engSec.className = "dash-sec";
@@ -3570,7 +3451,10 @@ function renderDashboard() {
   newBtn.className = "btn-primary";
   newBtn.type = "button";
   newBtn.textContent = "Start a new chat";
-  newBtn.addEventListener("click", () => { createChat(); showChatView(); inputEl.focus(); });
+  newBtn.addEventListener("click", () => {
+    if (state.streaming) { toast("Please stop the current response first.", true); return; }
+    createChat(); showChatView(); inputEl.focus();
+  });
   const setBtn = document.createElement("button");
   setBtn.className = "ghost-btn";
   setBtn.type = "button";
@@ -3580,10 +3464,6 @@ function renderDashboard() {
   dash.appendChild(cta);
 
   view.appendChild(dash);
-  const botStartBtn = $("botStartBtn"), botStopBtn = $("botStopBtn");
-  if (botStartBtn) botStartBtn.addEventListener("click", () => setBotMode("start"));
-  if (botStopBtn) botStopBtn.addEventListener("click", () => setBotMode("stop"));
-  refreshBotControl();
 }
 
 /* ============================================================
@@ -3661,10 +3541,18 @@ function openSettings() {
   $("reasoningToggle").classList.toggle("on", state.settings.showReasoning);
   $("soundToggle").classList.toggle("on", state.settings.sound);
   $("readAloudToggle").classList.toggle("on", state.settings.readAloud);
-  const raRow2 = $("readAloudRow"); if (raRow2) raRow2.classList.toggle("hidden", !speechSupported());
+  syncVoiceSettingsUI();
   $("settingsModal").classList.remove("hidden");
 }
-function closeSettings() { $("settingsModal").classList.add("hidden"); }
+function closeSettings() {
+  // Save typed instructions on close too — every other control auto-saves,
+  // and closing by X/backdrop/Escape used to silently discard this text.
+  if (!$("settingsModal").classList.contains("hidden")) {
+    const sys = $("systemPromptInput");
+    if (sys) { state.systemPrompt = sys.value.trim(); saveSystemPrompt(); }
+  }
+  $("settingsModal").classList.add("hidden");
+}
 
 /* ============================================================
    MOBILE SIDEBAR
@@ -3693,19 +3581,25 @@ function wireEvents() {
     // A random id on every visit used to reset them all.
     let guestUid = null;
     try { guestUid = localStorage.getItem("anu_guest_uid"); } catch (e) {}
+    if (!guestUid) guestUid = guestUidMemory;
     if (!guestUid) {
       guestUid = "guest_" + Math.random().toString(36).slice(2, 10);
       try { localStorage.setItem("anu_guest_uid", guestUid); } catch (e) {}
     }
+    guestUidMemory = guestUid;
     state.user = {
       uid: guestUid,
       name: "Guest",
       email: "guest@anu.ai"
     };
     if (!state.firebaseReady) {
-      localStorage.setItem("anu_local_session", JSON.stringify(state.user));
+      try {
+        localStorage.setItem("anu_local_session", JSON.stringify(state.user));
+      } catch (e) {
+        toast("Storage unavailable — guest data won't be saved on this device.", true);
+      }
     }
-    await enterApp();
+    await enterAppSafe();
   });
 
   $("newChatBtn").addEventListener("click", () => {
@@ -3720,6 +3614,19 @@ function wireEvents() {
     } else $("sidebar").classList.toggle("collapsed");
   });
   $("closeSidebarBtn").addEventListener("click", closeMobileSidebar);
+  // Swipe left on the drawer to close it (touch devices).
+  (function () {
+    const sb = $("sidebar");
+    if (!sb) return;
+    let startX = null;
+    sb.addEventListener("touchstart", (e) => { startX = e.touches[0].clientX; }, { passive: true });
+    sb.addEventListener("touchend", (e) => {
+      if (startX === null) return;
+      const dx = e.changedTouches[0].clientX - startX;
+      startX = null;
+      if (dx < -60) closeMobileSidebar();
+    }, { passive: true });
+  })();
   $("sidebarOverlay").addEventListener("click", closeMobileSidebar);
 
   $("modelBtn").addEventListener("click", (e) => {
@@ -3875,7 +3782,12 @@ function boot() {
         if (splash && splash.parentNode) splash.parentNode.removeChild(splash);
       }, 800);
     }
-    initAuth();
+    try { initAuth(); }
+    catch (e) {
+      console.error("[Anu] initAuth failed:", e);
+      state.firebaseReady = false; state.localMode = true;
+      try { initAuth(); } catch (e2) { resetAuthForm(); showAuthScreen(); }
+    }
   }, SPLASH_MS);
 }
 
