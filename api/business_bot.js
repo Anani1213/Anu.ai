@@ -1270,10 +1270,10 @@ async function notifyAiFailure(chatId, firstName, userText) {
 // While paused (STOP), Anu still receives every message, saves it, learns
 // the person's profile, and drafts a reply for Ananya — but NEVER sends
 // anything to the customer. Drafts land in bot_paused_inbox/{chatId} for
-// the dashboard, and the owner gets a private note (throttled to one per
-// chat per 5 minutes, unless the message is urgent) with the draft to
-// copy and send himself. Paused notes carry NO REF code, so replying to
-// one cannot accidentally send through the bot.
+// the dashboard ONLY. Silent by owner request (29 Nov 2026): Anu sends NO
+// Telegram note to the owner per message — it just records and learns.
+// Ananya checks drafts himself in the dashboard (Drafts button) when he
+// wants them.
 async function savePausedDraft({ chatKey, firstName, lang, text, draft, bizConnId }) {
   try {
     const existing = await fsGet(`bot_paused_inbox/${chatKey}`);
@@ -1296,31 +1296,6 @@ async function savePausedDraft({ chatKey, firstName, lang, text, draft, bizConnI
     logErr('savePausedDraft', e);
     return 0;
   }
-}
-
-async function getLastPausedNoteAt(chatKey) {
-  try {
-    const doc = await fsGet(`bot_paused_inbox/${chatKey}`);
-    return (doc && Number(doc.lastNoteAt)) || 0;
-  } catch (e) {
-    logErr('getLastPausedNoteAt', e);
-    return 0;
-  }
-}
-
-async function markPausedNoteSent(chatKey) {
-  try { await fsPatch(`bot_paused_inbox/${chatKey}`, { lastNoteAt: Date.now() }); } catch (e) { logErr('markPausedNoteSent', e); }
-}
-
-async function notifyPausedOwner({ chatId, firstName, text, draft }) {
-  if (!OWNER_ID) return;
-  const html =
-    `⏸️ <b>Paused — new message</b> (Anu is reading &amp; learning, not replying)\n` +
-    `👤 <b>${esc(clip(firstName, 60))}</b> · chat <code>${esc(chatId)}</code>\n\n` +
-    `💬 <i>"${esc(clip(text, 600))}"</i>\n\n` +
-    `✍️ <b>Suggested reply — copy it and send it yourself:</b>\n<i>"${esc(clip(draft, 600))}"</i>\n\n` +
-    `<i>Anu will NOT send this. Reply from your own Telegram account.</i>`;
-  await sendText(OWNER_ID, html, { html: true });
 }
 
 async function handlePausedMessage(ctx, p) {
@@ -1365,18 +1340,9 @@ async function handlePausedMessage(ctx, p) {
     }
     if (!draft || weakReason(draft, userText, '')) draft = PAUSED_DRAFT_FALLBACK[lang] || PAUSED_DRAFT_FALLBACK.english;
     // 3. Save to the paused inbox (dashboard) — one doc per chat.
+    // Silent: no Telegram note to the owner (owner request, 29 Nov 2026).
+    // Drafts are only in the dashboard (Drafts button) and in Firestore.
     await savePausedDraft({ chatKey, firstName, lang, text: userText || memoryContent, draft, bizConnId });
-    // 4. Private note to the owner (throttled per chat; urgent messages always).
-    const escalate = shouldEscalate(userText);
-    const lastNote = await getLastPausedNoteAt(chatKey);
-    if (escalate || Date.now() - lastNote > 5 * 60 * 1000) {
-      try {
-        await notifyPausedOwner({ chatId, firstName, text: userText || memoryContent, draft });
-        await markPausedNoteSent(chatKey);
-      } catch (e) {
-        logErr('paused owner note', e);
-      }
-    }
   } catch (e) {
     logErr('handlePausedMessage', e);
   }
