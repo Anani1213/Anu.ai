@@ -4,6 +4,9 @@
 // Vercel Serverless Function · Node.js 20+ · ESM · native fetch only
 //
 // Required env : BUSINESS_BOT_TOKEN, OWNER_CHAT_ID, GROQ_API_KEY, GEMINI_API_KEY
+//                (or GEMINI_API_KEYS: comma-separated list — one key per Google
+//                Cloud project, each with its own free quota; keys rotate and a
+//                key that answers 429/503 rests 60 s while the others work)
 // Optional env : OWNER_NAME (default "Ananya"), GEMINI_MODEL (default
 //                "gemini-2.5-flash"), CEREBRAS_API_KEY (3rd AI fallback),
 //                CEREBRAS_MODEL (default "llama-3.3-70b"), ANU_APP_URL,
@@ -24,7 +27,31 @@ const BOT_TOKEN = process.env.BUSINESS_BOT_TOKEN || '';
 const OWNER_ID = String(process.env.OWNER_CHAT_ID || '').trim();
 const OWNER_NAME = (process.env.OWNER_NAME || 'Ananya').trim() || 'Ananya';
 const GROQ_KEY = process.env.GROQ_API_KEY || '';
-const GEMINI_KEY = process.env.GEMINI_API_KEY || '';
+// Gemini key pool (30 Nov 2026): GEMINI_API_KEYS is a comma-separated list —
+// one key per Google Cloud project, each with its own free quota, so N keys
+// mean N× the quota and one tired key never blocks a reply. GEMINI_API_KEY
+// is kept as the legacy single key (used when the list is absent).
+const GEMINI_KEYS = [
+  ...(process.env.GEMINI_API_KEYS || '').split(',').map(s => s.trim()).filter(Boolean),
+  ...((process.env.GEMINI_API_KEY || '').trim() ? [process.env.GEMINI_API_KEY.trim()] : [])
+].filter((k, i, a) => a.indexOf(k) === i);
+const GEMINI_KEY = GEMINI_KEYS[0] || '';
+// Rotation state: round-robin index + per-key cooldown (ms timestamp) set when
+// a key answers 429/503, so a tired key rests while the others work.
+let geminiNextKey = 0;
+const geminiCooldownUntil = new Map(); // key -> timestamp
+const GEMINI_COOLDOWN_MS = 60 * 1000;
+function geminiKeysReady() {
+  const now = Date.now();
+  return GEMINI_KEYS.filter(k => (geminiCooldownUntil.get(k) || 0) <= now);
+}
+function pickGeminiKey() {
+  const ready = geminiKeysReady();
+  if (!ready.length) return null;
+  const key = ready[geminiNextKey % ready.length];
+  geminiNextKey = (geminiNextKey + 1) % Math.max(1, GEMINI_KEYS.length);
+  return key;
+}
 const GEMINI_MODEL = (process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim() || 'gemini-2.5-flash';
 const GROQ_MODEL = 'openai/gpt-oss-120b';
 const CEREBRAS_KEY = process.env.CEREBRAS_API_KEY || '';
@@ -82,7 +109,7 @@ function clip(value, max) {
 
 function redact(input) {
   let s = String(input === null || input === undefined ? '' : input);
-  for (const secret of [BOT_TOKEN, GEMINI_KEY, GROQ_KEY, FIREBASE_KEY, WEBHOOK_SECRET]) {
+  for (const secret of [BOT_TOKEN, ...GEMINI_KEYS, GROQ_KEY, FIREBASE_KEY, WEBHOOK_SECRET]) {
     if (secret && secret.length > 6) s = s.split(secret).join('[redacted]');
   }
   return s;
@@ -1051,8 +1078,6 @@ function cleanReply(raw) {
 }
 
 async function callProvider(ctx, provider, messages, opts = {}) {
-  const key = provider === 'gemini' ? GEMINI_KEY : provider === 'groq' ? GROQ_KEY : CEREBRAS_KEY;
-  if (!key) throw new Error(`${provider} API key is missing`);
   const url = provider === 'gemini' ? GEMINI_URL : provider === 'groq' ? GROQ_URL : CEREBRAS_URL;
   const model = provider === 'gemini' ? GEMINI_MODEL : provider === 'groq' ? GROQ_MODEL : CEREBRAS_MODEL;
   const base = {
@@ -1062,29 +1087,52 @@ async function callProvider(ctx, provider, messages, opts = {}) {
     max_tokens: opts.maxTokens || 1024
   };
   const attempts = [{ ...base, reasoning_effort: 'low' }, base];
-  for (let i = 0; i < attempts.length; i++) {
-    const remaining = AI_DEADLINE_MS - (Date.now() - ctx.startedAt);
-    if (remaining < 3000) throw new Error(`${provider}: AI time budget exhausted`);
-    const r = await httpRequest(
-      url,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
-        body: JSON.stringify(attempts[i])
-      },
-      Math.min(AI_TIMEOUT_MS, remaining)
-    );
-    if (r.ok) {
-      const text = extractContent(r.body);
-      if (!String(text).trim()) throw new Error(`${provider} returned empty content`);
-      return text;
+  // Gemini key pool: rotate through the keys; a 429 (quota) / 503 (overload)
+  // puts that key on a 60 s rest and the next key is tried, so one tired key
+  // never blocks a reply. Groq/Cerebras keep their single key.
+  const keyRounds = provider === 'gemini' ? Math.max(1, GEMINI_KEYS.length) : 1;
+  let lastErr = null;
+  for (let k = 0; k < keyRounds; k++) {
+    const key = provider === 'gemini' ? pickGeminiKey() : provider === 'groq' ? GROQ_KEY : CEREBRAS_KEY;
+    if (!key) {
+      if (provider === 'gemini' && lastErr) throw lastErr; // all keys resting — report the quota error
+      throw new Error(`${provider} API key is missing`);
     }
-    const err = new Error(`${provider} HTTP ${r.status}: ${clip(r.raw, 200)}`);
-    err.status = r.status;
-    // 400 on the first attempt usually means the optional reasoning_effort param was rejected.
-    if (r.status === 400 && i < attempts.length - 1) continue;
-    throw err;
+    let keyTired = false;
+    for (let i = 0; i < attempts.length; i++) {
+      const remaining = AI_DEADLINE_MS - (Date.now() - ctx.startedAt);
+      if (remaining < 3000) throw new Error(`${provider}: AI time budget exhausted`);
+      const r = await httpRequest(
+        url,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+          body: JSON.stringify(attempts[i])
+        },
+        Math.min(AI_TIMEOUT_MS, remaining)
+      );
+      if (r.ok) {
+        const text = extractContent(r.body);
+        if (!String(text).trim()) throw new Error(`${provider} returned empty content`);
+        return text;
+      }
+      const err = new Error(`${provider} HTTP ${r.status}: ${clip(r.raw, 200)}`);
+      err.status = r.status;
+      // 400 on the first attempt usually means the optional reasoning_effort param was rejected.
+      if (r.status === 400 && i < attempts.length - 1) continue;
+      // Gemini 429/503: rest this key, try the next one.
+      if (provider === 'gemini' && (r.status === 429 || r.status === 503)) {
+        geminiCooldownUntil.set(key, Date.now() + GEMINI_COOLDOWN_MS);
+        console.error(`[Anu] gemini key #${GEMINI_KEYS.indexOf(key) + 1} tired (HTTP ${r.status}) — resting ${GEMINI_COOLDOWN_MS / 1000}s, trying next key`);
+        lastErr = err;
+        keyTired = true;
+        break;
+      }
+      throw err;
+    }
+    if (!keyTired) break; // inner loop always returns or throws unless the key tired
   }
+  if (lastErr) throw lastErr;
   throw new Error(`${provider}: no attempt succeeded`);
 }
 
@@ -2216,6 +2264,8 @@ export default async function handler(req, res) {
             botToken: Boolean(BOT_TOKEN),
             ownerId: Boolean(OWNER_ID),
             gemini: Boolean(GEMINI_KEY),
+            geminiKeys: GEMINI_KEYS.length,
+            geminiKeysReady: geminiKeysReady().length,
             groq: Boolean(GROQ_KEY),
             cerebras: Boolean(CEREBRAS_KEY),
             firebase: Boolean(FIREBASE_KEY),
