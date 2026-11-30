@@ -88,7 +88,7 @@ const MAX_PHOTO_BYTES = 4 * 1024 * 1024;
 const RATE_MAX = 15;
 const RATE_WINDOW_MS = 60 * 1000;
 const AI_TIMEOUT_MS = 18000;
-const AI_DEADLINE_MS = 40000; // no new AI call may start after this point
+const AI_DEADLINE_MS = 30000; // no new AI call may start after this point
 const SOFT_DEADLINE_MS = 55000; // everything (typing delay + send) must fit before this
 const FS_TIMEOUT_MS = 6000;
 const TG_TIMEOUT_MS = 15000;
@@ -1114,6 +1114,9 @@ async function callProvider(ctx, provider, messages, opts = {}) {
     for (let i = 0; i < attempts.length; i++) {
       const remaining = AI_DEADLINE_MS - (Date.now() - ctx.startedAt);
       if (remaining < 3000) throw new Error(`${provider}: AI time budget exhausted`);
+      // Gemini gets a shorter per-attempt timeout so a hung/overloaded key
+      // fails fast and the reply falls through to Groq instead of stalling.
+      const timeoutMs = provider === 'gemini' ? Math.min(10000, remaining) : Math.min(AI_TIMEOUT_MS, remaining);
       const r = await httpRequest(
         url,
         {
@@ -1121,7 +1124,7 @@ async function callProvider(ctx, provider, messages, opts = {}) {
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
           body: JSON.stringify(attempts[i])
         },
-        Math.min(AI_TIMEOUT_MS, remaining)
+        timeoutMs
       );
       if (r.ok) {
         const text = extractContent(r.body);
@@ -1281,7 +1284,10 @@ ${draftQ}
 
 YOUR TASK: You are the final verifier. Check both drafts for factual accuracy, correct language/script and gender, warm tone, the identity rules (you are Anu, never claim to be ${OWNER_NAME}, never mention AI model or company names) and that nothing repeats an earlier reply. Merge the best of both into ONE final reply (maximum 4 short sentences). Output ONLY the final reply text — no labels, no explanation, no "anu bot:" prefix.`;
   const synthMessages = [system, ...conv.slice(0, -1), { role: 'user', content: synthPrompt }];
-  const final = await tryProvider(ctx, 'gemini', synthMessages, { maxTokens: 1200, temperature: 0.4 });
+  // Verify/merge with Gemini; if Gemini is down, Groq does the same verify
+  // instead of stalling — the reply must not wait out a dead provider.
+  const final = await tryProvider(ctx, 'gemini', synthMessages, { maxTokens: 1200, temperature: 0.4 })
+    || await tryProvider(ctx, 'groq', synthMessages, { maxTokens: 1200, temperature: 0.4 });
   return final || draftG || draftQ;
 }
 
@@ -1453,7 +1459,6 @@ async function customerFlow(ctx, { chatId, bizConnId, message, updateId, edited 
   const firstName = clip(String(rawName).replace(/[\r\n]+/g, ' ').trim(), 60) || 'there';
   let replied = false;
   let lang = 'english';
-  let thinkingTimer = null; // typing indicator refresher while Anu thinks
 
   try {
     // ── input extraction ──
@@ -1606,9 +1611,6 @@ async function customerFlow(ctx, { chatId, bizConnId, message, updateId, edited 
       profileNote: profileNoteText
     };
     let reply = null;
-    // Show "typing…" while Anu thinks, like a person reading the message
-    // and typing a reply — refreshed every 4 s until the reply is ready.
-    thinkingTimer = setInterval(() => { sendTyping(chatId, bizConnId); }, 4000);
     try {
       reply = await generateAiReply(ctx, params);
     } catch (e) {
@@ -1638,7 +1640,8 @@ async function customerFlow(ctx, { chatId, bizConnId, message, updateId, edited 
     }
 
     // ── typing indicator + send ──
-    if (thinkingTimer) { clearInterval(thinkingTimer); thinkingTimer = null; }
+    // Typing shows ONLY here, when Anu starts writing the reply — never
+    // while it is thinking. Duration follows the reply length (typeAndWait).
     await typeAndWait(ctx, chatId, bizConnId, reply);
     let sent = false;
     try {
@@ -1679,7 +1682,6 @@ async function customerFlow(ctx, { chatId, bizConnId, message, updateId, edited 
       if (r.status === 'rejected') logErr('post-reply task', r.reason);
     }
   } catch (e) {
-    if (thinkingTimer) { clearInterval(thinkingTimer); thinkingTimer = null; }
     logErr('customerFlow', e);
     if (!replied) {
       try {
@@ -1749,7 +1751,7 @@ async function buildDashboard() {
     `✍️ Manual replies: ${stats.manual_replies}\n\n` +
     `━━━ <b>SYSTEM</b> ━━━\n` +
     `💾 Memory: Firebase (${MAX_HISTORY}/chat)\n` +
-    `⏱️ Typing: while thinking + ~50ms/char\n` +
+    `⏱️ Typing: ~50ms/char before sending only\n` +
     `🔗 Chain: Gemini → Groq → Cerebras`
   );
 }
