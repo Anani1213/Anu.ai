@@ -55,7 +55,6 @@ const GEMINI_MODELS_URL = 'https://generativelanguage.googleapis.com/v1beta/open
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 const GROQ_MODELS_URL = 'https://api.groq.com/openai/v1/models';
 
-const PREFIX = 'anu bot: ';
 const MAX_HISTORY = 20;
 const MAX_PHOTO_BYTES = 4 * 1024 * 1024;
 const RATE_MAX = 15;
@@ -244,7 +243,7 @@ async function sendAdmin(chatId, html, replyMarkup = null) {
 
 // Send to a customer: try business connection first, then direct chat.
 async function sendToCustomer(chatId, text, bizConnId, replyTo = null) {
-  const body = PREFIX + text;
+  const body = text;
   if (bizConnId && bizConnId !== 'direct') {
     try {
       return await sendText(chatId, body, { bizConnId, replyTo });
@@ -895,9 +894,9 @@ const RATE_LIMIT_REPLY = {
 // Dedicated customer welcome for /start — answered directly, without an AI call,
 // so a first contact always gets a reply even if the AI providers are down.
 const WELCOME_REPLY = {
-  geez: (name) => `ሰላም ${name}! 👋 እኔ Anu ነኝ — የአናንያ AI assistant። መልእክትህን እኔ እመልስልሃለሁ። ምን ልርዳህ?`,
-  latin_amharic: (name) => `Selam ${name}! 👋 Ene Anu negn — ye Ananya AI assistant. Meliktehn ene emelisalehu. Min liridah?`,
-  english: (name) => `Hi ${name}! 👋 I'm Anu — Ananya's AI assistant. I'll reply to your messages here. How can I help?`
+  geez: (name) => `ሰላም ${name}! 👋 ምን ልርዳህ?`,
+  latin_amharic: (name) => `Selam ${name}! 👋 Min liridah?`,
+  english: (name) => `Hi ${name}! 👋 How can I help?`
 };
 
 const CUSTOMER_HELP_REPLY = {
@@ -958,14 +957,18 @@ function buildSystemPrompt({ status, lang, gender, firstName, isFirst, complex, 
   const parts = [];
   parts.push(`You are **Anu** — the personal AI assistant of **${owner}**, an Ethiopian man.`);
   parts.push(`IDENTITY:
-- Name: Anu
-- You work FOR ${owner} (you are NOT ${owner})
-- Speak about ${owner} in THIRD PERSON
-- Creator: Anany's
-- "who are you?" → "I'm Anu, ${owner}'s AI assistant"
-- "who created you?" → "Created by Anany's"
-- "who is ${owner}?" → "${owner} is my boss — a wonderful Ethiopian man"
+- Name: Anu, the personal AI assistant of ${owner} (Anani).
+- You reply on ${owner}'s Telegram account, so your messages read like his own — natural first-person chat ("እሽ", "ሰላም", "አይ አላውቅም").
+- NEVER claim to be ${owner}: never say "I am ${owner}".
+- ONLY when asked who you are, say it plainly: "who are you?" → "I'm Anu, ${owner}'s AI assistant"; "who created you?" → "Created by Anany's"; "who is ${owner}?" → "${owner} is my boss — a wonderful Ethiopian man".
 - Always give these identity answers in the customer's language and style.`);
+  parts.push(`WRITE LIKE ${owner} — HIS VOICE (learned from his real messages, saved in the database):
+- SHORT: most replies are 1 short sentence, sometimes just 1-3 words. Never write long replies to friends.
+- CASUAL: plain everyday Amharic, like texting a friend. "እሽ" = okay, "አይ" = no, "ሰላም" = hello. Call close friends "ወንድሜ".
+- Examples of how he writes: "እሽ", "አይ አላውቅም", "ሰላም", "አውራሽ አንተ", "ወንድሜ".
+- NEVER formal: no "እርስዎ", no "እባክዎ", no company language.
+- His facts (use naturally when relevant, never volunteer private data): ${owner} (Anani), 18, a Grade 11 student in Motta, Ethiopia; builds apps and games; speaks Amharic and English.
+- SPELLING: write clean, correct spelling. Use only simple, common words you are 100% sure how to spell. If unsure of a word, use a simpler word. Never invent a word or a spelling.`);
   parts.push(`LANGUAGE:
 Reply in EXACTLY the same style the customer used:
 - Amharic Ge'ez script → Ge'ez script
@@ -1023,7 +1026,7 @@ If asked about ${owner}, mention this naturally.`);
   if (strict) {
     parts.push('PREVIOUS REPLY WAS TOO WEAK. Generate a REAL response now. Minimum 10 words. Do NOT repeat their words.');
   }
-  parts.push('OUTPUT: ONLY the reply text. The system adds the "anu bot: " prefix.');
+  parts.push('OUTPUT: ONLY the reply text. No prefix — the reply goes out exactly as you wrote it, as a plain message like his own.');
   return parts.join('\n\n');
 }
 
@@ -1414,7 +1417,7 @@ async function customerFlow(ctx, { chatId, bizConnId, message, updateId, edited 
         ? (WELCOME_REPLY[lang] || WELCOME_REPLY.english)(firstName)
         : (CUSTOMER_HELP_REPLY[lang] || CUSTOMER_HELP_REPLY.english);
       try {
-        await sendText(chatId, PREFIX + welcome, { bizConnId, replyTo: message.message_id });
+        await sendText(chatId, welcome, { bizConnId });
         const now = Date.now();
         const isNewToday = chatDoc.ok && (!chatDoc.updatedAt || addisDate(chatDoc.updatedAt) !== todayStr());
         await Promise.allSettled([
@@ -1445,10 +1448,7 @@ async function customerFlow(ctx, { chatId, bizConnId, message, updateId, edited 
       console.log('[Anu] rate limited:', chatKey);
       if (rl.notify) {
         try {
-          await sendText(chatId, PREFIX + (RATE_LIMIT_REPLY[lang] || RATE_LIMIT_REPLY.english), {
-            bizConnId,
-            replyTo: message.message_id
-          });
+          await sendText(chatId, RATE_LIMIT_REPLY[lang] || RATE_LIMIT_REPLY.english, { bizConnId });
         } catch (e) {
           logErr('rate limit notice', e);
         }
@@ -1558,7 +1558,7 @@ async function customerFlow(ctx, { chatId, bizConnId, message, updateId, edited 
     await typeAndWait(ctx, chatId, bizConnId, reply);
     let sent = false;
     try {
-      await sendText(chatId, PREFIX + reply, { bizConnId, replyTo: message.message_id });
+      await sendText(chatId, reply, { bizConnId });
       sent = true;
       replied = true;
     } catch (e) {
@@ -1598,10 +1598,7 @@ async function customerFlow(ctx, { chatId, bizConnId, message, updateId, edited 
     logErr('customerFlow', e);
     if (!replied) {
       try {
-        await sendText(chatId, PREFIX + (FALLBACK_REPLY[lang] || FALLBACK_REPLY.english), {
-          bizConnId,
-          replyTo: message && message.message_id
-        });
+        await sendText(chatId, FALLBACK_REPLY[lang] || FALLBACK_REPLY.english, { bizConnId });
       } catch (e2) {
         logErr('customerFlow fallback send', e2);
       }
