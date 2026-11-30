@@ -40,10 +40,11 @@ const GEMINI_KEY = GEMINI_KEYS[0] || '';
 // a key answers 429/503, so a tired key rests while the others work.
 let geminiNextKey = 0;
 const geminiCooldownUntil = new Map(); // key -> timestamp
+const geminiInvalidKeys = new Set(); // keys that answered "Invalid Auth key" — disabled until redeploy
 const GEMINI_COOLDOWN_MS = 60 * 1000;
 function geminiKeysReady() {
   const now = Date.now();
-  return GEMINI_KEYS.filter(k => (geminiCooldownUntil.get(k) || 0) <= now);
+  return GEMINI_KEYS.filter(k => !geminiInvalidKeys.has(k) && (geminiCooldownUntil.get(k) || 0) <= now);
 }
 function pickGeminiKey() {
   const ready = geminiKeysReady();
@@ -1120,13 +1121,26 @@ async function callProvider(ctx, provider, messages, opts = {}) {
       err.status = r.status;
       // 400 on the first attempt usually means the optional reasoning_effort param was rejected.
       if (r.status === 400 && i < attempts.length - 1) continue;
-      // Gemini 429/503: rest this key, try the next one.
-      if (provider === 'gemini' && (r.status === 429 || r.status === 503)) {
-        geminiCooldownUntil.set(key, Date.now() + GEMINI_COOLDOWN_MS);
-        console.error(`[Anu] gemini key #${GEMINI_KEYS.indexOf(key) + 1} tired (HTTP ${r.status}) — resting ${GEMINI_COOLDOWN_MS / 1000}s, trying next key`);
-        lastErr = err;
-        keyTired = true;
-        break;
+      if (provider === 'gemini') {
+        const keyNo = GEMINI_KEYS.indexOf(key) + 1;
+        // 429 (quota) / 503 (overload): rest this key 60 s, try the next one.
+        if (r.status === 429 || r.status === 503) {
+          geminiCooldownUntil.set(key, Date.now() + GEMINI_COOLDOWN_MS);
+          console.error(`[Anu] gemini key #${keyNo} tired (HTTP ${r.status}) — resting ${GEMINI_COOLDOWN_MS / 1000}s, trying next key`);
+          lastErr = err;
+          keyTired = true;
+          break;
+        }
+        // 400 "Invalid Auth key": this key is bad — disable it for good (a
+        // redeploy re-enables it) and try the next key instead of failing.
+        if (r.status === 400 && /invalid auth key/i.test(r.raw || '')) {
+          geminiInvalidKeys.add(key);
+          console.error(`[Anu] gemini key #${keyNo} invalid (HTTP 400 Invalid Auth key) — disabled, trying next key`);
+          lastErr = err;
+          keyTired = true;
+          break;
+        }
+        console.error(`[Anu] gemini key #${keyNo} failed (HTTP ${r.status})`);
       }
       throw err;
     }
@@ -2266,6 +2280,7 @@ export default async function handler(req, res) {
             gemini: Boolean(GEMINI_KEY),
             geminiKeys: GEMINI_KEYS.length,
             geminiKeysReady: geminiKeysReady().length,
+            geminiKeysInvalid: geminiInvalidKeys.size,
             groq: Boolean(GROQ_KEY),
             cerebras: Boolean(CEREBRAS_KEY),
             firebase: Boolean(FIREBASE_KEY),
