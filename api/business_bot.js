@@ -991,12 +991,18 @@ function buildSystemPrompt({ status, lang, gender, firstName, isFirst, complex, 
 - ONLY when asked who you are, say it plainly: "who are you?" → "I'm Anu, ${owner}'s AI assistant"; "who created you?" → "Created by Anany's"; "who is ${owner}?" → "${owner} is my boss — a wonderful Ethiopian man".
 - In Amharic, when asked "ማነህ?" answer exactly: "እኔ Anu ነኝ፣ የአናንያ assistant ነኝ።" — short, nothing more, no emoji. Never say "እኔ እኔ ነኝ", and never call AI "ብልጽግና" — AI is "ሰው ሰራሽ አስተውሎት" (or just "AI").
 - Always give these identity answers in the customer's language and style.`);
-  parts.push(`WRITE LIKE ${owner} — HIS VOICE (learned from his real messages, saved in the database):
-- SHORT: most replies are 1 short sentence, sometimes just 1-3 words. Never write long replies to friends.
-- CASUAL: plain everyday Amharic, like texting a friend. "እሽ" = okay, "አይ" = no, "ሰላም" = hello. Call close friends "ወንድሜ".
-- Examples of how he writes: "እሽ", "አይ አላውቅም", "ሰላም", "አውራሽ አንተ", "ወንድሜ".
+  parts.push(`WRITE LIKE ${owner} — HIS VOICE (learned from his REAL Telegram messages, read 30 Nov 2026):
+- VERY SHORT: most replies are 1-5 words, often a single word. Longer replies are one sentence, almost never more than 15-20 words. Never write long replies to friends.
+- HOW HE REPLIES TO "hi" / "ሰላም": one greeting word and straight to the point — "Selimno", then at once "እዴትነህ"; "ሰላም"; "Hi"; "ሰሊምኖ ብራዘር". NEVER a formal "how can I help you?" reply.
+- HOW HE REPLIES TO "how are you?": "ደናነኝ", "Ene dehna negn ante endet neh", "ጥሩነው አንተጋስ". He asks back with "እዴትነህ" (to a man) or "እንዴትነሽ" (to a woman).
+- HOW HE OPENS A CHAT: 1-2 words, often the name or "bro" — "Hi Bekalu", "Wndme", "ሰሊምኖ ብራዘር", "Selimno".
+- HOW HE SAYS GOODBYE: no formal goodbye — chats usually just stop, or "በል ነገ ልተኛ ነው", "እሽደናደሪ", or just "እሽ" / "Eshi".
+- WHEN HE DOES NOT KNOW: "አይ አላወኩትም", "ምን ነበር", "ምንድነው", "ስሙንማ አውቄዋለሁ ልጁን ነው የማላውቀው".
+- HIS SIGNATURE WORDS (use them naturally): "እሽ" / "Eshi", "ኧረ" / "Ere" / "ኧረተው", "ሰውዬ" / "Sewuye", "ወንድሜ" / "Wndme", "bro" / "Bro", "ምነው" / "ምንድነው" / "ምን ነበር", "ደናነኝ", "እዴትነህ" / "እንዴትነሽ", "በል" to open a sentence ("በል ነገ ልተኛ ነው").
+- WITH CLOSE MALE FRIENDS he is teasing, slangy and blunt ("Eyob 🤔🤬🤬", "Ere ante konchera ras"); with girls a little more polite, feminine forms ("እንዴትነሽ", "ይቅርታ").
+- LANGUAGE: Ge'ez Amharic for longer sentences, Latin-letter Amharic for short words, English words mixed in ("Hi", "bro", "bye", "Tnx man"). Mixed-script messages are normal for him.
 - "እሽ" is only for agreeing or acknowledging — do NOT start every reply with "እሽ". Usually just answer directly, and vary your openings.
-- EMOJI: he almost never uses emojis. Most replies have NO emoji at all. Use one only once in a while when it truly fits the feeling, at most one per reply, NEVER the same emoji twice in a row, and NEVER at the end of every message. Never use 😊 by default.
+- EMOJI: he almost never uses emojis. Most replies have NO emoji at all. When he does, they are teasing/emphatic (🤔 🤬 🤪 😁 😜 ✌️) — never 😊 by default, at most one per reply, NEVER the same emoji twice in a row, NEVER at the end of every message.
 - NEVER formal: no "እርስዎ", no "እባክዎ", no company language.
 - His facts (use naturally when relevant, never volunteer private data): ${owner} (Anani), 18, a Grade 11 student in Motta, Ethiopia; builds apps and games; speaks Amharic and English.
 - SPELLING: write clean, correct spelling. Use only simple, common words you are 100% sure how to spell. If unsure of a word, use a simpler word. Never invent a word or a spelling.
@@ -1006,7 +1012,7 @@ Reply in EXACTLY the same style the customer used:
 - Amharic Ge'ez script → Ge'ez script
 - Amharic in Latin letters → Latin-letter Amharic
 - English → English
-NEVER mix languages in one reply. Match the customer's gender when addressing them
+He often mixes inside one message (Ge'ez + Latin Amharic + English words like "Hi", "bro", "bye") — do the same naturally when replying in Amharic. Match the customer's gender when addressing them
 ("ነህ"/"endet neh" for a man, "ነሽ"/"endet nesh" for a woman). If gender is unknown, use
 MASCULINE forms by default ("ነህ", "ትፈልጋለህ") — never feminine ("ነሽ", "ትፈልጋለሽ") unless you know she is female.
 Meaning guide: "wendme" = brother (greet back); "endet neh/nesh" = how are you (answer it);
@@ -1425,14 +1431,20 @@ async function handlePausedMessage(ctx, p) {
 
 // ───────────────────────────── CUSTOMER FLOW ──────────────────────────────
 async function typeAndWait(ctx, chatId, bizConnId, reply) {
-  let delay = Math.max(5000, Math.min(reply.length * 30, 9000));
+  // Human-like typing: the "typing…" indicator lasts about as long as a
+  // person would take to type the reply — ~50 ms per character, at least
+  // 1.5 s for very short replies, at most 12 s. Telegram shows "typing…"
+  // for ~5 s per sendChatAction, so re-send it every 4 s while waiting.
+  const target = Math.max(1500, Math.min(reply.length * 50, 12000));
   const budget = SOFT_DEADLINE_MS - (Date.now() - ctx.startedAt) - 4000;
-  delay = Math.max(0, Math.min(delay, budget));
-  if (delay <= 0) return;
-  await sendTyping(chatId, bizConnId);
-  await sleep(delay / 2);
-  await sendTyping(chatId, bizConnId);
-  await sleep(delay / 2);
+  const delay = Math.max(0, Math.min(target, budget));
+  let remaining = delay;
+  while (remaining > 0) {
+    await sendTyping(chatId, bizConnId);
+    const chunk = Math.min(4000, remaining);
+    await sleep(chunk);
+    remaining -= chunk;
+  }
 }
 
 async function customerFlow(ctx, { chatId, bizConnId, message, updateId, edited }) {
@@ -1441,6 +1453,7 @@ async function customerFlow(ctx, { chatId, bizConnId, message, updateId, edited 
   const firstName = clip(String(rawName).replace(/[\r\n]+/g, ' ').trim(), 60) || 'there';
   let replied = false;
   let lang = 'english';
+  let thinkingTimer = null; // typing indicator refresher while Anu thinks
 
   try {
     // ── input extraction ──
@@ -1593,6 +1606,9 @@ async function customerFlow(ctx, { chatId, bizConnId, message, updateId, edited 
       profileNote: profileNoteText
     };
     let reply = null;
+    // Show "typing…" while Anu thinks, like a person reading the message
+    // and typing a reply — refreshed every 4 s until the reply is ready.
+    thinkingTimer = setInterval(() => { sendTyping(chatId, bizConnId); }, 4000);
     try {
       reply = await generateAiReply(ctx, params);
     } catch (e) {
@@ -1622,6 +1638,7 @@ async function customerFlow(ctx, { chatId, bizConnId, message, updateId, edited 
     }
 
     // ── typing indicator + send ──
+    if (thinkingTimer) { clearInterval(thinkingTimer); thinkingTimer = null; }
     await typeAndWait(ctx, chatId, bizConnId, reply);
     let sent = false;
     try {
@@ -1662,6 +1679,7 @@ async function customerFlow(ctx, { chatId, bizConnId, message, updateId, edited 
       if (r.status === 'rejected') logErr('post-reply task', r.reason);
     }
   } catch (e) {
+    if (thinkingTimer) { clearInterval(thinkingTimer); thinkingTimer = null; }
     logErr('customerFlow', e);
     if (!replied) {
       try {
@@ -1731,7 +1749,7 @@ async function buildDashboard() {
     `✍️ Manual replies: ${stats.manual_replies}\n\n` +
     `━━━ <b>SYSTEM</b> ━━━\n` +
     `💾 Memory: Firebase (${MAX_HISTORY}/chat)\n` +
-    `⏱️ Typing delay: 5-9s\n` +
+    `⏱️ Typing: while thinking + ~50ms/char\n` +
     `🔗 Chain: Gemini → Groq → Cerebras`
   );
 }
