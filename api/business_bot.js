@@ -1709,6 +1709,8 @@ async function customerFlow(ctx, { chatId, bizConnId, message, updateId, edited 
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Anu v2 — AGENT SECTION (added 1 Dec 2026, old bot behaviour untouched)
+// Anu v2.1 (1 Dec 2026): /do google/search WITHOUT a URL now builds a Google
+// search URL from the query instead of answering with the help list.
 // Honest architecture: Vercel serverless CANNOT run a real Chromium /
 // Playwright browser (60 s limit, no Chrome binary, no npm deps in this
 // file). So v2 does NOT fake a browser. It works in two layers:
@@ -1947,7 +1949,32 @@ function routeDoKeyword(instruction) {
   if (/^send\s+email|^send\s+mail/i.test(t)) return { tool: 'gmail_send', args: { raw: t.replace(/^send\s+(email|mail)\s*/i, '') } };
   if (urlMatch) return { tool: 'fetch', args: { url: urlMatch[0] } };
   if (/gmail/i.test(low)) return { tool: 'gmail_unread', args: {} };
+  // v2.1: no URL but a google/search request -> browser with a Google
+  // search URL built from the query (e.g. "/do google ... what is browser ...
+  // ጤይቅ" -> search "what is browser"). Never answer with help for this.
+  if (/google|search|ጤይቅ|ፈልግ/i.test(t)) {
+    const q = buildSearchQuery(t);
+    if (q) return { tool: 'browser', args: { url: 'https://www.google.com/search?q=' + encodeURIComponent(q), instruction: q } };
+  }
   return { tool: 'help', args: {} };
+}
+// v2.1 helper: strip the command framing words and keep the real question.
+// "/do google ላይ chrome ውስጥ ገብተህ what is browser ብለህ ጤይቅ" -> "what is browser".
+// NOTE: "browser" is NOT stripped — it is often the subject ("what is browser").
+function buildSearchQuery(text) {
+  const stop = new Set([
+    'google', 'chrome', 'search', 'do',
+    'ላይ', 'ውስጥ', 'ገብተህ', 'ብለህ', 'ጤይቅ', 'ፈልግ', 'መረጃ', 'ባጭሩ', 'ስጠኝ', 'እባክህ', 'please', 'open'
+  ]);
+  const words = String(text || '')
+    .replace(/^\/do\s*/i, '')
+    .replace(/[?؟!.,:;]/g, ' ')
+    .split(/\s+/)
+    .filter(w => w && !stop.has(w.toLowerCase()));
+  const q = words.join(' ').trim();
+  if (q) return q;
+  // Nothing left after stripping — use the whole text minus /do.
+  return String(text || '').replace(/^\/do\s*/i, '').trim();
 }
 async function planDo(ctx, instruction) {
   const prompt = `You are the planner for a Telegram assistant. The owner said: """${instruction}"""\n` +
@@ -1955,7 +1982,9 @@ async function planDo(ctx, instruction) {
     `Rules: URL in the instruction -> fetch (or browser only if it starts with "browser"); ` +
     `"gmail code X" -> gmail_code with site X; "gmail unread" -> gmail_unread; ` +
     `"gmail search X" -> gmail_search; "send email" -> gmail_send; ` +
-    `"udacity certificate" -> udacity_certificate; anything else -> help.\n` +
+    `"udacity certificate" -> udacity_certificate; ` +
+    `no URL but a google/search request -> browser with a Google search URL built from the query; ` +
+    `anything else -> help.\n` +
     `Output ONLY JSON, no other text. Example: {"tool":"gmail_code","args":{"site":"udacity"}}`;
   try {
     const out = await tryProvider(ctx, 'gemini', [
@@ -2132,7 +2161,7 @@ async function handleDoCommand(ctx, chatId, instruction) {
       return;
     }
     if (tool === 'browser') {
-      const url = args.url || (/https?:\/\/[^\s]+/i.exec(text) || [])[0] || '';
+      let url = args.url || (/https?:\/\/[^\s]+/i.exec(text) || [])[0] || '';
       if (!BROWSER_WORKER_URL) {
         await logTask(text, 'browser', 'needs_worker', 'no BROWSER_WORKER_URL');
         await sendAdmin(chatId, BROWSER_WORKER_MISSING_AM);
@@ -2144,6 +2173,12 @@ async function handleDoCommand(ctx, chatId, instruction) {
           } catch (e) { logErr('browser fallback fetch', e); }
         }
         return;
+      }
+      // v2.1: no URL but a google/search request -> build a Google search URL
+      // from the query instead of failing with "no URL found".
+      if (!url && /google|search|ጤይቅ|ፈልግ/i.test(text)) {
+        const q = buildSearchQuery(text);
+        if (q) url = 'https://www.google.com/search?q=' + encodeURIComponent(q);
       }
       if (!url) throw new Error('no URL found');
       const loginSite = /login|sign ?in/i.test(text) ? (normSite(text.replace(/^browser\s+/i, '').split(/\s+/)[1] || '') || null) : null;
