@@ -7,6 +7,16 @@
 //                (or GEMINI_API_KEYS: comma-separated list — one key per Google
 //                Cloud project, each with its own free quota; keys rotate and a
 //                key that answers 429/503 rests 60 s while the others work)
+// v2 AGENT (1 Dec 2026): ANU_VAULT_KEY (AES-GCM vault for /login — REQUIRED
+//                before any password is saved), BROWSER_WORKER_URL (Playwright
+//                server or Browserless endpoint; if unset, /do browser says so
+//                plainly and uses fetch instead), GMAIL_CLIENT_ID,
+//                GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN (Gmail API),
+//                UDACITY_CERTIFICATE_URL (public cert link), LOGIN_<SITE>_EMAIL
+//                / LOGIN_<SITE>_PASSWORD (env logins, take priority over vault).
+//                New Firestore collections: anu_tasks (task log + pending send
+//                confirms), anu_logins (ENCRYPTED passwords only, never plain).
+//                Vercel serverless CANNOT run Chromium — v2 never fakes a browser.
 // Optional env : OWNER_NAME (default "Ananya"), GEMINI_MODEL (default
 //                "gemini-2.5-flash"), CEREBRAS_API_KEY (3rd AI fallback),
 //                CEREBRAS_MODEL (default "llama-3.3-70b"), ANU_APP_URL,
@@ -110,7 +120,11 @@ function clip(value, max) {
 
 function redact(input) {
   let s = String(input === null || input === undefined ? '' : input);
-  for (const secret of [BOT_TOKEN, ...GEMINI_KEYS, GROQ_KEY, FIREBASE_KEY, WEBHOOK_SECRET]) {
+  const extra = [CEREBRAS_KEY, VAULT_KEY, GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN];
+  for (const [k, v] of Object.entries(process.env || {})) {
+    if (/^LOGIN_[A-Z0-9]+_(EMAIL|PASSWORD)$/.test(k) && v) extra.push(v);
+  }
+  for (const secret of [BOT_TOKEN, ...GEMINI_KEYS, GROQ_KEY, FIREBASE_KEY, WEBHOOK_SECRET, ...extra]) {
     if (secret && secret.length > 6) s = s.split(secret).join('[redacted]');
   }
   return s;
@@ -1693,6 +1707,521 @@ async function customerFlow(ctx, { chatId, bizConnId, message, updateId, edited 
   }
 }
 
+// ═══════════════════════════════════════════════════════════════════════════
+// Anu v2 — AGENT SECTION (added 1 Dec 2026, old bot behaviour untouched)
+// Honest architecture: Vercel serverless CANNOT run a real Chromium /
+// Playwright browser (60 s limit, no Chrome binary, no npm deps in this
+// file). So v2 does NOT fake a browser. It works in two layers:
+//   (a) API + fetch tools that DO work on Vercel today — Gmail API, plain
+//       page fetch, Udacity public certificate check. No extra server.
+//   (b) Browser-worker bridge: if BROWSER_WORKER_URL is set (a small
+//       Playwright server on Render/Railway, or a Browserless API), /do
+//       browser tasks are forwarded to it. If it is NOT set, Anu says so
+//       plainly and does the fetch/API version instead. Anu NEVER pretends
+//       a browser ran when it did not.
+// Safety: owner-only (all /do commands run through runAdminCommand, which
+// only the owner can reach). Never pay, never delete an account, never
+// change a password, never share a password/code with anyone except the
+// owner in this admin chat. Codes are shown ONLY to the owner.
+// ═══════════════════════════════════════════════════════════════════════════
+const VAULT_KEY = process.env.ANU_VAULT_KEY || '';
+const BROWSER_WORKER_URL = (process.env.BROWSER_WORKER_URL || '').trim().replace(/\/$/, '');
+const GMAIL_CLIENT_ID = process.env.GMAIL_CLIENT_ID || '';
+const GMAIL_CLIENT_SECRET = process.env.GMAIL_CLIENT_SECRET || '';
+const GMAIL_REFRESH_TOKEN = process.env.GMAIL_REFRESH_TOKEN || '';
+const UDACITY_CERT_URL = (process.env.UDACITY_CERTIFICATE_URL || 'https://www.udacity.com/certificate/e/b84d2b8a-ff20-11f0-abf3-779f28f1858b').trim();
+const AGENT_DEADLINE_MS = 50000; // never start new work after 50 s (Vercel max is 60 s)
+const AGENT_MAX_RESULT = 3500;
+
+function agentLang(instruction) {
+  return detectLanguage(instruction) === 'english' ? 'en' : 'am';
+}
+function agentOverdue(ctx) {
+  return Date.now() - ctx.startedAt > AGENT_DEADLINE_MS;
+}
+function normSite(site) {
+  return String(site || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '');
+}
+function siteEnvKey(site) {
+  return normSite(site).replace(/[^a-z0-9]/g, '').toUpperCase();
+}
+
+// ── Vault: AES-GCM via Node WebCrypto. Key = SHA-256(ANU_VAULT_KEY). ──
+// Passwords are NEVER stored plain in Firestore: the current Firestore
+// rules are `allow read, write: if true` for bot collections, so anyone
+// with the project ID + API key could read them. Encrypted only.
+async function vaultKey() {
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(VAULT_KEY));
+  return globalThis.crypto.subtle.importKey('raw', digest, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+}
+async function vaultEncrypt(plain) {
+  const key = await vaultKey();
+  const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
+  const cipher = await globalThis.crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv }, key, new TextEncoder().encode(String(plain)));
+  return { enc: Buffer.from(cipher).toString('base64'), iv: Buffer.from(iv).toString('base64') };
+}
+async function vaultDecrypt(enc, iv) {
+  const key = await vaultKey();
+  const plain = await globalThis.crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: new Uint8Array(Buffer.from(String(iv), 'base64')) },
+    key, new Uint8Array(Buffer.from(String(enc), 'base64')));
+  return new TextDecoder().decode(plain);
+}
+
+// Env-var logins take priority over Firestore: LOGIN_<SITE>_EMAIL /
+// LOGIN_<SITE>_PASSWORD (e.g. LOGIN_UDACITY_EMAIL). Never logged, never echoed.
+function envLogin(site) {
+  const k = siteEnvKey(site);
+  const email = process.env[`LOGIN_${k}_EMAIL`] || '';
+  const password = process.env[`LOGIN_${k}_PASSWORD`] || '';
+  if (email && password) return { email, password, source: 'env' };
+  return null;
+}
+async function getLogin(site) {
+  const fromEnv = envLogin(site);
+  if (fromEnv) return fromEnv;
+  if (!VAULT_KEY) return null;
+  try {
+    const doc = await fsGet(`anu_logins/${normSite(site)}`);
+    if (!doc || !doc.enc || !doc.iv) return null;
+    const password = await vaultDecrypt(doc.enc, doc.iv);
+    return { email: typeof doc.email === 'string' ? doc.email : '', password, source: 'vault' };
+  } catch (e) {
+    logErr('getLogin', e);
+    return null;
+  }
+}
+
+// ── Task log (Firestore anu_tasks/{id}) ──
+async function logTask(instruction, tool, status, summary) {
+  try {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    await fsPatch(`anu_tasks/${id}`, {
+      instruction: clip(String(instruction || ''), 500),
+      tool: clip(String(tool || ''), 60),
+      status: clip(String(status || ''), 30),
+      result: clip(String(summary || ''), 1000),
+      createdAt: Date.now()
+    });
+    return id;
+  } catch (e) {
+    logErr('logTask', e);
+    return null;
+  }
+}
+
+// ── fetch tool: plain page fetch, no browser ──
+async function fetchPage(url) {
+  const u = String(url || '').trim();
+  if (!/^https?:\/\//i.test(u)) throw new Error('URL must start with http:// or https://');
+  const r = await httpRequest(u, { headers: { 'User-Agent': 'AnuBot/2.0 (Telegram agent; +https://anu-ai.vercel.app)' } }, 10000, 'text');
+  if (!r.ok) throw new Error(`fetch failed: HTTP ${r.status}`);
+  const html = String(r.raw || '');
+  const titleMatch = /<title[^>]*>([\s\S]{0,200})<\/title>/i.exec(html);
+  const title = titleMatch ? stripTags(titleMatch[1]).trim() : '';
+  const text = clip(stripTags(html).replace(/\s+/g, ' ').trim(), 6000);
+  return { title, text, status: r.status };
+}
+
+// ── Gmail API (OAuth2 refresh token, fetch only) ──
+function gmailConfigured() {
+  return Boolean(GMAIL_CLIENT_ID && GMAIL_CLIENT_SECRET && GMAIL_REFRESH_TOKEN);
+}
+const GMAIL_SETUP_AM = '📧 Gmail ገና አልተገናኘም። 5 ደረጃዎች (አንድ ጊዜ ብቻ):\n' +
+  '1. Google Cloud Console → Gmail API enable አድርግ\n' +
+  '2. OAuth client ID (Desktop app) ፍጠር\n' +
+  '3. Refresh token አግኝ (OAuth Playground ወይም script)\n' +
+  '4. Vercel → Settings → Environment Variables ላይ አስቀምጥ: GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN\n' +
+  '5. Redeploy አድርግ። ከዛ /do gmail unread ሞክር።';
+async function gmailAccessToken() {
+  const body = new URLSearchParams({
+    client_id: GMAIL_CLIENT_ID,
+    client_secret: GMAIL_CLIENT_SECRET,
+    refresh_token: GMAIL_REFRESH_TOKEN,
+    grant_type: 'refresh_token'
+  });
+  const r = await httpRequest('https://oauth2.googleapis.com/token', {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString()
+  }, 10000);
+  if (!r.ok || !(r.body && r.body.access_token)) throw new Error(`Gmail token failed: HTTP ${r.status}`);
+  return r.body.access_token;
+}
+async function gmailApi(path, token) {
+  const r = await httpRequest(`https://gmail.googleapis.com/gmail/v1${path}`, {
+    headers: { Authorization: `Bearer ${token}` }
+  }, 12000);
+  if (!r.ok) throw new Error(`Gmail API failed: HTTP ${r.status}`);
+  return r.body || {};
+}
+function gmailHeader(msg, name) {
+  const headers = (msg && msg.payload && msg.payload.headers) || [];
+  const h = headers.find(x => String(x.name || '').toLowerCase() === name.toLowerCase());
+  return h ? String(h.value || '') : '';
+}
+function gmailBodyText(payload) {
+  if (!payload) return '';
+  let out = '';
+  if (payload.body && payload.body.data) {
+    try { out += Buffer.from(payload.body.data.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'); } catch (_e) {}
+  }
+  for (const part of payload.parts || []) out += '\n' + gmailBodyText(part);
+  return out;
+}
+function extractCode(text) {
+  const m = /\b(\d{5,6})\b/.exec(String(text || ''));
+  return m ? m[1] : null;
+}
+async function gmailSearch(query, maxResults = 5) {
+  const token = await gmailAccessToken();
+  const list = await gmailApi(`/users/me/messages?q=${encodeURIComponent(query)}&maxResults=${maxResults}`, token);
+  const items = [];
+  for (const m of (list.messages || []).slice(0, maxResults)) {
+    const full = await gmailApi(`/users/me/messages/${m.id}?format=full`, token);
+    items.push({
+      id: m.id,
+      from: gmailHeader(full, 'From'),
+      subject: gmailHeader(full, 'Subject'),
+      date: gmailHeader(full, 'Date'),
+      snippet: String(full.snippet || ''),
+      body: gmailBodyText(full.payload)
+    });
+  }
+  return items;
+}
+async function gmailReadCode(site) {
+  const items = await gmailSearch(site ? `from:${site}` : '', 5);
+  if (!items.length && site) {
+    const any = await gmailSearch(String(site), 5);
+    items.push(...any);
+  }
+  for (const it of items) {
+    const code = extractCode(`${it.subject} ${it.snippet} ${it.body}`);
+    if (code) return { code, subject: it.subject, from: it.from, date: it.date };
+  }
+  return { code: null, count: items.length, latest: items[0] ? items[0].subject : '' };
+}
+async function gmailSend(to, subject, body) {
+  const token = await gmailAccessToken();
+  const raw = Buffer.from(`To: ${to}\r\nSubject: ${subject}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n${body}`).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const r = await httpRequest('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+    method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ raw })
+  }, 12000);
+  if (!r.ok) throw new Error(`Gmail send failed: HTTP ${r.status}`);
+  return r.body;
+}
+
+// ── Browser worker bridge ──
+async function browserWorkerRun(url, instruction, loginSite) {
+  const login = loginSite ? await getLogin(loginSite) : null;
+  const payload = { url, instruction, loginSite: loginSite || null };
+  // Login credentials go ONLY to the worker over HTTPS, never into logs.
+  if (login) payload.login = { email: login.email, password: login.password };
+  const r = await httpRequest(`${BROWSER_WORKER_URL}/run`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+  }, 45000);
+  if (!r.ok) throw new Error(`browser worker failed: HTTP ${r.status} ${clip(r.raw, 120)}`);
+  return r.body || {};
+}
+const BROWSER_WORKER_MISSING_AM = '🌐 Browser worker ገና አልተገናኘም።\n' +
+  'እውነተኛ browser (Chromium) በVercel serverless ላይ አይሮጥም — ለዛ ነው የተለየ ትንሽ server የሚያስፈልገው።\n' +
+  'አማራጮች: (1) Render/Railway ላይ Playwright server (POST /run የሚቀበል), (2) Browserless API key።\n' +
+  'ከዛ Vercel ላይ BROWSER_WORKER_URL አስቀምጥ። እስከዛ ድረስ fetch/API ስሪቱን እጠቀማለሁ — browser እንደሰራ አልዋሽም።';
+
+// ── /do planner: Gemini picks ONE tool, keyword fallback if AI is down ──
+const DO_TOOLS = 'fetch, gmail_unread, gmail_code, gmail_search, gmail_send, browser, udacity_certificate';
+function routeDoKeyword(instruction) {
+  const t = String(instruction || '').trim();
+  const low = t.toLowerCase();
+  const urlMatch = /https?:\/\/[^\s]+/i.exec(t);
+  if (/^(fetch|check|open|አንብብ|fetche)/i.test(t) && urlMatch) return { tool: 'fetch', args: { url: urlMatch[0] } };
+  if (/udacity|certificate|ሰርተፊኬት/i.test(low)) return { tool: 'udacity_certificate', args: {} };
+  if (/^browser\b/i.test(t) && urlMatch) return { tool: 'browser', args: { url: urlMatch[0], instruction: t.replace(/^browser\s+/i, '').replace(urlMatch[0], '').trim() || 'open this page and report what you see' } };
+  if (/gmail.*\bcode\b|code.*gmail|\bcode\b/i.test(low)) {
+    const site = t.replace(/.*code\s*/i, '').trim().split(/\s+/)[0] || '';
+    return { tool: 'gmail_code', args: { site } };
+  }
+  if (/gmail.*(unread|inbox)|unread/i.test(low)) return { tool: 'gmail_unread', args: {} };
+  if (/gmail.*search|search.*gmail/i.test(low)) return { tool: 'gmail_search', args: { query: t.replace(/.*search\s*/i, '').trim() } };
+  if (/^send\s+email|^send\s+mail/i.test(t)) return { tool: 'gmail_send', args: { raw: t.replace(/^send\s+(email|mail)\s*/i, '') } };
+  if (urlMatch) return { tool: 'fetch', args: { url: urlMatch[0] } };
+  if (/gmail/i.test(low)) return { tool: 'gmail_unread', args: {} };
+  return { tool: 'help', args: {} };
+}
+async function planDo(ctx, instruction) {
+  const prompt = `You are the planner for a Telegram assistant. The owner said: """${instruction}"""\n` +
+    `Pick EXACTLY ONE tool from: ${DO_TOOLS}.\n` +
+    `Rules: URL in the instruction -> fetch (or browser only if it starts with "browser"); ` +
+    `"gmail code X" -> gmail_code with site X; "gmail unread" -> gmail_unread; ` +
+    `"gmail search X" -> gmail_search; "send email" -> gmail_send; ` +
+    `"udacity certificate" -> udacity_certificate; anything else -> help.\n` +
+    `Output ONLY JSON, no other text. Example: {"tool":"gmail_code","args":{"site":"udacity"}}`;
+  try {
+    const out = await tryProvider(ctx, 'gemini', [
+      { role: 'system', content: 'You output only JSON. No explanation.' },
+      { role: 'user', content: prompt }
+    ], { maxTokens: 200, temperature: 0 });
+    const m = /\{[\s\S]*\}/.exec(String(out || ''));
+    if (m) {
+      const parsed = JSON.parse(m[0]);
+      if (parsed && typeof parsed.tool === 'string' && DO_TOOLS.split(', ').includes(parsed.tool)) {
+        return { tool: parsed.tool, args: parsed.args || {} };
+      }
+    }
+  } catch (e) {
+    logErr('planDo', e);
+  }
+  try {
+    const out2 = await tryProvider(ctx, 'groq', [
+      { role: 'system', content: 'You output only JSON. No explanation.' },
+      { role: 'user', content: prompt }
+    ], { maxTokens: 200, temperature: 0 });
+    const m2 = /\{[\s\S]*\}/.exec(String(out2 || ''));
+    if (m2) {
+      const parsed = JSON.parse(m2[0]);
+      if (parsed && typeof parsed.tool === 'string' && DO_TOOLS.split(', ').includes(parsed.tool)) {
+        return { tool: parsed.tool, args: parsed.args || {} };
+      }
+    }
+  } catch (e) {
+    logErr('planDo groq', e);
+  }
+  return routeDoKeyword(instruction);
+}
+async function summariseWithAi(ctx, title, text, instruction) {
+  try {
+    const out = await tryProvider(ctx, 'gemini', [
+      { role: 'system', content: 'Summarise a web page in 3-5 short lines, in the same language the user used (Amharic or English). Plain text only, no markdown.' },
+      { role: 'user', content: `Page title: ${title}\nUser asked: ${instruction}\n\nPage text:\n${clip(text, 5000)}` }
+    ], { maxTokens: 500, temperature: 0.4 });
+    if (out) return out;
+  } catch (e) {
+    logErr('summariseWithAi', e);
+  }
+  return clip(text, 1200);
+}
+
+// ── /do dispatcher (owner-only) ──
+async function handleDoCommand(ctx, chatId, instruction) {
+  const lang = agentLang(instruction);
+  const am = lang === 'am';
+  const say = (a, e) => (am ? a : e);
+  const text = String(instruction || '').trim();
+  if (!text) {
+    await sendAdmin(chatId, say(
+      '💡 አጠቃቀም: <code>/do &lt;ትእዛዝ&gt;</code>\nለምሳሌ: <code>/do gmail unread</code> · <code>/do gmail code udacity</code> · <code>/do fetch https://example.com</code>',
+      '💡 Usage: <code>/do &lt;instruction&gt;</code>\nExamples: <code>/do gmail unread</code> · <code>/do gmail code udacity</code> · <code>/do fetch https://example.com</code>'));
+    return;
+  }
+  // Safety: never pay, delete an account, or change a password via /do.
+  if (/\b(pay|buy|purchase|delete (my )?account|change (my )?password|reset (my )?password|withdraw|transfer money)\b/i.test(text)) {
+    await logTask(text, 'blocked', 'failed', 'refused: forbidden action');
+    await sendAdmin(chatId, say(
+      '⛔ ይህን ማድረግ አልችልም — መክፈል፣ account መሰረዝ እና password መቀየር በ/do አይፈቀድም። እራስህ አድርገው።',
+      '⛔ I cannot do that — paying, deleting an account, or changing a password is not allowed via /do. Please do it yourself.'));
+    return;
+  }
+  if (agentOverdue(ctx)) {
+    await sendAdmin(chatId, say('⏱️ ጊዜ አልቋል (50s) — እንደገና ሞክር።', '⏱️ Time ran out (50s) — please try again.'));
+    return;
+  }
+  const plan = await planDo(ctx, text);
+  const tool = plan.tool;
+  const args = plan.args || {};
+  try {
+    if (tool === 'fetch') {
+      const url = args.url || (/https?:\/\/[^\s]+/i.exec(text) || [])[0] || '';
+      if (!url) throw new Error('no URL found');
+      const page = await fetchPage(url);
+      const summary = await summariseWithAi(ctx, page.title, page.text, text);
+      const result = `📄 ${page.title || url}\n${clip(summary, AGENT_MAX_RESULT)}`;
+      await logTask(text, 'fetch', 'done', result);
+      await sendAdmin(chatId, esc(result));
+      return;
+    }
+    if (tool === 'gmail_unread' || tool === 'gmail_search') {
+      if (!gmailConfigured()) {
+        await logTask(text, tool, 'failed', 'gmail not configured');
+        await sendAdmin(chatId, GMAIL_SETUP_AM);
+        return;
+      }
+      const query = tool === 'gmail_unread' ? 'is:unread' : String(args.query || text.replace(/.*search\s*/i, '') || '');
+      const items = await gmailSearch(query, 5);
+      if (!items.length) {
+        await logTask(text, tool, 'done', 'no messages');
+        await sendAdmin(chatId, say('📧 ምንም መልእክት አልተገኘም።', '📧 No messages found.'));
+        return;
+      }
+      const lines = items.map((it, i) => `${i + 1}. ${it.subject || '(no subject)'}\n   ${it.from || ''} · ${it.date || ''}`);
+      const result = `📧 Gmail (${items.length}):\n${lines.join('\n')}`;
+      await logTask(text, tool, 'done', result);
+      await sendAdmin(chatId, esc(clip(result, AGENT_MAX_RESULT)));
+      return;
+    }
+    if (tool === 'gmail_code') {
+      if (!gmailConfigured()) {
+        await logTask(text, tool, 'failed', 'gmail not configured');
+        await sendAdmin(chatId, GMAIL_SETUP_AM);
+        return;
+      }
+      const site = String(args.site || '').trim();
+      const found = await gmailReadCode(site);
+      if (!found.code) {
+        await logTask(text, tool, 'done', 'no code found');
+        await sendAdmin(chatId, say(
+          `🔑 Code አልተገኘም${site ? ` ከ ${esc(site)}` : ''}።${found.latest ? `\nአዲሱ mail: ${esc(found.latest)}` : ''}`,
+          `🔑 No code found${site ? ` from ${esc(site)}` : ''}.${found.latest ? `\nNewest mail: ${esc(found.latest)}` : ''}`));
+        return;
+      }
+      // Codes are shown ONLY to the owner, in this admin chat.
+      const result = `🔑 Code: ${found.code}\n${found.subject || ''}\n${found.from || ''} · ${found.date || ''}`;
+      await logTask(text, tool, 'done', `code found for ${site || 'mail'} (code not stored in log)`);
+      await sendAdmin(chatId, esc(result));
+      return;
+    }
+    if (tool === 'gmail_send') {
+      if (!gmailConfigured()) {
+        await logTask(text, tool, 'failed', 'gmail not configured');
+        await sendAdmin(chatId, GMAIL_SETUP_AM);
+        return;
+      }
+      // Parse: "<to> <subject> | <body>" — body separated by " | ".
+      const raw = String(args.raw || text.replace(/^send\s+(email|mail)\s*/i, '')).trim();
+      const to = raw.split(/\s+/)[0] || '';
+      const rest = raw.slice(to.length).trim();
+      const parts = rest.split(/\s*\|\s*/);
+      const subject = parts[0] || 'Message from Ananya';
+      const body = parts[1] || '';
+      if (!to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to) || !body) {
+        await sendAdmin(chatId, say(
+          '✉️ አጠቃቀም: <code>/do send email someone@example.com Subject | Body text</code>\nSubject እና Body በ <code>|</code> ለይ።',
+          '✉️ Usage: <code>/do send email someone@example.com Subject | Body text</code>\nSeparate subject and body with <code>|</code>.'));
+        return;
+      }
+      // Two-step confirm: first call stores a pending record, second
+      // identical call within 10 min actually sends. Never send on first call.
+      const pendingKey = `pending-send-${OWNER_ID}`;
+      let pending = null;
+      try { pending = await fsGet(`anu_tasks/${pendingKey}`); } catch (e) { logErr('pending send read', e); }
+      const now = Date.now();
+      const same = pending && pending.to === to && pending.subject === subject && pending.body === body;
+      if (same && now - Number(pending.createdAt || 0) < 10 * 60 * 1000) {
+        await gmailSend(to, subject, body);
+        try { await fsDelete(`anu_tasks/${pendingKey}`); } catch (_e) {}
+        await logTask(text, 'gmail_send', 'done', `sent to ${to} (address in log only)`);
+        await sendAdmin(chatId, say(`✅ Email ተልኳል።`, `✅ Email sent.`));
+        return;
+      }
+      try {
+        await fsPatch(`anu_tasks/${pendingKey}`, { to, subject, body, instruction: clip(text, 500), tool: 'gmail_send', status: 'needs_confirm', createdAt: now });
+      } catch (e) { logErr('pending send save', e); }
+      await sendAdmin(chatId, say(
+        `✉️ ልክክ? Email እልካለሁ:\nTo: ${esc(to)}\nSubject: ${esc(subject)}\n\nለማረጋገጥ ተመሳሳዩን ትእዛዝ እንደገና ላክ: <code>/do send email ${esc(to)} ${esc(subject)} | ${esc(clip(body, 200))}</code>`,
+        `✉️ Confirm — I will send:\nTo: ${esc(to)}\nSubject: ${esc(subject)}\n\nTo confirm, send the same command again.`));
+      return;
+    }
+    if (tool === 'udacity_certificate') {
+      const page = await fetchPage(UDACITY_CERT_URL);
+      const ok = /certificate|completion|nanodegree/i.test(`${page.title} ${page.text}`);
+      const result = ok
+        ? `🎓 Udacity certificate: ገጹ አለ ✅\n${page.title || UDACITY_CERT_URL}\n${clip(page.text, 600)}`
+        : `🎓 Udacity certificate: ገጹን ማረጋገጥ አልተቻለም። Link: ${UDACITY_CERT_URL}`;
+      await logTask(text, 'udacity_certificate', ok ? 'done' : 'failed', result);
+      await sendAdmin(chatId, esc(clip(result, AGENT_MAX_RESULT)));
+      return;
+    }
+    if (tool === 'browser') {
+      const url = args.url || (/https?:\/\/[^\s]+/i.exec(text) || [])[0] || '';
+      if (!BROWSER_WORKER_URL) {
+        await logTask(text, 'browser', 'needs_worker', 'no BROWSER_WORKER_URL');
+        await sendAdmin(chatId, BROWSER_WORKER_MISSING_AM);
+        if (url) {
+          try {
+            const page = await fetchPage(url);
+            const summary = await summariseWithAi(ctx, page.title, page.text, text);
+            await sendAdmin(chatId, esc(`📄 Fetch version (no browser):\n${clip(summary, 2000)}`));
+          } catch (e) { logErr('browser fallback fetch', e); }
+        }
+        return;
+      }
+      if (!url) throw new Error('no URL found');
+      const loginSite = /login|sign ?in/i.test(text) ? (normSite(text.replace(/^browser\s+/i, '').split(/\s+/)[1] || '') || null) : null;
+      const out = await browserWorkerRun(url, args.instruction || text, loginSite);
+      const result = clip(String(out.result || out.text || JSON.stringify(out)), AGENT_MAX_RESULT);
+      await logTask(text, 'browser', 'done', result);
+      await sendAdmin(chatId, esc(`🌐 Browser result:\n${result}`) + (out.screenshotUrl ? `\n📸 ${esc(String(out.screenshotUrl))}` : ''));
+      return;
+    }
+    // help
+    await sendAdmin(chatId, say(
+      '🤖 /do ምን ማድረግ ይችላል:\n• <code>/do gmail unread</code> — ያልተነበቡ mails\n• <code>/do gmail code udacity</code> — code ከmail\n• <code>/do gmail search &lt;ቃል&gt;</code>\n• <code>/do send email a@b.com Subject | Body</code> (2 ጊዜ ማረጋገጫ)\n• <code>/do fetch &lt;url&gt;</code> — ገጽ አንብቦ አጠቃለል\n• <code>/do udacity certificate</code>\n• <code>/do browser &lt;url&gt; &lt;instruction&gt;</code> — browser worker ከተገናኘ ብቻ',
+      '🤖 What /do can do:\n• <code>/do gmail unread</code>\n• <code>/do gmail code udacity</code>\n• <code>/do gmail search &lt;word&gt;</code>\n• <code>/do send email a@b.com Subject | Body</code> (confirm twice)\n• <code>/do fetch &lt;url&gt;</code>\n• <code>/do udacity certificate</code>\n• <code>/do browser &lt;url&gt; &lt;instruction&gt;</code> — only with a browser worker'));
+  } catch (e) {
+    logErr('handleDoCommand', e);
+    await logTask(text, tool, 'failed', clip(redact((e && e.message) || 'unknown error'), 300));
+    await sendAdmin(chatId, say(
+      `⚠️ /do አልተሳካም: ${esc(clip(redact((e && e.message) || 'unknown error'), 200))}`,
+      `⚠️ /do failed: ${esc(clip(redact((e && e.message) || 'unknown error'), 200))}`));
+  }
+}
+
+// ── /login /logins /forgetlogin (owner-only) ──
+async function handleLoginCommand(ctx, chatId, args) {
+  const parts = String(args || '').trim().split(/\s+/);
+  const site = normSite(parts[0] || '');
+  const email = parts[1] || '';
+  const password = parts.slice(2).join(' ');
+  if (!site || !email || !password) {
+    await sendAdmin(chatId, '🔐 Usage: <code>/login &lt;site&gt; &lt;email&gt; &lt;password&gt;</code>\nለምሳሌ: <code>/login udacity you@mail.com yourpassword</code>\n⚠️ Password በTelegram chat አይጻፍም — በተቻለ መጠን Vercel env var ተጠቀም: <code>LOGIN_UDACITY_EMAIL / LOGIN_UDACITY_PASSWORD</code>');
+    return;
+  }
+  if (!VAULT_KEY) {
+    await sendAdmin(chatId, '🔐 <b>Vault አልተዘጋጀም — password አልተቀመጠም።</b>\n\nFirestore rules አሁን <code>allow read, write: if true</code> ስለሆኑ password በግልጽ ብቀመጥ ማንም ማንበብ ይችላል።\n\nመፍትሔ: Vercel → Settings → Environment Variables → <code>ANU_VAULT_KEY</code> ላይ ረጅም random secret አስቀምጥ (ለምሳሌ 32+ ቁምፊዎች) እና redeploy አድርግ። ከዛ እንደገና ሞክር: /login\n\nወይም env var ተጠቀም: <code>LOGIN_' + esc(siteEnvKey(site)) + '_EMAIL</code> / <code>LOGIN_' + esc(siteEnvKey(site)) + '_PASSWORD</code>');
+    return;
+  }
+  try {
+    const { enc, iv } = await vaultEncrypt(password);
+    await fsPatch(`anu_logins/${site}`, { email, enc, iv, updatedAt: Date.now() });
+    await sendAdmin(chatId, `✅ Login ለ <b>${esc(site)}</b> በአስተማማኝ (encrypted) ተቀምጧል።\nEmail/password እዚህ አልታይም — ለማየት /logins ጻፍ (site ስሞች ብቻ)።`);
+  } catch (e) {
+    logErr('handleLoginCommand', e);
+    await sendAdmin(chatId, `❌ Login መቀመጥ አልተቻለም: ${esc(clip(redact((e && e.message) || 'unknown error'), 200))}`);
+  }
+}
+async function handleLoginsCommand(ctx, chatId) {
+  let list = [];
+  try { list = await fsList('anu_logins', { pageSize: 50, fieldMask: ['email', 'updatedAt'] }); } catch (e) { logErr('logins list', e); }
+  const envSites = Object.keys(process.env).filter(k => /^LOGIN_[A-Z0-9]+_EMAIL$/.test(k)).map(k => k.replace(/^LOGIN_/, '').replace(/_EMAIL$/, '').toLowerCase());
+  const lines = [];
+  for (const d of list) lines.push(`🔐 ${esc(d.id)} (vault)`);
+  for (const s of envSites) if (!list.some(d => d.id === s)) lines.push(`🔐 ${esc(s)} (env var)`);
+  await sendAdmin(chatId, lines.length
+    ? `🔐 <b>Saved logins (${lines.length}) — site names only:</b>\n${lines.join('\n')}\n\nለማጥፋት: <code>/forgetlogin &lt;site&gt;</code>`
+    : '🔐 ምንም saved login የለም። ለመጨመር: <code>/login &lt;site&gt; &lt;email&gt; &lt;password&gt;</code> (Vault ከተዘጋጀ) ወይም Vercel env var.');
+}
+async function handleForgetLoginCommand(ctx, chatId, args) {
+  const site = normSite(args);
+  if (!site) { await sendAdmin(chatId, 'Usage: <code>/forgetlogin &lt;site&gt;</code>'); return; }
+  try { await fsDelete(`anu_logins/${site}`); } catch (e) { logErr('forgetlogin', e); }
+  await sendAdmin(chatId, `🧹 Login ለ <b>${esc(site)}</b> ከFirestore ተሰርዟል። (Env var login ካለ፣ ከVercel መሰረዝ አለብህ።)`);
+}
+
+// Agent status for dashboard / health (best-effort, never throws).
+async function agentStatus() {
+  let logins = 0;
+  try {
+    const list = await fsList('anu_logins', { pageSize: 50 });
+    logins = list.length;
+  } catch (_e) {}
+  return {
+    gmail: gmailConfigured(),
+    vault: Boolean(VAULT_KEY),
+    browserWorker: Boolean(BROWSER_WORKER_URL),
+    logins
+  };
+}
+
 // ───────────────────────────── OWNER / ADMIN FLOW ─────────────────────────
 function helpText() {
   return (
@@ -1716,7 +2245,11 @@ function helpText() {
     `/health — check services\n` +
     `/webhook — webhook status\n` +
     `/webhook set — (re)set the webhook\n` +
-    `/help — this list\n\n` +
+    `/help — this list\n` +
+    `/do &lt;ትእዛዝ&gt; — agent: gmail / fetch / browser (owner only)\n` +
+    `/login &lt;site&gt; &lt;email&gt; &lt;password&gt; — save login (encrypted, vault only)\n` +
+    `/logins — saved login sites (names only)\n` +
+    `/forgetlogin &lt;site&gt; — delete a saved login\n\n` +
     `↩️ Or reply to any notification to answer the customer directly.`
   );
 }
@@ -1724,6 +2257,7 @@ function helpText() {
 async function buildDashboard() {
   const date = todayStr();
   const [botState, status, stats] = await Promise.all([getBotState(), getDailyStatus(), getAnalytics(date)]);
+  const agent = await agentStatus();
   return (
     `📊 <b>Anu Bot — Admin Dashboard</b>\n` +
     `🎨 Created by Anany's\n\n` +
@@ -1752,7 +2286,10 @@ async function buildDashboard() {
     `━━━ <b>SYSTEM</b> ━━━\n` +
     `💾 Memory: Firebase (${MAX_HISTORY}/chat)\n` +
     `⏱️ Typing: ~50ms/char before sending only\n` +
-    `🔗 Chain: Gemini → Groq → Cerebras`
+    `🔗 Chain: Gemini → Groq → Cerebras\n` +
+    `\n━━━ <b>AGENT (v2)</b> ━━━\n` +
+    `${agent.gmail ? '✅' : '❌'} Gmail  ${agent.vault ? '✅' : '❌'} Vault  ${agent.browserWorker ? '✅' : '❌'} Browser worker\n` +
+    `🔐 Saved logins: ${agent.logins}`
   );
 }
 
@@ -1818,6 +2355,11 @@ async function healthReport() {
       await tgCall('getMe', {}, { retries: 0, timeoutMs: 8000 });
     })
   ]);
+  const agentChecks = await Promise.all([
+    timedCheck(async () => { if (!gmailConfigured()) throw new Error('Gmail env missing'); }),
+    timedCheck(async () => { if (!VAULT_KEY) throw new Error('ANU_VAULT_KEY missing'); }),
+    timedCheck(async () => { if (!BROWSER_WORKER_URL) throw new Error('BROWSER_WORKER_URL missing'); })
+  ]);
   const line = (label, c) => `${c.ok ? '✅' : '❌'} ${label} — ${c.ok ? c.ms + 'ms' : esc(c.err || 'failed')}`;
   return (
     `🩺 <b>Service Health</b>\n\n` +
@@ -1825,7 +2367,10 @@ async function healthReport() {
     `${line('Groq API', checks[1])}\n` +
     `${line('Cerebras API', checks[2])}\n` +
     `${line('Firestore', checks[3])}\n` +
-    `${line('Telegram', checks[4])}`
+    `${line('Telegram', checks[4])}\n` +
+    `${line('Gmail (env)', agentChecks[0])}\n` +
+    `${line('Vault (ANU_VAULT_KEY)', agentChecks[1])}\n` +
+    `${line('Browser worker', agentChecks[2])}`
   );
 }
 
@@ -2110,6 +2655,22 @@ async function runAdminCommand(ctx, chatId, rawText, { withKeyboard = false } = 
         await handleWebhookCommand(ctx, chatId, args);
         break;
       }
+      case 'do': {
+        await handleDoCommand(ctx, chatId, args);
+        break;
+      }
+      case 'login': {
+        await handleLoginCommand(ctx, chatId, args);
+        break;
+      }
+      case 'logins': {
+        await handleLoginsCommand(ctx, chatId);
+        break;
+      }
+      case 'forgetlogin': {
+        await handleForgetLoginCommand(ctx, chatId, args);
+        break;
+      }
       default: {
         await sendAdmin(chatId, `❓ Unknown command <code>/${esc(cmd)}</code>. Send /help.`);
       }
@@ -2309,7 +2870,10 @@ export default async function handler(req, res) {
             groq: Boolean(GROQ_KEY),
             cerebras: Boolean(CEREBRAS_KEY),
             firebase: Boolean(FIREBASE_KEY),
-            webhookSecret: Boolean(WEBHOOK_SECRET)
+            webhookSecret: Boolean(WEBHOOK_SECRET),
+            gmail: Boolean(GMAIL_CLIENT_ID && GMAIL_CLIENT_SECRET && GMAIL_REFRESH_TOKEN),
+            vault: Boolean(VAULT_KEY),
+            browserWorker: Boolean(BROWSER_WORKER_URL)
           },
           webhookUrl: WEBHOOK_URL,
           mode: st.mode,
