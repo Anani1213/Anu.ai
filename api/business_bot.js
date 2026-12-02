@@ -1949,12 +1949,13 @@ function routeDoKeyword(instruction) {
   if (/^send\s+email|^send\s+mail/i.test(t)) return { tool: 'gmail_send', args: { raw: t.replace(/^send\s+(email|mail)\s*/i, '') } };
   if (urlMatch) return { tool: 'fetch', args: { url: urlMatch[0] } };
   if (/gmail/i.test(low)) return { tool: 'gmail_unread', args: {} };
-  // v2.1: no URL but a google/search request -> browser with a Google
+  // v2.1: no URL but a google/search request -> browser with a Bing
   // search URL built from the query (e.g. "/do google ... what is browser ...
-  // ጤይቅ" -> search "what is browser"). Never answer with help for this.
+  // ጤይቅ" -> search "what is browser"). Bing, not Google: Google's "unusual
+  // traffic" check blocks the worker's datacenter IP. Never answer with help for this.
   if (/google|search|ጤይቅ|ፈልግ/i.test(t)) {
     const q = buildSearchQuery(t);
-    if (q) return { tool: 'browser', args: { url: 'https://www.google.com/search?q=' + encodeURIComponent(q), instruction: q } };
+    if (q) return { tool: 'browser', args: { url: 'https://www.bing.com/search?q=' + encodeURIComponent(q), instruction: q } };
   }
   return { tool: 'help', args: {} };
 }
@@ -2174,11 +2175,12 @@ async function handleDoCommand(ctx, chatId, instruction) {
         }
         return;
       }
-      // v2.1: no URL but a google/search request -> build a Google search URL
-      // from the query instead of failing with "no URL found".
+      // v2.1: no URL but a google/search request -> build a Bing search URL
+      // from the query instead of failing with "no URL found" (Bing, not
+      // Google: Google blocks the worker's datacenter IP).
       if (!url && /google|search|ጤይቅ|ፈልግ/i.test(text)) {
         const q = buildSearchQuery(text);
-        if (q) url = 'https://www.google.com/search?q=' + encodeURIComponent(q);
+        if (q) url = 'https://www.bing.com/search?q=' + encodeURIComponent(q);
       }
       if (!url) throw new Error('no URL found');
       const loginSite = /login|sign ?in/i.test(text) ? (normSite(text.replace(/^browser\s+/i, '').split(/\s+/)[1] || '') || null) : null;
