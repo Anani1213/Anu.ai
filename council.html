@@ -67,11 +67,24 @@ input,textarea{ font-family:inherit; }
     box-shadow:30px 0 80px -20px rgba(0,0,0,.9);
   }
   #sidebar.open{ transform:translateX(0); }
+  /* Tap-outside backdrop: only on mobile, only while the drawer is open. */
+  #scrim{ display:block; position:fixed; inset:0; z-index:55;
+    background:rgba(0,0,0,.45); border:0; padding:0; cursor:pointer; }
+  #scrim.hidden{ display:none; }
+  .side-close{ display:grid !important; }
 }
 .side-brand{
   padding:16px; display:flex; align-items:center; gap:12px;
   border-bottom:1px solid #1D2029;
 }
+/* Tap-outside backdrop for the mobile drawer (hidden on desktop; the
+   mobile media query shows it only while the drawer is open). */
+#scrim{ display:none; }
+/* Sidebar close (X) — hidden on desktop, shown on mobile inside the drawer. */
+.side-close{ display:none; width:34px; height:34px; margin-left:auto; flex:0 0 34px;
+  place-items:center; border-radius:10px; border:1px solid #2A2D37; background:#1C1F27;
+  color:#9CA3AF; cursor:pointer; }
+.side-close:active{ background:#252833; color:#F3F4F6; }
 .side-brand__logo{
   width:42px; height:42px; border-radius:13px;
   display:grid; place-items:center;
@@ -886,6 +899,9 @@ input,textarea{ font-family:inherit; }
         <div class="side-brand__name">Doom</div>
         <div class="side-brand__tag">Anu Council · Personal AI</div>
       </div>
+      <button class="side-close" id="sideCloseBtn" type="button" title="Close menu" aria-label="Close menu">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
     </div>
 
     <button class="new-btn" id="newChatBtn">
@@ -909,6 +925,9 @@ input,textarea{ font-family:inherit; }
       <div>Doom · Anu Council · For Anani only</div>
     </div>
   </aside>
+
+  <!-- Tap-outside backdrop for the mobile drawer (see CSS #scrim) -->
+  <div id="scrim" class="hidden" aria-hidden="true"></div>
 
   <!-- Main -->
   <div id="main">
@@ -1212,9 +1231,13 @@ function renderSidebar() {
 
 function openSidebar() {
   $('sidebar').classList.add('open');
+  const sc = $('scrim');
+  if (sc && window.innerWidth <= 900) sc.classList.remove('hidden');
 }
 function closeSidebar() {
   $('sidebar').classList.remove('open');
+  const sc = $('scrim');
+  if (sc) sc.classList.add('hidden');
 }
 
 /* ═══════════════════════════════════════════════════════
@@ -1658,13 +1681,13 @@ function wireEvents() {
 
   $('menuBtn').addEventListener('click', () => {
     const sb = $('sidebar');
-    if (window.innerWidth <= 900) {
-      sb.classList.toggle('open');
-    } else {
-      // Desktop: just toggle a class if you want; for now, no-op
-      sb.classList.toggle('open');
-    }
+    if (sb.classList.contains('open')) closeSidebar();
+    else openSidebar();
   });
+
+  // Drawer dismiss: X inside the sidebar + tap outside the drawer (scrim).
+  $('sideCloseBtn').addEventListener('click', closeSidebar);
+  $('scrim').addEventListener('click', closeSidebar);
 
   $('clearBtn').addEventListener('click', () => {
     if (state.view === 'doom') {
@@ -1691,7 +1714,7 @@ function wireEvents() {
   });
 
   window.addEventListener('resize', () => {
-    if (window.innerWidth > 900) $('sidebar').classList.remove('open');
+    if (window.innerWidth > 900) closeSidebar();
   });
 }
 
