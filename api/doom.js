@@ -6,6 +6,9 @@
    Actions via ?action= :
      health        public — {ok, keySet, gmail, vault, browserWorker}
      chat          owner — 4-member Groq council, Doom coordinator
+     agent         owner — ONE conversational agent (Groq tool-calling):
+                   opens the browser, reads/sends Gmail, checks saved
+                   logins — all inline in Doom Chat, like Muse
      gmail-unread  owner — latest unread mail (light fields)
      gmail-code    owner — {site} → latest verification code for that site
      gmail-search  owner — {q} → matching mail
@@ -587,6 +590,327 @@ async function runCouncil(question, history) {
   };
 }
 
+/* ── Doom agent (one conversational agent, Groq tool-calling) ──
+   Doom Chat calls ?action=agent. The model decides what to DO:
+   open a browser, read Gmail, send mail (only after the user
+   confirmed in chat), check saved logins. The `chat` action above
+   is untouched — the council still answers Council Chat. */
+const AGENT_MODEL = 'openai/gpt-oss-120b';
+
+const AGENT_SYSTEM_PROMPT = `${DOOM_MEMORY}
+
+YOUR JOB NOW:
+You are Doom, Ananya's personal AGENT — one conversational assistant, like Muse.
+You DO things with tools instead of describing them. Short, direct answers.
+Match his language turn by turn (Amharic → Amharic, English → English).
+
+TOOLS — use them when he asks for an ACTION, not for plain questions:
+- open_browser: open a real browser (Chromium via a worker). Searches use
+  Bing (Google blocks the worker's IP). "open chrome" / "chrome ክፈት" with
+  nothing else → open the browser home page. To log into a site, FIRST call
+  check_login for that site: if a login is saved, open the site with
+  loginSite set; if not, tell him to save the login in the Logins panel
+  first, then say "try again". Never ask for a password in chat.
+- read_gmail: unread mail (kind 'unread'), a verification code for a site
+  (kind 'code', site), or search mail (kind 'search', query).
+- send_email: ONLY after he confirmed in a LATER message. The first time
+  he asks, reply with the draft (To, Subject, body) and ask "Shall I send
+  this?" — then wait. Call send_email only when he says yes / እሽ after that.
+- check_login / list_logins: check saved logins (sites + emails only).
+
+RULES:
+- A plain question gets a plain answer — no tool.
+- When a browser job ran, summarise what it found in 1–3 short lines and
+  say the live browser is shown in the chat.
+- If a tool fails, say so plainly and what to try next.
+- Never reveal keys, tokens or passwords. Never claim to be Muse.`;
+
+const AGENT_TOOLS = [
+  {
+    type: 'function',
+    function: {
+      name: 'open_browser',
+      description: 'Open a real browser (Chromium) and do something there: open a page, search the web, or log into a site with a saved login. Searches use Bing. Returns a jobId plus live steps and the result; the dashboard also shows the live browser.',
+      parameters: {
+        type: 'object',
+        properties: {
+          instruction: { type: 'string', description: 'What the browser should do, e.g. "search what is a web browser" or "log into Gemini with the saved login"' },
+          url: { type: 'string', description: 'Page to open. Optional: omit for searches (a Bing search URL is built) or to just open the browser home page.' },
+          loginSite: { type: 'string', description: 'Site to sign into with a saved login, e.g. "gemini". Only set when the user asked to log in AND check_login already confirmed a saved login exists.' }
+        },
+        required: ['instruction']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'read_gmail',
+      description: 'Read Gmail: latest unread mail, a verification code for a site, or search mail.',
+      parameters: {
+        type: 'object',
+        properties: {
+          kind: { type: 'string', enum: ['unread', 'code', 'search'], description: "'unread' = latest unread mail; 'code' = latest verification code for a site; 'search' = search mail by query." },
+          site: { type: 'string', description: 'Site for a verification code, e.g. "vercel". Only for kind=code.' },
+          query: { type: 'string', description: 'Search text. Only for kind=search.' }
+        },
+        required: ['kind']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'send_email',
+      description: 'Send an email. ONLY call this after the user confirmed in a later message, after you showed the draft and asked. Never call it in the same turn you first draft the email.',
+      parameters: {
+        type: 'object',
+        properties: {
+          to: { type: 'string', description: 'Recipient email address' },
+          subject: { type: 'string', description: 'Email subject' },
+          body: { type: 'string', description: 'Email body (plain text)' }
+        },
+        required: ['to', 'subject', 'body']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'check_login',
+      description: 'Check whether a login is saved for a site (in the encrypted vault or env). Returns whether it exists and the saved email — never a password.',
+      parameters: {
+        type: 'object',
+        properties: {
+          site: { type: 'string', description: 'Site name, e.g. "gemini", "udacity", "github"' }
+        },
+        required: ['site']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'list_logins',
+      description: 'List all saved logins (site names + emails only, never passwords).',
+      parameters: { type: 'object', properties: {} }
+    }
+  }
+];
+
+/* One Groq chat-completions call with optional tools. Returns
+   {ok, message} where message is the raw assistant message
+   ({content, tool_calls}) so the loop can act on tool calls. */
+async function callAgent(messages, tools, timeoutMs) {
+  if (!GROQ_KEY) return { ok: false, error: 'GROQ_API_KEY not configured' };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs || 15000);
+  try {
+    const body = { model: AGENT_MODEL, messages, temperature: 0.3, max_tokens: 1500 };
+    if (tools && tools.length) {
+      body.tools = tools;
+      body.tool_choice = 'auto';
+    }
+    const r = await fetch(GROQ_ENDPOINT, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${GROQ_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: controller.signal
+    });
+    clearTimeout(timer);
+    if (!r.ok) {
+      const errText = await r.text();
+      let reason = `HTTP ${r.status}`;
+      try {
+        const parsed = JSON.parse(errText);
+        if (parsed.error && parsed.error.message) reason = parsed.error.message;
+      } catch (_e) {}
+      return { ok: false, error: reason };
+    }
+    const data = await r.json();
+    const m = data.choices && data.choices[0] && data.choices[0].message;
+    if (!m) return { ok: false, error: 'Empty response' };
+    return { ok: true, message: m };
+  } catch (e) {
+    clearTimeout(timer);
+    return { ok: false, error: e.name === 'AbortError' ? 'Timeout' : (e.message || String(e)) };
+  }
+}
+
+/* Backstop for send_email: the user must have confirmed in a LATER
+   message, after the assistant showed the draft and asked. The model
+   is also instructed this way; this guard catches a model that
+   jumps the gun — the tool then returns not_confirmed and the model
+   asks in text instead. */
+function emailConfirmed(history, to) {
+  const turns = (Array.isArray(history) ? history : []).slice(-6);
+  const lastUser = [...turns].reverse().find(m => m.role === 'user');
+  if (!lastUser) return false;
+  const s = String(lastUser.content || '').trim();
+  const affirm = s.length <= 40 && /(^|\s)(እሽ|እሺ|yes|yeah|yep|ok|okay|send|do it|ላክ|ልክ|አዎ|አዎን)(\s|\.|!|$)/i.test(s);
+  if (!affirm) return false;
+  const asked = [...turns].reverse().find(m => m.role === 'assistant');
+  if (!asked) return false;
+  const t = String(asked.content || '').toLowerCase();
+  return /send|ላክ|email|ኢሜይል/.test(t);
+}
+
+/* Execute one tool call. ctx carries the run deadline and the
+   browserJob (set when open_browser starts a job, so the response
+   can point the frontend at the live card). Never returns secrets. */
+async function agentToolCall(name, args, ctx) {
+  if (name === 'open_browser') {
+    let url = String((args && args.url) || '').trim();
+    const instruction = String((args && args.instruction) || '').trim();
+    const loginSite = String((args && args.loginSite) || '').trim() || null;
+    let login = null;
+    if (loginSite) {
+      login = await getLogin(loginSite);
+      if (!login) return { error: 'no_saved_login', site: loginSite, hint: 'No saved login for this site. Save it in the Logins panel first, then say "try again".' };
+    }
+    if (!url) {
+      if (/google|search|ጤይቅ|ፈልግ/i.test(instruction)) {
+        const q = buildSearchQuery(instruction);
+        if (q) url = 'https://www.bing.com/search?q=' + encodeURIComponent(q);
+      }
+      if (!url) url = 'https://www.bing.com'; // plain "open chrome" → browser home
+    }
+    if (!/^https?:\/\//i.test(url)) return { error: 'bad_url', url };
+    let jobId;
+    try {
+      jobId = await browserWorkerStart(url, instruction || 'Open this page and report what you see.', loginSite, login);
+    } catch (e) {
+      if (e.status === 429) return { error: 'browser_busy', hint: 'The browser is busy with another task — try again in a minute.' };
+      return { error: 'browser_failed', detail: clip(e.message || 'worker error', 160) };
+    }
+    ctx.browserJob = { jobId, url };
+    // Poll server-side until done/failed or the deadline, so the answer
+    // can summarise the result in this same turn. The dashboard keeps
+    // polling by jobId for the live card regardless.
+    let last = null;
+    let seenSeq = 0;
+    while (Date.now() < ctx.deadline) {
+      const st = await browserWorkerStatus(jobId, String(seenSeq));
+      if (st && typeof st.screenshotSeq === 'number') seenSeq = st.screenshotSeq;
+      last = st;
+      if (st && (st.status === 'done' || st.status === 'failed')) break;
+      await new Promise(r => setTimeout(r, 2000));
+    }
+    if (!last) return { jobId, url, status: 'running', steps: [] };
+    const steps = Array.isArray(last.steps) ? last.steps.map(s => s.text) : [];
+    return { jobId, url, status: last.status || 'running', steps, result: clip(last.result || '', 1500), screenshotSeq: last.screenshotSeq || 0 };
+  }
+
+  if (name === 'read_gmail') {
+    if (!gmailConfigured()) return { error: 'gmail_not_configured' };
+    const kind = String((args && args.kind) || 'unread');
+    try {
+      if (kind === 'code') return await gmailReadCode(String((args && args.site) || ''));
+      if (kind === 'search') {
+        const q = String((args && args.query) || '').trim();
+        if (!q) return { error: 'query_required' };
+        const items = await gmailSearch(q, 10);
+        return { messages: items.map(lightMail) };
+      }
+      const items = await gmailSearch('is:unread', 10);
+      return { messages: items.map(lightMail) };
+    } catch (e) {
+      return { error: 'gmail_failed', detail: clip(e.message || 'Gmail error', 160) };
+    }
+  }
+
+  if (name === 'send_email') {
+    const to = String((args && args.to) || '').trim();
+    const subject = String((args && args.subject) || '').trim();
+    const text = String((args && args.body) || '').trim();
+    if (!to || !subject || !text) return { error: 'missing_fields', hint: 'to, subject and body are all required.' };
+    if (!emailConfirmed(ctx.history, to)) {
+      return { error: 'not_confirmed', hint: 'The user has not confirmed this email yet. Show the draft (To, Subject, body) and ask "Shall I send this?" — then wait for their yes.' };
+    }
+    if (!gmailConfigured()) return { error: 'gmail_not_configured' };
+    try {
+      const sent = await gmailSend(to, subject, text);
+      return { ok: true, id: sent && sent.id ? sent.id : null, to, subject };
+    } catch (e) {
+      return { error: 'gmail_send_failed', detail: clip(e.message || 'Gmail error', 160) };
+    }
+  }
+
+  if (name === 'check_login') {
+    const site = String((args && args.site) || '').trim();
+    if (!site) return { error: 'site_required' };
+    const login = await getLogin(site);
+    return { site: normSite(site), hasLogin: Boolean(login), email: login ? login.email : '' };
+  }
+
+  if (name === 'list_logins') {
+    try {
+      const docs = await fsList('anu_logins');
+      return { logins: docs.map(d => ({ site: d.id, email: typeof d.data.email === 'string' ? d.data.email : '' })) };
+    } catch (e) {
+      return { error: 'vault_failed', detail: clip(e.message || 'Vault error', 160) };
+    }
+  }
+
+  return { error: 'unknown_tool', tool: name };
+}
+
+/* The agent loop: at most 3 tool rounds, then a final answer.
+   Total budget ~44 s so the whole turn fits inside Vercel's 60 s
+   maxDuration with room for the final model call. */
+async function runAgent(message, history) {
+  const start = Date.now();
+  const deadline = start + 44000;
+  const hist = (Array.isArray(history) ? history : []).slice(-10).map(m => ({
+    role: m.role === 'user' ? 'user' : 'assistant',
+    content: clip(String(m.content || ''), 1500)
+  }));
+  const messages = [
+    { role: 'system', content: AGENT_SYSTEM_PROMPT },
+    ...hist,
+    { role: 'user', content: message }
+  ];
+  const toolCalls = [];
+  let browserJob = null;
+
+  for (let round = 0; round < 3; round++) {
+    if (Date.now() > start + 42000) break;
+    const out = await callAgent(messages, AGENT_TOOLS, 15000);
+    if (!out.ok) {
+      return { answer: '⚠️ Doom failed: ' + (out.error || 'model error'), toolCalls, browserJob };
+    }
+    const msg = out.message;
+    const calls = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
+    if (!calls.length) {
+      return { answer: msg.content || '', toolCalls, browserJob };
+    }
+    messages.push({ role: 'assistant', content: msg.content || '', tool_calls: calls });
+    for (const tc of calls) {
+      let fnArgs = {};
+      try { fnArgs = JSON.parse((tc.function && tc.function.arguments) || '{}'); } catch (_e) {}
+      const toolName = (tc.function && tc.function.name) || '';
+      toolCalls.push(toolName);
+      const ctx = { history: hist, deadline, browserJob };
+      const result = await agentToolCall(toolName, fnArgs, ctx);
+      if (ctx.browserJob) browserJob = ctx.browserJob;
+      messages.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(result) });
+    }
+  }
+
+  // Fell out of the loop (3 tool rounds, or out of time) — one last
+  // plain answer from everything the tools found.
+  if (Date.now() < start + 48000) {
+    const final = await callAgent(messages, null, 10000);
+    if (final.ok && final.message.content) {
+      return { answer: final.message.content, toolCalls, browserJob };
+    }
+  }
+  if (browserJob) {
+    return { answer: 'Done — the browser is shown above, ወንድሜ.', toolCalls, browserJob };
+  }
+  return { answer: 'Done — see above, ወንድሜ.', toolCalls, browserJob };
+}
+
 /* ── Handler ── */
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -631,6 +955,16 @@ export default async function handler(req, res) {
       if (!question) return res.status(400).json({ error: 'Question is required' });
       console.log('[Doom] chat Q:', clip(question, 80));
       const out = await runCouncil(question, body.history);
+      return res.status(200).json(out);
+    }
+
+    /* ── agent ── one conversational agent with tools (Doom Chat) ── */
+    if (action === 'agent') {
+      if (!GROQ_KEY) return res.status(500).json({ error: 'GROQ_API_KEY not configured' });
+      const message = String(body.message || '').trim().slice(0, 4000);
+      if (!message) return res.status(400).json({ error: 'message is required' });
+      console.log('[Doom] agent:', clip(message, 80));
+      const out = await runAgent(message, body.history);
       return res.status(200).json(out);
     }
 
@@ -742,7 +1076,7 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: true, site });
     }
 
-    return res.status(400).json({ error: `Unknown action: ${action || '(none)'}. Use ?action=health|chat|gmail-unread|gmail-code|gmail-search|gmail-send|browser|browser-start|browser-status|vault-save|vault-list|vault-forget` });
+    return res.status(400).json({ error: `Unknown action: ${action || '(none)'}. Use ?action=health|chat|agent|gmail-unread|gmail-code|gmail-search|gmail-send|browser|browser-start|browser-status|vault-save|vault-list|vault-forget` });
   } catch (e) {
     logErr(action || 'handler', e);
     return res.status(500).json({ error: e.message || 'Internal error' });
