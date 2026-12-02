@@ -486,6 +486,27 @@ input,textarea{ font-family:inherit; }
   font-size:14.8px; line-height:1.78;
   color:#E7E9EE; word-break:break-word;
 }
+/* ── Live browser card (Doom opens a real browser — show it working) ── */
+.live-card{ border:1px solid #262626; border-radius:14px; background:#0A0A0A;
+  padding:12px; margin:12px 0; }
+.live-card.hidden{ display:none; }
+.live-head{ display:flex; align-items:center; gap:8px; font-weight:600;
+  color:#F5F5F5; font-size:14px; }
+.live-head svg{ flex:0 0 auto; color:#9CA3AF; }
+.live-dot{ width:8px; height:8px; border-radius:50%; background:#525252;
+  flex:0 0 auto; }
+.live-dot.live{ background:#E5484D; animation:livePulse 1.2s ease-in-out infinite; }
+@keyframes livePulse{ 0%,100%{ opacity:1; } 50%{ opacity:.35; } }
+.live-status{ margin-left:auto; font-weight:400; font-size:12px; color:#9CA3AF; }
+.live-shot{ margin-top:10px; border:1px solid #262626; border-radius:10px;
+  overflow:hidden; background:#000; min-height:120px; display:grid;
+  place-items:center; color:#8E8E93; font-size:13px; text-align:center;
+  padding:12px; }
+.live-shot img{ width:100%; display:block; }
+.live-steps{ list-style:none; margin:10px 0 0; padding:0; color:#9CA3AF;
+  font-size:13px; line-height:1.7; }
+.live-steps li::before{ content:'· '; color:#525252; }
+.live-open{ margin-top:10px; }
 .prose > *:first-child{ margin-top:0 !important; }
 .prose > *:last-child{ margin-bottom:0 !important; }
 .prose p{ margin:0 0 13px; }
@@ -1050,6 +1071,23 @@ input,textarea{ font-family:inherit; }
           <button class="btn-primary" id="browserRunBtn" type="button">Run browser</button>
         </div>
         <div class="panel-status" id="browserStatus"></div>
+        <!-- Live browser card: preview + steps while the worker runs -->
+        <div class="live-card hidden" id="browserLiveCard">
+          <div class="live-head">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+            <span>Browser</span>
+            <span class="live-dot" id="browserLiveDot"></span>
+            <span class="live-status" id="browserLiveStatus">Idle</span>
+          </div>
+          <div class="live-shot" id="browserLiveShot">
+            <span id="browserLivePlaceholder">Browser will appear here while it works</span>
+            <img id="browserLiveImg" class="hidden" alt="Live browser preview" />
+          </div>
+          <ul class="live-steps" id="browserLiveSteps"></ul>
+          <div class="live-open">
+            <button class="btn-ghost" id="browserOpenBtn" type="button" disabled>Open browser</button>
+          </div>
+        </div>
         <div class="prose panel-result" id="browserResult"></div>
       </section>
 
@@ -2269,6 +2307,70 @@ async function sendGmail() {
   } catch (e) { setStatus($('gmailStatus'), e.message, 'err'); }
 }
 
+/* Live browser run: start an async job, then poll for steps + screenshots.
+   Uses the new doom actions browser-start / browser-status. */
+let liveBrowser = null; // { jobId, timer, seenSteps, seenSeq, url } or null
+
+function liveCardShow() {
+  $('browserLiveCard').classList.remove('hidden');
+  $('browserLiveSteps').innerHTML = '';
+  $('browserLiveImg').classList.add('hidden');
+  $('browserLiveImg').removeAttribute('src');
+  $('browserLivePlaceholder').style.display = '';
+  $('browserLiveStatus').textContent = 'Starting…';
+  $('browserLiveDot').classList.add('live');
+  $('browserOpenBtn').disabled = true;
+}
+
+function liveCardStep(text) {
+  const li = document.createElement('li');
+  li.textContent = text;
+  $('browserLiveSteps').appendChild(li);
+}
+
+function liveCardStop(statusText, ok) {
+  $('browserLiveDot').classList.remove('live');
+  $('browserLiveStatus').textContent = statusText;
+  if (liveBrowser && liveBrowser.timer) { clearInterval(liveBrowser.timer); liveBrowser.timer = null; }
+  $('browserRunBtn').disabled = false;
+  if (liveBrowser) liveBrowser = null;
+  if (ok) setStatus($('browserStatus'), 'Done ✓', 'ok');
+}
+
+async function pollBrowserStatus() {
+  if (!liveBrowser) return;
+  const { jobId, seenSeq } = liveBrowser;
+  try {
+    const data = await doomFetch('browser-status', { job: jobId, since: String(seenSeq) });
+    if (!liveBrowser || liveBrowser.jobId !== jobId) return; // a newer run started
+    if (data.url && data.url !== liveBrowser.url) {
+      liveBrowser.url = data.url;
+      $('browserOpenBtn').disabled = false;
+      $('browserOpenBtn').dataset.url = data.url; // keeps working after the run ends
+    }
+    (data.steps || []).slice(liveBrowser.seenSteps).forEach(s => liveCardStep(s.text));
+    liveBrowser.seenSteps = (data.steps || []).length;
+    if (data.screenshot && data.screenshotSeq !== liveBrowser.seenSeq) {
+      liveBrowser.seenSeq = data.screenshotSeq;
+      const img = $('browserLiveImg');
+      img.src = data.screenshot;
+      img.classList.remove('hidden');
+      $('browserLivePlaceholder').style.display = 'none';
+    }
+    $('browserLiveStatus').textContent =
+      data.status === 'running' ? 'Working…' : data.status === 'done' ? 'Done' : 'Failed';
+    if (data.status === 'done' || data.status === 'failed') {
+      const ok = data.status === 'done';
+      renderMarkdown($('browserResult'), data.result || '(empty result)');
+      liveCardStop(ok ? 'Done' : 'Failed', ok);
+      if (!ok) setStatus($('browserStatus'), data.result || 'Browser failed.', 'err');
+    }
+  } catch (e) {
+    liveCardStop('Failed', false);
+    setStatus($('browserStatus'), e.message, 'err');
+  }
+}
+
 async function runBrowser() {
   const url = $('browserUrl').value.trim();
   const instruction = $('browserInstruction').value.trim();
@@ -2284,21 +2386,22 @@ async function runBrowser() {
     });
     if (!ok) return;
   }
-  setStatus($('browserStatus'), 'Browser is working… (up to 45 seconds)');
+  if (liveBrowser) return; // a run is already in progress
+  $('browserRunBtn').disabled = true;
   $('browserResult').innerHTML = '';
+  setStatus($('browserStatus'), 'Browser is working…');
+  liveCardShow();
   try {
-    const data = await doomFetch('browser', { url, instruction, loginSite });
-    setStatus($('browserStatus'), 'Done ✓', 'ok');
-    renderMarkdown($('browserResult'), data.result || '(empty result)');
-    if (data.screenshotUrl) {
-      const a = document.createElement('a');
-      a.href = data.screenshotUrl;
-      a.target = '_blank';
-      a.rel = 'noopener';
-      a.textContent = 'Screenshot';
-      $('browserResult').appendChild(a);
-    }
-  } catch (e) { setStatus($('browserStatus'), e.message, 'err'); }
+    const started = await doomFetch('browser-start', { url, instruction, loginSite });
+    if (!started || !started.jobId) throw new Error('Browser did not start — worker v2 may not be deployed yet.');
+    liveBrowser = { jobId: started.jobId, timer: null, seenSteps: 0, seenSeq: 0, url: url || '' };
+    if (liveBrowser.url) $('browserOpenBtn').disabled = false;
+    liveBrowser.timer = setInterval(pollBrowserStatus, 2000);
+    pollBrowserStatus();
+  } catch (e) {
+    liveCardStop('Failed', false);
+    setStatus($('browserStatus'), e.message, 'err');
+  }
 }
 
 async function saveLogin() {
@@ -2389,6 +2492,12 @@ function wireDoomPanels() {
   $('gmailSearchInput').addEventListener('keydown', e => { if (e.key === 'Enter') searchGmail(); });
   $('gmailCodeInput').addEventListener('keydown', e => { if (e.key === 'Enter') getGmailCode(); });
   $('browserRunBtn').addEventListener('click', runBrowser);
+  $('browserOpenBtn').addEventListener('click', () => {
+    const target = $('browserOpenBtn').dataset.url
+      || (liveBrowser && liveBrowser.url)
+      || $('browserUrl').value.trim();
+    if (target) window.open(target, '_blank', 'noopener');
+  });
   $('loginSaveBtn').addEventListener('click', saveLogin);
   $('loginListBtn').addEventListener('click', refreshLoginList);
   $('lockBtn').addEventListener('click', () => {
