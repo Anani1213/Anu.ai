@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="theme-color" content="#0D0E12" />
-<title>Anu Council — Multi-AI Intelligence</title>
+<title>Doom — Anu Council Agent</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -706,6 +706,168 @@ input,textarea{ font-family:inherit; }
   .sugg-grid{ grid-template-columns:1fr; }
 }
 
+/* ─── Doom dashboard: nav, panels, key gate ─── */
+.nav-section{
+  padding:2px 14px 10px;
+  border-bottom:1px solid #1D2029;
+  display:flex; flex-direction:column; gap:4px;
+}
+.nav-btn{
+  display:flex; align-items:center; gap:10px;
+  padding:9px 12px; border-radius:11px;
+  background:transparent; border:1px solid transparent;
+  color:#B7BDC9; font-size:13px; font-weight:600;
+  text-align:left; transition:all .18s ease;
+}
+.nav-btn:hover{ background:#1A1D25; color:var(--crystal); }
+.nav-btn.active{
+  background:linear-gradient(90deg, rgba(0,242,254,.13), rgba(139,124,255,.05));
+  border-color:rgba(0,242,254,.24);
+  color:#EAF9FF;
+}
+.nav-btn .nav-sub{
+  margin-left:auto; font-size:10px; font-weight:500;
+  color:var(--dim2); letter-spacing:.02em;
+}
+.doom-status{
+  font-size:11px; color:var(--muted);
+  font-family:'JetBrains Mono',monospace;
+  line-height:1.7; margin-bottom:6px;
+}
+.doom-status .ok{ color:var(--mint); }
+.doom-status .bad{ color:var(--danger); }
+
+#panels{
+  flex:1; overflow-y:auto;
+  padding:24px 20px 40px;
+}
+.panel{ max-width:760px; margin:0 auto; animation:fadeUp .4s ease both; }
+.panel h2{
+  font-size:20px; font-weight:800; letter-spacing:-.02em;
+  margin-bottom:8px;
+}
+.panel-sub{
+  font-size:12px; font-weight:500; color:var(--dim);
+  letter-spacing:0;
+}
+.panel h3{
+  font-size:15px; font-weight:700; margin:22px 0 10px;
+}
+.panel-note{
+  font-size:13px; color:#8A91A0; line-height:1.65;
+  margin-bottom:16px;
+}
+.panel-row{ display:flex; gap:8px; flex-wrap:wrap; margin:10px 0; }
+.field-row{ display:flex; gap:8px; margin:8px 0; }
+.field-row .field{ flex:1; }
+.field{
+  width:100%; padding:11px 13px; margin:6px 0;
+  border-radius:12px;
+  background:var(--field);
+  border:1px solid var(--line);
+  color:var(--crystal);
+  font-size:14px; line-height:1.5;
+  outline:none; transition:border-color .2s;
+}
+.field:focus{ border-color:rgba(0,242,254,.45); }
+.field::placeholder{ color:var(--dim2); }
+.btn-primary{
+  padding:10px 18px; border-radius:12px; border:none;
+  background:linear-gradient(135deg,#00F2FE,#8B7CFF);
+  color:#04121A; font-weight:700; font-size:13.5px;
+  transition:all .2s ease;
+}
+.btn-primary:hover:not(:disabled){ transform:translateY(-1px); box-shadow:0 10px 26px -10px rgba(139,124,255,.9); }
+.btn-primary:disabled{ opacity:.4; cursor:not-allowed; }
+.btn-ghost{
+  padding:10px 16px; border-radius:12px;
+  background:var(--surface-2); border:1px solid var(--line);
+  color:var(--muted); font-weight:600; font-size:13.5px;
+}
+.btn-ghost:hover{ color:var(--crystal); border-color:#343948; }
+.panel-status{
+  font-size:13px; color:var(--muted);
+  min-height:20px; margin:8px 0; line-height:1.6;
+}
+.panel-status.err{ color:#FF8296; }
+.panel-status.ok{ color:var(--mint); }
+.result-list{ display:flex; flex-direction:column; gap:8px; margin:12px 0; }
+.mail-item, .login-row{
+  padding:12px 14px; border-radius:12px;
+  background:rgba(22,24,30,.7);
+  border:1px solid #262A35;
+  font-size:13px; line-height:1.6;
+}
+.mail-item__from{ font-weight:700; color:var(--crystal); }
+.mail-item__subj{ color:#D6DAE3; }
+.mail-item__meta{ font-size:11px; color:var(--dim2); font-family:'JetBrains Mono',monospace; }
+.mail-item__snip{ color:#8A91A0; font-size:12.5px; }
+.login-row{
+  display:flex; align-items:center; gap:10px;
+}
+.login-row .lr-site{ font-weight:700; color:var(--crystal); }
+.login-row .lr-email{ color:#8A91A0; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.login-row .forget-btn{
+  padding:6px 12px; border-radius:9px;
+  background:transparent; border:1px solid rgba(255,107,129,.4);
+  color:#FF8296; font-size:12px; font-weight:600;
+}
+.login-row .forget-btn:hover{ background:rgba(255,107,129,.1); }
+.confirm-line{
+  display:flex; align-items:center; gap:8px;
+  font-size:13px; color:#B7BDC9; margin:10px 0;
+  cursor:pointer;
+}
+.confirm-line input{ width:16px; height:16px; accent-color:#00F2FE; }
+.panel-result{
+  margin-top:14px; padding:16px 18px;
+  border-radius:14px;
+  background:rgba(22,24,30,.7);
+  border:1px solid #262A35;
+}
+.panel-result:empty{ display:none; }
+.code-pill{
+  font-family:'JetBrains Mono',monospace;
+  font-size:16px; font-weight:700; letter-spacing:.18em;
+  background:rgba(0,255,198,.1);
+  border:1px solid rgba(0,255,198,.4);
+  color:var(--mint);
+  padding:8px 16px; border-radius:10px;
+  display:inline-block; margin:6px 0;
+}
+
+/* Owner key gate */
+#keyGate{
+  position:fixed; inset:0; z-index:1000;
+  display:grid; place-items:center;
+  background:rgba(10,11,14,.92);
+  backdrop-filter:blur(10px);
+  padding:20px;
+}
+.gate-card{
+  width:100%; max-width:380px; text-align:center;
+  padding:32px 26px;
+  border-radius:22px;
+  background:var(--surface);
+  border:1px solid rgba(0,242,254,.3);
+  box-shadow:0 30px 80px -20px rgba(0,0,0,.95), 0 0 60px -20px rgba(0,242,254,.5);
+  animation:fadeUp .5s ease both;
+}
+.gate-orb{
+  width:72px; height:72px; margin:0 auto 16px;
+  border-radius:20px; display:grid; place-items:center;
+  background:linear-gradient(135deg, rgba(0,242,254,.22), rgba(139,124,255,.22));
+  border:1px solid rgba(0,242,254,.35);
+  font-size:32px;
+}
+.gate-card h1{
+  font-size:26px; font-weight:800; letter-spacing:-.02em;
+  margin-bottom:10px;
+}
+.gate-card p{ font-size:13.5px; color:#8A91A0; line-height:1.65; margin-bottom:14px; }
+.gate-btn{ width:100%; margin-top:8px; }
+.gate-hint{ font-size:11.5px !important; color:var(--dim2) !important; margin-top:14px !important; }
+
 @media (prefers-reduced-motion: reduce){
   *{ animation-duration:.001ms !important; transition-duration:.001ms !important; }
 }
@@ -719,10 +881,10 @@ input,textarea{ font-family:inherit; }
   <!-- Sidebar -->
   <aside id="sidebar">
     <div class="side-brand">
-      <div class="side-brand__logo">🧠</div>
+      <div class="side-brand__logo">💀</div>
       <div class="side-brand__meta">
-        <div class="side-brand__name">Anu Council</div>
-        <div class="side-brand__tag">Multi-AI Intelligence</div>
+        <div class="side-brand__name">Doom</div>
+        <div class="side-brand__tag">Anu Council · Personal AI</div>
       </div>
     </div>
 
@@ -731,10 +893,20 @@ input,textarea{ font-family:inherit; }
       New Conversation
     </button>
 
+    <!-- Doom dashboard nav -->
+    <div class="nav-section">
+      <button class="nav-btn active" data-view="council">💬 <span>Council Chat</span></button>
+      <button class="nav-btn" data-view="doom">💀 <span>Doom Chat</span></button>
+      <button class="nav-btn" data-view="gmail">📧 <span>Gmail</span><span class="nav-sub">mail · codes</span></button>
+      <button class="nav-btn" data-view="browser">🌐 <span>Browser</span><span class="nav-sub">worker · Bing</span></button>
+      <button class="nav-btn" data-view="logins">🔐 <span>Logins</span><span class="nav-sub">encrypted vault</span></button>
+    </div>
+
     <div class="side-list" id="historyList"></div>
 
     <div class="side-footer">
-      4 AIs · 1 Answer · Zero Cost
+      <div class="doom-status" id="doomStatus">Checking Doom…</div>
+      <div>Doom · Anu Council · For Anani only</div>
     </div>
   </aside>
 
@@ -745,13 +917,17 @@ input,textarea{ font-family:inherit; }
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
       </button>
 
-      <div class="council-badge">
+      <div class="council-badge" id="headerBadge">
         <span class="pulse"></span>
-        Anu Council
-        <span class="count">4 AI</span>
+        <span id="headerBadgeText">Anu Council</span>
+        <span class="count" id="headerBadgeCount">4 AI</span>
       </div>
 
       <div style="flex:1;"></div>
+
+      <button class="icon-btn" id="lockBtn" title="Lock (forget owner key)">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+      </button>
 
       <button class="icon-btn" id="clearBtn" title="Clear history">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
@@ -772,8 +948,81 @@ input,textarea{ font-family:inherit; }
           </button>
         </div>
       </div>
-      <p class="disclaimer">Anu Council · 4 AI models · Synthesis via Master Reasoner</p>
+      <p class="disclaimer">Doom · Anu Council · 4 AI models · Synthesis via Doom</p>
     </div>
+
+    <!-- Doom panels: Gmail / Browser / Logins -->
+    <div id="panels" class="hidden">
+      <!-- Gmail -->
+      <section class="panel" id="panel-gmail">
+        <h2>📧 Gmail <span class="panel-sub">— ananid668@gmail.com</span></h2>
+        <p class="panel-note">Read mail, find verification codes, search, and send — all through Doom. Sending always asks you to confirm first.</p>
+        <div class="panel-row">
+          <button class="btn-primary" id="gmailUnreadBtn" type="button">Unread mail</button>
+          <button class="btn-ghost" id="gmailRefreshBtn" type="button">Refresh</button>
+        </div>
+        <div class="field-row">
+          <input class="field" id="gmailSearchInput" type="text" placeholder="Search mail… (e.g. udacity, vercel)" autocomplete="off" />
+          <button class="btn-primary" id="gmailSearchBtn" type="button">Search</button>
+        </div>
+        <div class="field-row">
+          <input class="field" id="gmailCodeInput" type="text" placeholder="Site for code… (e.g. vercel, udacity)" autocomplete="off" />
+          <button class="btn-primary" id="gmailCodeBtn" type="button">Get code</button>
+        </div>
+        <div class="result-list" id="gmailResults"></div>
+        <h3>✉️ Compose — መላክ</h3>
+        <input class="field" id="gmailTo" type="email" placeholder="To — email address" autocomplete="off" />
+        <input class="field" id="gmailSubject" type="text" placeholder="Subject" autocomplete="off" />
+        <textarea class="field" id="gmailBody" rows="4" placeholder="Message…"></textarea>
+        <label class="confirm-line"><input type="checkbox" id="gmailConfirm" /> I checked it — send this email</label>
+        <div class="panel-row">
+          <button class="btn-primary" id="gmailSendBtn" type="button">Send email</button>
+        </div>
+        <div class="panel-status" id="gmailStatus"></div>
+      </section>
+
+      <!-- Browser -->
+      <section class="panel hidden" id="panel-browser">
+        <h2>🌐 Browser <span class="panel-sub">— Playwright worker</span></h2>
+        <p class="panel-note">Doom opens a real browser and does the work. Google Search is blocked on the worker's IP — searches use Bing instead.</p>
+        <input class="field" id="browserUrl" type="url" placeholder="URL (optional for searches) — https://…" autocomplete="off" />
+        <textarea class="field" id="browserInstruction" rows="3" placeholder="What should the browser do? (e.g. search what is a web browser — or: open this page and summarize it)"></textarea>
+        <input class="field" id="browserLoginSite" type="text" placeholder="Login site (optional — uses a saved login, e.g. udacity)" autocomplete="off" />
+        <div class="panel-row">
+          <button class="btn-primary" id="browserRunBtn" type="button">Run browser</button>
+        </div>
+        <div class="panel-status" id="browserStatus"></div>
+        <div class="prose panel-result" id="browserResult"></div>
+      </section>
+
+      <!-- Logins -->
+      <section class="panel hidden" id="panel-logins">
+        <h2>🔐 Logins <span class="panel-sub">— encrypted vault</span></h2>
+        <p class="panel-note">Passwords are AES-GCM encrypted on the server — never stored plain, never shown back. Only the site and email are listed.</p>
+        <input class="field" id="loginSite" type="text" placeholder="Site (e.g. udacity, instagram)" autocomplete="off" />
+        <input class="field" id="loginEmail" type="text" placeholder="Email / username" autocomplete="off" />
+        <input class="field" id="loginPassword" type="password" placeholder="Password" autocomplete="new-password" />
+        <div class="panel-row">
+          <button class="btn-primary" id="loginSaveBtn" type="button">Save login</button>
+          <button class="btn-ghost" id="loginListBtn" type="button">Refresh list</button>
+        </div>
+        <div class="panel-status" id="loginStatus"></div>
+        <div class="result-list" id="loginResults"></div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<!-- Owner key gate -->
+<div id="keyGate" class="hidden">
+  <div class="gate-card">
+    <div class="gate-orb">💀</div>
+    <h1>Doom</h1>
+    <p>For Anani only — ይህ ገጽ ለአናንያ ብቻ ነው።<br />Enter your owner key once. It stays in this browser tab only.</p>
+    <input class="field" id="keyInput" type="password" placeholder="Owner key (COUNCIL_KEY)" autocomplete="off" />
+    <button class="btn-primary gate-btn" id="keySaveBtn" type="button">Unlock Doom</button>
+    <div class="panel-status" id="keyStatus"></div>
+    <p class="gate-hint">No key yet? Set COUNCIL_KEY in Vercel → Settings → Environment Variables (Production), then redeploy.</p>
   </div>
 </div>
 
@@ -786,6 +1035,9 @@ input,textarea{ font-family:inherit; }
    CONFIG
    ═══════════════════════════════════════════════════════ */
 const API_ENDPOINT = '/api/multi-ai';
+const DOOM_ENDPOINT = '/api/doom';
+const DOOM_KEY_STORE = 'doom_council_key'; // sessionStorage only — never localStorage
+const DOOM_STORAGE_KEY = 'doom_history_v1';
 const STORAGE_KEY = 'anu_council_history_v1';
 
 const COUNCIL_INFO = [
@@ -806,6 +1058,14 @@ const SUGGESTIONS = [
    STATE
    ═══════════════════════════════════════════════════════ */
 const state = {
+  chats: [],
+  currentChatId: null,
+  sending: false,
+  view: 'council' // council | doom | gmail | browser | logins
+};
+
+/* Doom chat state (separate history from Council) */
+const doomState = {
   chats: [],
   currentChatId: null,
   sending: false
@@ -900,6 +1160,7 @@ function selectChat(id) {
    SIDEBAR
    ═══════════════════════════════════════════════════════ */
 function renderSidebar() {
+  if (state.view === 'doom') { renderDoomSidebar(); return; }
   const list = $('historyList');
   list.innerHTML = '';
 
@@ -1032,6 +1293,7 @@ function renderMarkdown(el, text) {
    RENDER
    ═══════════════════════════════════════════════════════ */
 function renderMessages() {
+  if (state.view === 'doom') { renderDoomMessages(); return; }
   const messagesEl = $('messages');
   messagesEl.innerHTML = '';
   const chat = getCurrentChat();
@@ -1117,7 +1379,8 @@ function buildUserNode(text) {
   return wrap;
 }
 
-function buildCouncilNode(msg) {
+function buildCouncilNode(msg, opts) {
+  opts = opts || {};
   const wrap = document.createElement('div');
   wrap.className = 'msg';
 
@@ -1127,7 +1390,7 @@ function buildCouncilNode(msg) {
 
   const orbs = document.createElement('div');
   orbs.className = 'council-toggle__orbs';
-  COUNCIL_INFO.forEach(m => {
+  (opts.orbs || COUNCIL_INFO).forEach(m => {
     const o = document.createElement('div');
     o.className = 'council-orb';
     o.textContent = m.icon;
@@ -1136,7 +1399,7 @@ function buildCouncilNode(msg) {
 
   const title = document.createElement('div');
   title.className = 'council-toggle__title';
-  title.textContent = 'Council Reasoning';
+  title.textContent = opts.title || 'Council Reasoning';
 
   const status = document.createElement('div');
   status.className = 'council-toggle__status';
@@ -1203,7 +1466,7 @@ function buildCouncilNode(msg) {
   finalHead.className = 'final-answer__head';
   finalHead.innerHTML =
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 4 7v6c0 5 3.5 9 8 10 4.5-1 8-5 8-10V7l-8-5z"/><path d="m9 12 2 2 4-4"/></svg>' +
-    'Unified Answer';
+    escapeHtml(opts.finalLabel || 'Unified Answer');
 
   const finalBody = document.createElement('div');
   finalBody.className = 'prose';
@@ -1261,7 +1524,8 @@ function hideTyping() {
    SEND
    ═══════════════════════════════════════════════════════ */
 async function sendMessage(rawText) {
-  if (state.sending) return;
+  if (state.sending || doomState.sending) return;
+  if (state.view === 'doom') return sendDoomMessage(rawText);
   const text = (rawText || '').trim();
   if (!text) return;
 
@@ -1358,7 +1622,7 @@ function autoGrow() {
 function updateSendBtn() {
   const el = $('input');
   const btn = $('sendBtn');
-  btn.disabled = state.sending || el.value.trim().length === 0;
+  btn.disabled = state.sending || doomState.sending || el.value.trim().length === 0;
 }
 
 /* ═══════════════════════════════════════════════════════
@@ -1384,7 +1648,9 @@ function wireEvents() {
   });
 
   $('newChatBtn').addEventListener('click', () => {
-    if (state.sending) { toast('Please wait for the current response.', true); return; }
+    if (state.sending || doomState.sending) { toast('Please wait for the current response.', true); return; }
+    if (state.view === 'doom') { createDoomChat(); closeSidebar(); input.focus(); return; }
+    if (state.view !== 'council') { switchView('council'); }
     createChat();
     closeSidebar();
     input.focus();
@@ -1401,6 +1667,16 @@ function wireEvents() {
   });
 
   $('clearBtn').addEventListener('click', () => {
+    if (state.view === 'doom') {
+      if (!confirm('Delete all Doom conversations?')) return;
+      doomState.chats = [];
+      doomState.currentChatId = null;
+      saveDoomHistory();
+      renderDoomSidebar();
+      renderDoomMessages();
+      toast('Doom conversations cleared');
+      return;
+    }
     if (!confirm('Delete all conversations?')) return;
     state.chats = [];
     state.currentChatId = null;
@@ -1420,6 +1696,530 @@ function wireEvents() {
 }
 
 /* ═══════════════════════════════════════════════════════
+   DOOM — owner-key gate, Doom chat, Gmail / Browser / Logins
+   All Doom calls go to /api/doom with x-council-key.
+   The key lives in sessionStorage only (this tab).
+   ═══════════════════════════════════════════════════════ */
+const VIEW_META = {
+  council: { badge: 'Anu Council', count: '4 AI' },
+  doom:    { badge: 'Doom', count: '💀' },
+  gmail:   { badge: 'Gmail', count: '📧' },
+  browser: { badge: 'Browser', count: '🌐' },
+  logins:  { badge: 'Logins', count: '🔐' }
+};
+
+function doomKey() {
+  try { return sessionStorage.getItem(DOOM_KEY_STORE) || ''; } catch (e) { return ''; }
+}
+
+function showGate(msg) {
+  $('keyGate').classList.remove('hidden');
+  if (msg) setStatus($('keyStatus'), msg, 'err');
+  setTimeout(() => { try { $('keyInput').focus(); } catch (e) {} }, 50);
+}
+function hideGate() {
+  $('keyGate').classList.add('hidden');
+}
+
+async function doomFetch(action, body) {
+  const res = await fetch(DOOM_ENDPOINT + '?action=' + encodeURIComponent(action), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-council-key': doomKey() },
+    body: JSON.stringify(body || {})
+  });
+  let data = null;
+  try { data = await res.json(); } catch (e) {}
+  if (res.status === 401) {
+    showGate('Wrong owner key — try again.');
+    throw new Error('Wrong owner key.');
+  }
+  if (res.status === 503 && data && /COUNCIL_KEY/.test(data.error || '')) {
+    showGate(data.error);
+    throw new Error(data.error);
+  }
+  if (!res.ok) throw new Error((data && data.error) || ('HTTP ' + res.status));
+  return data;
+}
+
+function saveKeyFromGate() {
+  const k = $('keyInput').value.trim();
+  if (!k) { setStatus($('keyStatus'), 'Enter the owner key.', 'err'); return; }
+  try { sessionStorage.setItem(DOOM_KEY_STORE, k); } catch (e) {}
+  $('keyInput').value = '';
+  setStatus($('keyStatus'), '');
+  hideGate();
+  toast('Doom unlocked ✅');
+  checkDoomHealth();
+}
+
+async function checkDoomHealth() {
+  const el = $('doomStatus');
+  try {
+    const res = await fetch(DOOM_ENDPOINT + '?action=health');
+    const data = await res.json();
+    if (!data.keySet) {
+      el.innerHTML = 'Doom: <span class="bad">COUNCIL_KEY not set in Vercel</span>';
+      return;
+    }
+    const mark = (b) => b ? '<span class="ok">✓</span>' : '<span class="bad">✗</span>';
+    el.innerHTML = 'Doom ● Gmail ' + mark(data.gmail) + ' · Vault ' + mark(data.vault) + ' · Browser ' + mark(data.browserWorker);
+  } catch (e) {
+    el.innerHTML = 'Doom: <span class="bad">health check failed</span>';
+  }
+}
+
+function switchView(v) {
+  state.view = v;
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === v));
+  const isChat = v === 'council' || v === 'doom';
+  $('scroll').classList.toggle('hidden', !isChat);
+  $('composer-wrap').classList.toggle('hidden', !isChat);
+  $('panels').classList.toggle('hidden', isChat);
+  ['gmail', 'browser', 'logins'].forEach(p => $('panel-' + p).classList.toggle('hidden', v !== p));
+  const meta = VIEW_META[v];
+  $('headerBadgeText').textContent = meta.badge;
+  $('headerBadgeCount').textContent = meta.count;
+  $('hint').textContent = v === 'doom'
+    ? '⏎ to send · Doom answers short & direct, ወንድሜ'
+    : '⏎ to send · Shift+⏎ for new line';
+  $('input').placeholder = v === 'doom'
+    ? 'Ask Doom anything — code, plans, ideas…'
+    : 'Ask anything — 4 AIs will answer together...';
+  if (v === 'doom') { renderDoomSidebar(); renderDoomMessages(); }
+  else if (v === 'council') { renderSidebar(); renderMessages(); }
+  else if (v === 'logins') { refreshLoginList(); }
+  closeSidebar();
+  updateSendBtn();
+}
+
+/* ── Doom chat history (separate from Council) ── */
+function loadDoomHistory() {
+  try {
+    const raw = localStorage.getItem(DOOM_STORAGE_KEY);
+    doomState.chats = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(doomState.chats)) doomState.chats = [];
+  } catch (e) { doomState.chats = []; }
+  doomState.currentChatId = doomState.chats.length ? doomState.chats[0].id : null;
+}
+function saveDoomHistory() {
+  try { localStorage.setItem(DOOM_STORAGE_KEY, JSON.stringify(doomState.chats)); } catch (e) {}
+}
+function getDoomChat() {
+  return doomState.chats.find(c => c.id === doomState.currentChatId) || null;
+}
+function createDoomChat() {
+  const chat = {
+    id: uid(), title: 'New Doom Chat',
+    createdAt: Date.now(), updatedAt: Date.now(),
+    messages: []
+  };
+  doomState.chats.unshift(chat);
+  doomState.currentChatId = chat.id;
+  saveDoomHistory();
+  renderDoomSidebar();
+  renderDoomMessages();
+  return chat;
+}
+function deleteDoomChat(id) {
+  doomState.chats = doomState.chats.filter(c => c.id !== id);
+  if (doomState.currentChatId === id) {
+    doomState.currentChatId = doomState.chats.length ? doomState.chats[0].id : null;
+  }
+  saveDoomHistory();
+  renderDoomSidebar();
+  renderDoomMessages();
+}
+function selectDoomChat(id) {
+  if (doomState.sending) return;
+  doomState.currentChatId = id;
+  renderDoomSidebar();
+  renderDoomMessages();
+  closeSidebar();
+}
+
+function renderDoomSidebar() {
+  const list = $('historyList');
+  list.innerHTML = '';
+  if (!doomState.chats.length) {
+    const empty = document.createElement('div');
+    empty.style.cssText = 'padding:26px 12px;text-align:center;font-size:12px;color:var(--dim2);line-height:1.6;';
+    empty.textContent = 'No Doom chats yet. Ask Doom anything!';
+    list.appendChild(empty);
+    return;
+  }
+  doomState.chats.forEach(chat => {
+    const item = document.createElement('div');
+    item.className = 'hist-item' + (chat.id === doomState.currentChatId ? ' active' : '');
+    const txt = document.createElement('span');
+    txt.className = 'txt';
+    txt.textContent = '💀 ' + (chat.title || 'New Doom Chat');
+    const del = document.createElement('button');
+    del.className = 'del';
+    del.title = 'Delete';
+    del.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>';
+    del.addEventListener('click', e => {
+      e.stopPropagation();
+      deleteDoomChat(chat.id);
+      toast('Deleted');
+    });
+    item.appendChild(txt);
+    item.appendChild(del);
+    item.addEventListener('click', () => selectDoomChat(chat.id));
+    list.appendChild(item);
+  });
+}
+
+function renderDoomMessages() {
+  const messagesEl = $('messages');
+  messagesEl.innerHTML = '';
+  const chat = getDoomChat();
+  if (!chat || !chat.messages.length) {
+    renderDoomWelcome();
+    return;
+  }
+  chat.messages.forEach(msg => {
+    if (msg.role === 'user') {
+      messagesEl.appendChild(buildUserNode(msg.content));
+    } else if (msg.role === 'doom') {
+      messagesEl.appendChild(buildCouncilNode(msg, { title: 'Doom Reasoning', orbs: [{ icon: '💀' }], finalLabel: 'Doom Answer' }));
+    }
+  });
+  requestAnimationFrame(() => {
+    const sc = $('scroll');
+    sc.scrollTop = sc.scrollHeight;
+  });
+}
+
+function renderDoomWelcome() {
+  const wrap = document.createElement('div');
+  wrap.className = 'welcome';
+  const orb = document.createElement('div');
+  orb.className = 'welcome-orb';
+  orb.textContent = '💀';
+  const h1 = document.createElement('h1');
+  h1.innerHTML = 'Doom — <span class="grad">your brother AI</span>';
+  const p = document.createElement('p');
+  p.textContent = 'Your personal AI, built on the Anu Council. Short, direct answers. Complete code, ready to paste. Gmail, browser and saved logins live in the sidebar — for you only, ወንድሜ.';
+  const grid = document.createElement('div');
+  grid.className = 'council-grid';
+  [
+    { icon: '💀', name: 'Doom Chat', role: 'Short, direct, build-first answers' },
+    { icon: '📧', name: 'Gmail', role: 'Unread, codes, search & send' },
+    { icon: '🌐', name: 'Browser', role: 'Real Chromium via worker (Bing search)' },
+    { icon: '🔐', name: 'Logins', role: 'Encrypted vault for saved logins' }
+  ].forEach(m => {
+    const card = document.createElement('div');
+    card.className = 'council-card';
+    card.innerHTML =
+      '<div class="council-card__icon">' + m.icon + '</div>' +
+      '<div class="council-card__name">' + escapeHtml(m.name) + '</div>' +
+      '<div class="council-card__role">' + escapeHtml(m.role) + '</div>';
+    grid.appendChild(card);
+  });
+  const suggGrid = document.createElement('div');
+  suggGrid.className = 'sugg-grid';
+  [
+    { t: 'Write production code', d: 'Complete, ready to paste', p: 'Write a complete single-file HTML page: a todo app with localStorage, dark design, mobile-friendly. Give me the full code.' },
+    { t: 'Explain from zero', d: 'Simple words, with an example', p: 'Explain how HTTPS works from zero, in simple words, with an example.' },
+    { t: 'Plan my scholarship', d: 'Fall 2028 CS abroad', p: 'Make me a plan to prepare for a full Computer Science scholarship abroad for Fall 2028 entry.' },
+    { t: 'Roast me in Amharic', d: 'ወንድሜ, without holding back', p: 'Roast me in Amharic without holding back, ወንድሜ.' }
+  ].forEach(s => {
+    const btn = document.createElement('button');
+    btn.className = 'sugg';
+    btn.type = 'button';
+    btn.innerHTML = '<div class="st">' + escapeHtml(s.t) + '</div><div class="sd">' + escapeHtml(s.d) + '</div>';
+    btn.addEventListener('click', () => {
+      const input = $('input');
+      input.value = s.p;
+      autoGrow();
+      updateSendBtn();
+      input.focus();
+    });
+    suggGrid.appendChild(btn);
+  });
+  wrap.appendChild(orb);
+  wrap.appendChild(h1);
+  wrap.appendChild(p);
+  wrap.appendChild(grid);
+  wrap.appendChild(suggGrid);
+  $('messages').appendChild(wrap);
+}
+
+async function sendDoomMessage(rawText) {
+  if (doomState.sending) return;
+  const text = (rawText || '').trim();
+  if (!text) return;
+
+  let chat = getDoomChat();
+  if (!chat) chat = createDoomChat();
+
+  const input = $('input');
+  input.value = '';
+  autoGrow();
+  updateSendBtn();
+
+  chat.messages.push({ role: 'user', content: text });
+  if (chat.messages.filter(m => m.role === 'user').length === 1) {
+    const t = text.replace(/\s+/g, ' ').trim();
+    chat.title = t.length > 44 ? t.slice(0, 44) + '…' : t;
+  }
+  chat.updatedAt = Date.now();
+  saveDoomHistory();
+  renderDoomSidebar();
+
+  const welcome = $('messages').querySelector('.welcome');
+  if (welcome) $('messages').innerHTML = '';
+
+  $('messages').appendChild(buildUserNode(text));
+  showTyping();
+
+  doomState.sending = true;
+  updateSendBtn();
+
+  try {
+    const history = [];
+    chat.messages.slice(0, -1).forEach(m => {
+      if (m.role === 'user') history.push({ role: 'user', content: m.content });
+      else if (m.role === 'doom' && m.finalAnswer) history.push({ role: 'assistant', content: m.finalAnswer });
+    });
+    const data = await doomFetch('chat', { question: text, history: history.slice(-6) });
+
+    hideTyping();
+
+    const doomMsg = {
+      role: 'doom',
+      responses: data.responses || [],
+      finalAnswer: data.finalAnswer || '',
+      timing: data.timing || null,
+      timestamp: Date.now()
+    };
+
+    chat.messages.push(doomMsg);
+    chat.updatedAt = Date.now();
+    saveDoomHistory();
+
+    $('messages').appendChild(buildCouncilNode(doomMsg, { title: 'Doom Reasoning', orbs: [{ icon: '💀' }], finalLabel: 'Doom Answer' }));
+    requestAnimationFrame(() => {
+      const sc = $('scroll');
+      sc.scrollTop = sc.scrollHeight;
+    });
+
+  } catch (err) {
+    hideTyping();
+    console.error('Doom send error:', err);
+    toast(err.message || 'Doom failed. Please retry.', true);
+
+    const failMsg = {
+      role: 'doom',
+      responses: COUNCIL_INFO.map(m => ({ ...m, ok: false, error: err.message || 'Error' })),
+      finalAnswer: '⚠️ **Doom failed:** ' + (err.message || 'unknown error'),
+      timing: null
+    };
+    chat.messages.push(failMsg);
+    saveDoomHistory();
+    $('messages').appendChild(buildCouncilNode(failMsg, { title: 'Doom Reasoning', orbs: [{ icon: '💀' }], finalLabel: 'Doom Answer' }));
+  } finally {
+    doomState.sending = false;
+    updateSendBtn();
+    renderDoomSidebar();
+  }
+}
+
+/* ── Panels ── */
+function setStatus(el, msg, kind) {
+  if (!el) return;
+  el.textContent = msg || '';
+  el.className = 'panel-status' + (kind ? ' ' + kind : '');
+}
+
+function renderMailList(items) {
+  const box = $('gmailResults');
+  box.innerHTML = '';
+  if (!items || !items.length) {
+    box.innerHTML = '<div class="mail-item">No mail found.</div>';
+    return;
+  }
+  items.forEach(m => {
+    const d = document.createElement('div');
+    d.className = 'mail-item';
+    d.innerHTML =
+      '<div class="mail-item__from">' + escapeHtml(m.from || '') + '</div>' +
+      '<div class="mail-item__subj">' + escapeHtml(m.subject || '(no subject)') + '</div>' +
+      '<div class="mail-item__meta">' + escapeHtml(m.date || '') + '</div>' +
+      (m.snippet ? '<div class="mail-item__snip">' + escapeHtml(m.snippet) + '</div>' : '');
+    box.appendChild(d);
+  });
+}
+
+async function loadGmailUnread() {
+  setStatus($('gmailStatus'), 'Loading unread mail…');
+  try {
+    const data = await doomFetch('gmail-unread', {});
+    renderMailList(data.messages || []);
+    setStatus($('gmailStatus'), (data.messages || []).length + ' unread message(s).', 'ok');
+  } catch (e) { setStatus($('gmailStatus'), e.message, 'err'); }
+}
+
+async function searchGmail() {
+  const q = $('gmailSearchInput').value.trim();
+  if (!q) { setStatus($('gmailStatus'), 'Type something to search.', 'err'); return; }
+  setStatus($('gmailStatus'), 'Searching…');
+  try {
+    const data = await doomFetch('gmail-search', { q });
+    renderMailList(data.messages || []);
+    setStatus($('gmailStatus'), (data.messages || []).length + ' result(s) for "' + q + '".', 'ok');
+  } catch (e) { setStatus($('gmailStatus'), e.message, 'err'); }
+}
+
+async function getGmailCode() {
+  const site = $('gmailCodeInput').value.trim();
+  setStatus($('gmailStatus'), 'Looking for the latest code…');
+  try {
+    const data = await doomFetch('gmail-code', { site });
+    const box = $('gmailResults');
+    box.innerHTML = '';
+    if (data.code) {
+      const d = document.createElement('div');
+      d.className = 'mail-item';
+      d.innerHTML =
+        '<div class="mail-item__subj">Code from ' + escapeHtml(data.from || site || '') + '</div>' +
+        '<div class="code-pill">' + escapeHtml(data.code) + '</div>' +
+        '<div class="mail-item__meta">' + escapeHtml(data.subject || '') + ' · ' + escapeHtml(data.date || '') + '</div>';
+      box.appendChild(d);
+      setStatus($('gmailStatus'), 'Code found — it expires soon, use it now.', 'ok');
+    } else {
+      box.innerHTML = '<div class="mail-item">No code found' + (data.latest ? ' — latest mail: ' + escapeHtml(data.latest) : '') + '.</div>';
+      setStatus($('gmailStatus'), 'No verification code found in recent mail.', 'err');
+    }
+  } catch (e) { setStatus($('gmailStatus'), e.message, 'err'); }
+}
+
+async function sendGmail() {
+  const to = $('gmailTo').value.trim();
+  const subject = $('gmailSubject').value.trim();
+  const body = $('gmailBody').value.trim();
+  if (!to || !subject || !body) { setStatus($('gmailStatus'), 'To, subject and message are all required.', 'err'); return; }
+  if (!$('gmailConfirm').checked) { setStatus($('gmailStatus'), 'Check "I checked it" to confirm sending.', 'err'); return; }
+  setStatus($('gmailStatus'), 'Sending…');
+  try {
+    await doomFetch('gmail-send', { to, subject, body, confirm: true });
+    setStatus($('gmailStatus'), 'Sent to ' + to + '. ✅', 'ok');
+    $('gmailTo').value = '';
+    $('gmailSubject').value = '';
+    $('gmailBody').value = '';
+    $('gmailConfirm').checked = false;
+  } catch (e) { setStatus($('gmailStatus'), e.message, 'err'); }
+}
+
+async function runBrowser() {
+  const url = $('browserUrl').value.trim();
+  const instruction = $('browserInstruction').value.trim();
+  const loginSite = $('browserLoginSite').value.trim();
+  if (!url && !instruction) { setStatus($('browserStatus'), 'Give a URL or an instruction.', 'err'); return; }
+  setStatus($('browserStatus'), 'Browser is working… (up to 45 seconds)');
+  $('browserResult').innerHTML = '';
+  try {
+    const data = await doomFetch('browser', { url, instruction, loginSite });
+    setStatus($('browserStatus'), 'Done ✅', 'ok');
+    renderMarkdown($('browserResult'), data.result || '(empty result)');
+    if (data.screenshotUrl) {
+      const a = document.createElement('a');
+      a.href = data.screenshotUrl;
+      a.target = '_blank';
+      a.rel = 'noopener';
+      a.textContent = '📸 Screenshot';
+      $('browserResult').appendChild(a);
+    }
+  } catch (e) { setStatus($('browserStatus'), e.message, 'err'); }
+}
+
+async function saveLogin() {
+  const site = $('loginSite').value.trim();
+  const email = $('loginEmail').value.trim();
+  const password = $('loginPassword').value;
+  if (!site || !email || !password) { setStatus($('loginStatus'), 'Site, email and password are all required.', 'err'); return; }
+  setStatus($('loginStatus'), 'Encrypting & saving…');
+  try {
+    await doomFetch('vault-save', { site, email, password });
+    setStatus($('loginStatus'), 'Saved (encrypted) ✅ — ' + site, 'ok');
+    $('loginSite').value = '';
+    $('loginEmail').value = '';
+    $('loginPassword').value = '';
+    refreshLoginList();
+  } catch (e) { setStatus($('loginStatus'), e.message, 'err'); }
+}
+
+async function refreshLoginList() {
+  const box = $('loginResults');
+  try {
+    const data = await doomFetch('vault-list', {});
+    box.innerHTML = '';
+    const logins = data.logins || [];
+    if (!logins.length) {
+      box.innerHTML = '<div class="login-row">No saved logins yet.</div>';
+      return;
+    }
+    logins.forEach(l => {
+      const row = document.createElement('div');
+      row.className = 'login-row';
+      const site = document.createElement('span');
+      site.className = 'lr-site';
+      site.textContent = l.site;
+      const em = document.createElement('span');
+      em.className = 'lr-email';
+      em.textContent = l.email || '';
+      const btn = document.createElement('button');
+      btn.className = 'forget-btn';
+      btn.type = 'button';
+      btn.textContent = 'Forget';
+      btn.addEventListener('click', async () => {
+        if (!confirm('Forget the saved login for ' + l.site + '?')) return;
+        try {
+          await doomFetch('vault-forget', { site: l.site });
+          setStatus($('loginStatus'), 'Forgot ' + l.site + '.', 'ok');
+          refreshLoginList();
+        } catch (e) { setStatus($('loginStatus'), e.message, 'err'); }
+      });
+      row.appendChild(site);
+      row.appendChild(em);
+      row.appendChild(btn);
+      box.appendChild(row);
+    });
+  } catch (e) {
+    box.innerHTML = '';
+    setStatus($('loginStatus'), e.message, 'err');
+  }
+}
+
+function wireDoomPanels() {
+  document.querySelectorAll('.nav-btn').forEach(b => b.addEventListener('click', () => switchView(b.dataset.view)));
+  $('gmailUnreadBtn').addEventListener('click', loadGmailUnread);
+  $('gmailRefreshBtn').addEventListener('click', loadGmailUnread);
+  $('gmailSearchBtn').addEventListener('click', searchGmail);
+  $('gmailCodeBtn').addEventListener('click', getGmailCode);
+  $('gmailSendBtn').addEventListener('click', sendGmail);
+  $('gmailSearchInput').addEventListener('keydown', e => { if (e.key === 'Enter') searchGmail(); });
+  $('gmailCodeInput').addEventListener('keydown', e => { if (e.key === 'Enter') getGmailCode(); });
+  $('browserRunBtn').addEventListener('click', runBrowser);
+  $('loginSaveBtn').addEventListener('click', saveLogin);
+  $('loginListBtn').addEventListener('click', refreshLoginList);
+  $('lockBtn').addEventListener('click', () => {
+    try { sessionStorage.removeItem(DOOM_KEY_STORE); } catch (e) {}
+    showGate();
+    toast('Locked — key forgotten for this tab.');
+  });
+  $('keySaveBtn').addEventListener('click', saveKeyFromGate);
+  $('keyInput').addEventListener('keydown', e => { if (e.key === 'Enter') saveKeyFromGate(); });
+}
+
+function doomBoot() {
+  loadDoomHistory();
+  wireDoomPanels();
+  checkDoomHealth();
+  if (!doomKey()) showGate();
+}
+
+/* ═══════════════════════════════════════════════════════
    BOOT
    ═══════════════════════════════════════════════════════ */
 function boot() {
@@ -1432,6 +2232,7 @@ function boot() {
   renderMessages();
   autoGrow();
   updateSendBtn();
+  doomBoot();
 }
 
 if (document.readyState === 'loading') {
