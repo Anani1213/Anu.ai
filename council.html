@@ -188,6 +188,28 @@ input,textarea{ font-family:inherit; }
   margin-left:4px;
 }
 
+/* Doom Chat header — like the Muse app: avatar on top, name below,
+   one short live status line under it. Shown in Doom view only. */
+#doomHeader{
+  flex:0 0 auto; text-align:center;
+  padding:14px 16px 12px;
+  border-bottom:1px solid #262626;
+  background:#000000;
+}
+#doomHeader .doom-header__avatar{
+  width:52px; height:52px; border-radius:50%;
+  object-fit:cover; display:block; margin:0 auto 8px;
+  border:1px solid #262626; background:#000000;
+}
+#doomHeader .doom-header__name{
+  font-size:16px; font-weight:800; letter-spacing:-.02em;
+  color:#F5F5F5;
+}
+#doomHeader .doom-header__status{
+  font-size:12px; color:#9CA3AF; margin-top:2px;
+}
+#doomHeader .doom-header__status.busy{ color:var(--accent); }
+
 /* Chat area */
 #scroll{
   flex:1; overflow-y:auto;
@@ -717,6 +739,22 @@ input,textarea{ font-family:inherit; }
   #composer-wrap{ padding:8px 12px 12px; }
   .council-grid{ grid-template-columns:1fr 1fr; }
   .sugg-grid{ grid-template-columns:1fr; }
+  /* ── Mobile polish (Dec 2026): compact bubbles, no iOS input zoom ── */
+  #header{ height:56px; flex:0 0 56px; padding:0 10px; }
+  .msg{ margin-bottom:18px; }
+  .user-bubble{ max-width:88%; padding:10px 14px; font-size:14px; line-height:1.6; }
+  .final-answer{ padding:14px; }
+  .prose{ font-size:14px; line-height:1.65; }
+  .prose p{ margin-bottom:10px; }
+  .welcome{ padding:12px 4px; }
+  .welcome p{ margin-bottom:22px; }
+  /* Inputs at 16px so iOS does not auto-zoom on focus. */
+  #input, .field{ font-size:16px; }
+  #panels{ padding:20px 14px 32px; }
+  .field-row{ flex-wrap:wrap; }
+  .live-card{ margin:10px 0; }
+  .live-shot{ min-height:100px; }
+  .login-card{ padding:14px; }
 }
 
 /* ─── Doom dashboard: nav, panels, key gate ─── */
@@ -932,6 +970,26 @@ input,textarea{ font-family:inherit; }
 }
 .btn-deny:hover{ background:#1C1C1E; }
 
+/* Inline login card — shown in Doom Chat when the agent needs a login.
+   Same minimal-black look as the approval card; one red accent. */
+.login-card{
+  border:1px solid #262626; border-radius:14px; background:#0A0A0A;
+  padding:16px; margin-bottom:12px;
+}
+.login-card h3{
+  font-size:15px; font-weight:700; color:#F5F5F5; margin-bottom:4px;
+}
+.login-card p{
+  font-size:13px; color:#9CA3AF; line-height:1.55; margin-bottom:12px;
+}
+.login-card .field{ margin:0 0 10px; }
+.login-card__err{
+  font-size:13px; color:var(--accent); line-height:1.5; margin-bottom:10px;
+}
+.login-card__actions{ display:flex; gap:10px; }
+.login-card__status{ font-size:12.5px; color:#9CA3AF; margin-top:10px; }
+.login-card__status.ok{ color:var(--accent); }
+
 /* Two-tap arm state (replaces the native dialog, which webviews dismiss). */
 .icon-btn.armed, .btn-ghost.armed, .login-row .forget-btn.armed{
   background:var(--accent) !important; border-color:var(--accent) !important;
@@ -1013,6 +1071,13 @@ input,textarea{ font-family:inherit; }
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
       </button>
     </header>
+
+    <!-- Doom Chat header: avatar, name, live status — like the Muse app. -->
+    <div id="doomHeader" class="hidden">
+      <img class="doom-header__avatar" data-avatar alt="doom" />
+      <div class="doom-header__name">doom</div>
+      <div class="doom-header__status" id="doomLiveStatus">Ready</div>
+    </div>
 
     <div id="scroll">
       <div id="messages"></div>
@@ -1445,10 +1510,7 @@ function renderMessages() {
     }
   });
 
-  requestAnimationFrame(() => {
-    const sc = $('scroll');
-    sc.scrollTop = sc.scrollHeight;
-  });
+  requestAnimationFrame(() => scrollChatToBottom(true));
 }
 
 function renderWelcome() {
@@ -1645,13 +1707,40 @@ function showTyping() {
     '<div class="typing-avatar"><img src="' + DOOM_AVATAR + '" alt="" /></div>' +
     '<div class="typing-dots"><span></span><span></span><span></span></div>';
   $('messages').appendChild(el);
-  const sc = $('scroll');
-  sc.scrollTop = sc.scrollHeight;
+  scrollChatToBottom(true);
 }
 
 function hideTyping() {
   const el = $('typingIndicator');
   if (el) el.remove();
+}
+
+/* ── Chat auto-scroll + Doom live status ──
+   New messages always land on the newest message instantly
+   (no smooth-scroll lag, no manual scrolling). The Doom header
+   status line shows one short label: Ready / Working… /
+   Working in browser… */
+function scrollChatToBottom(force) {
+  const sc = $('scroll');
+  if (!sc) return;
+  if (!force) {
+    const nearBottom = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 140;
+    if (!nearBottom) return;
+  }
+  try { sc.scrollTo({ top: sc.scrollHeight, behavior: 'instant' }); }
+  catch (e) { sc.scrollTop = sc.scrollHeight; }
+}
+
+function updateDoomLiveStatus() {
+  const el = $('doomLiveStatus');
+  if (!el) return;
+  const anyBrowser = typeof inlineBrowserState !== 'undefined' &&
+    Object.values(inlineBrowserState).some(st => st && !st.done && st.status === 'running');
+  let text = 'Ready', busy = false;
+  if (anyBrowser) { text = 'Working in browser…'; busy = true; }
+  else if (doomState.sending) { text = 'Working…'; busy = true; }
+  el.textContent = text;
+  el.classList.toggle('busy', busy);
 }
 
 /* ═══════════════════════════════════════════════════════
@@ -1718,10 +1807,7 @@ async function sendMessage(rawText) {
     saveHistory();
 
     $('messages').appendChild(buildCouncilNode(councilMsg));
-    requestAnimationFrame(() => {
-      const sc = $('scroll');
-      sc.scrollTop = sc.scrollHeight;
-    });
+    requestAnimationFrame(() => scrollChatToBottom(true));
 
   } catch (err) {
     hideTyping();
@@ -1737,6 +1823,7 @@ async function sendMessage(rawText) {
     chat.messages.push(failMsg);
     saveHistory();
     $('messages').appendChild(buildCouncilNode(failMsg));
+    requestAnimationFrame(() => scrollChatToBottom(true));
   } finally {
     state.sending = false;
     updateSendBtn();
@@ -1926,6 +2013,7 @@ function switchView(v) {
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === v));
   const isChat = v === 'council' || v === 'doom';
   $('scroll').classList.toggle('hidden', !isChat);
+  $('doomHeader').classList.toggle('hidden', v !== 'doom');
   $('composer-wrap').classList.toggle('hidden', !isChat);
   $('panels').classList.toggle('hidden', isChat);
   ['gmail', 'browser', 'logins', 'settings'].forEach(p => $('panel-' + p).classList.toggle('hidden', v !== p));
@@ -1938,7 +2026,7 @@ function switchView(v) {
   $('input').placeholder = v === 'doom'
     ? 'Ask Doom anything — code, plans, ideas…'
     : 'Ask anything — 4 AIs will answer together...';
-  if (v === 'doom') { renderDoomSidebar(); renderDoomMessages(); }
+  if (v === 'doom') { renderDoomSidebar(); renderDoomMessages(); updateDoomLiveStatus(); }
   else if (v === 'council') { renderSidebar(); renderMessages(); }
   else if (v === 'logins') { refreshLoginList(); }
   else if (v === 'settings') { renderSettingsHealth(); }
@@ -2042,10 +2130,7 @@ function renderDoomMessages() {
       }
     }
   });
-  requestAnimationFrame(() => {
-    const sc = $('scroll');
-    sc.scrollTop = sc.scrollHeight;
-  });
+  requestAnimationFrame(() => scrollChatToBottom(true));
 }
 
 function renderDoomWelcome() {
@@ -2157,6 +2242,7 @@ async function pollInlineBrowser(id) {
     if (st.timer) { clearInterval(st.timer); st.timer = null; }
     if (st.card) renderInlineBrowserCard(st.card, st);
   }
+  updateDoomLiveStatus();
 }
 
 function buildInlineBrowserCard(job) {
@@ -2190,6 +2276,7 @@ function buildInlineBrowserCard(job) {
     st.timer = setInterval(() => pollInlineBrowser(id), 2000);
     pollInlineBrowser(id);
   }
+  updateDoomLiveStatus();
   st.card = card;
   renderInlineBrowserCard(card, st);
   return card;
@@ -2216,7 +2303,146 @@ function buildAgentNode(msg) {
   finalEl.appendChild(finalHead);
   finalEl.appendChild(finalBody);
   wrap.appendChild(finalEl);
+  if (msg.needsLogin && msg.needsLogin.site && !msg.loginCardDone) {
+    wrap.appendChild(buildLoginCard(msg, msg.needsLogin));
+  }
   return wrap;
+}
+
+/* ── Doom agent: inline login card in chat ──
+   When the agent needs a login that isn't saved, it returns
+   needsLogin {site} and the card renders right in the chat stream,
+   under the assistant message — like Muse's secure login card.
+   The password never goes into chat text or history: submit saves
+   it encrypted via the existing vault-save action, then the
+   ORIGINAL command is re-sent to the agent as a new user turn.
+   Same site + same command right after a save means the login
+   failed: the card is shown once more with an error line, and
+   after that second failure the card stops appearing. */
+const loginFlow = { site: null, command: '', attempts: 0 }; // current login flow (in-memory only)
+
+function isAmharicText(s) {
+  return /[\u1200-\u137F]/.test(String(s || ''));
+}
+
+function buildLoginCard(msg, needsLogin) {
+  const site = String((needsLogin && needsLogin.site) || '');
+  const failed = Boolean(needsLogin && needsLogin.failed);
+  const am = isAmharicText(msg.finalAnswer || '') || isAmharicText(msg.loginCommand || '');
+  const command = String(msg.loginCommand || loginFlow.command || '');
+
+  const card = document.createElement('div');
+  card.className = 'login-card';
+
+  const title = document.createElement('h3');
+  title.textContent = 'Login — ' + site;
+  card.appendChild(title);
+
+  const hint = document.createElement('p');
+  hint.textContent = am
+    ? 'Email እና password አስገብተህ Login ንካ — እኔ እጨርሳለሁ።'
+    : 'Enter your email and password, then tap Login — I\'ll finish it.';
+  card.appendChild(hint);
+
+  if (failed) {
+    const err = document.createElement('div');
+    err.className = 'login-card__err';
+    err.textContent = am
+      ? 'Login አልተሳካም — email እና password አረጋግጠህ እንደገና ሞክር።'
+      : 'Login failed — check your email and password and try again.';
+    card.appendChild(err);
+  }
+
+  const emailInput = document.createElement('input');
+  emailInput.className = 'field';
+  emailInput.type = 'email';
+  emailInput.placeholder = 'Email';
+  emailInput.autocomplete = 'username';
+  emailInput.setAttribute('autocapitalize', 'off');
+  emailInput.setAttribute('spellcheck', 'false');
+  card.appendChild(emailInput);
+
+  const passwordInput = document.createElement('input');
+  passwordInput.className = 'field';
+  passwordInput.type = 'password';
+  passwordInput.placeholder = 'Password';
+  passwordInput.autocomplete = 'current-password';
+  card.appendChild(passwordInput);
+
+  const errLine = document.createElement('div');
+  errLine.className = 'login-card__err hidden';
+  card.appendChild(errLine);
+
+  const actions = document.createElement('div');
+  actions.className = 'login-card__actions';
+  const btn = document.createElement('button');
+  btn.className = 'btn-allow';
+  btn.type = 'button';
+  btn.textContent = 'Login';
+  actions.appendChild(btn);
+  card.appendChild(actions);
+
+  const statusEl = document.createElement('div');
+  statusEl.className = 'login-card__status hidden';
+  card.appendChild(statusEl);
+
+  // Prefill the email only if the vault already knows one for this
+  // site (e.g. after a failed attempt saved it). Password is never
+  // prefilled and never read back anywhere.
+  doomFetch('vault-list', {}).then(data => {
+    if (!emailInput.isConnected || emailInput.value) return;
+    const found = (data.logins || []).find(l => String(l.site || '') === site);
+    if (found && found.email) emailInput.value = found.email;
+  }).catch(() => {});
+
+  function showErr(text) {
+    errLine.textContent = text;
+    errLine.classList.remove('hidden');
+  }
+  function setBusy(busy) {
+    emailInput.disabled = busy;
+    passwordInput.disabled = busy;
+    btn.disabled = busy;
+    btn.textContent = busy ? 'Logging in…' : 'Login';
+  }
+
+  async function submitLoginCard() {
+    const email = emailInput.value.trim();
+    const password = passwordInput.value;
+    if (!email || !password) {
+      showErr(am ? 'Email እና password ሁለቱንም አስገባ።' : 'Enter both email and password.');
+      return;
+    }
+    if (!command) {
+      showErr(am ? 'እንደገና በchat ውስጥ እዘዝ።' : 'Send the command again in chat.');
+      return;
+    }
+    setBusy(true);
+    errLine.classList.add('hidden');
+    statusEl.textContent = am ? 'በማስቀመጥ ላይ…' : 'Encrypting & saving…';
+    statusEl.classList.remove('hidden', 'ok');
+    try {
+      await doomFetch('vault-save', { site, email, password });
+      // Wipe the password from the DOM immediately; it never enters
+      // chat text or the history sent to the agent.
+      passwordInput.value = '';
+      msg.loginCardDone = true;
+      saveDoomHistory();
+      statusEl.textContent = am ? 'ተቀምጧል ✓ — እንደገና እየሞከርኩ ነው…' : 'Saved ✓ — retrying…';
+      statusEl.classList.add('ok');
+      // Re-send the ORIGINAL command as a fresh user turn.
+      sendDoomMessage(command);
+    } catch (e) {
+      setBusy(false);
+      showErr(e.message || (am ? 'Login መቀመጥ አልተቻለም።' : 'Could not save the login.'));
+    }
+  }
+
+  btn.addEventListener('click', submitLoginCard);
+  emailInput.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submitLoginCard(); } });
+  passwordInput.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submitLoginCard(); } });
+
+  return card;
 }
 
 async function sendDoomMessage(rawText) {
@@ -2249,6 +2475,7 @@ async function sendDoomMessage(rawText) {
 
   doomState.sending = true;
   updateSendBtn();
+  updateDoomLiveStatus();
 
   try {
     const history = [];
@@ -2260,12 +2487,43 @@ async function sendDoomMessage(rawText) {
 
     hideTyping();
 
+    // Inline login card: the agent returns needsLogin when a task
+    // needs a login that isn't saved. Same site + same command right
+    // after a save means the login failed — the card is shown once
+    // more with an error line; after that second failure the card
+    // stops appearing and the failure is stated plainly in chat.
+    let needsLogin = null;
+    let extraNote = '';
+    if (data.needsLogin && data.needsLogin.site) {
+      const site = String(data.needsLogin.site);
+      if (loginFlow.site === site && loginFlow.command === text) {
+        loginFlow.attempts += 1;
+      } else {
+        loginFlow.site = site;
+        loginFlow.command = text;
+        loginFlow.attempts = 1;
+      }
+      if (loginFlow.attempts > 2) {
+        const am = isAmharicText(text);
+        extraNote = am
+          ? '\n\nLogin አልተሳካም — email እና password አረጋግጠህ ቆይተህ እንደገና ሞክር።'
+          : '\n\nLogin didn\'t work — check your email and password and try again later.';
+        loginFlow.site = null; loginFlow.command = ''; loginFlow.attempts = 0;
+      } else {
+        needsLogin = { site, failed: loginFlow.attempts > 1 };
+      }
+    } else {
+      loginFlow.site = null; loginFlow.command = ''; loginFlow.attempts = 0;
+    }
+
     const doomMsg = {
       role: 'doom',
       agent: true,
-      finalAnswer: data.answer || '',
+      finalAnswer: (data.answer || '') + extraNote,
       browserJob: data.browserJob || null,
       toolCalls: data.toolCalls || [],
+      needsLogin: needsLogin,
+      loginCommand: needsLogin ? text : '',
       timestamp: Date.now()
     };
 
@@ -2274,10 +2532,7 @@ async function sendDoomMessage(rawText) {
     saveDoomHistory();
 
     $('messages').appendChild(buildAgentNode(doomMsg));
-    requestAnimationFrame(() => {
-      const sc = $('scroll');
-      sc.scrollTop = sc.scrollHeight;
-    });
+    requestAnimationFrame(() => scrollChatToBottom(true));
 
   } catch (err) {
     hideTyping();
@@ -2290,15 +2545,19 @@ async function sendDoomMessage(rawText) {
       finalAnswer: '⚠️ **Doom failed:** ' + (err.message || 'unknown error'),
       browserJob: null,
       toolCalls: [],
+      needsLogin: null,
+      loginCommand: '',
       timestamp: Date.now()
     };
     chat.messages.push(failMsg);
     saveDoomHistory();
     $('messages').appendChild(buildAgentNode(failMsg));
+    requestAnimationFrame(() => scrollChatToBottom(true));
   } finally {
     doomState.sending = false;
     updateSendBtn();
     renderDoomSidebar();
+    updateDoomLiveStatus();
   }
 }
 

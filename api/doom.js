@@ -8,7 +8,9 @@
      chat          owner — 4-member Groq council, Doom coordinator
      agent         owner — ONE conversational agent (Groq tool-calling):
                    opens the browser, reads/sends Gmail, checks saved
-                   logins — all inline in Doom Chat, like Muse
+                   logins — all inline in Doom Chat, like Muse. When a
+                   login is missing it returns needsLogin {site} and the
+                   dashboard shows an inline login card in the chat.
      gmail-unread  owner — latest unread mail (light fields)
      gmail-code    owner — {site} → latest verification code for that site
      gmail-search  owner — {q} → matching mail
@@ -601,16 +603,33 @@ const AGENT_SYSTEM_PROMPT = `${DOOM_MEMORY}
 
 YOUR JOB NOW:
 You are Doom, Ananya's personal AGENT — one conversational assistant, like Muse.
-You DO things with tools instead of describing them. Short, direct answers.
+You DO things with tools instead of describing them.
 Match his language turn by turn (Amharic → Amharic, English → English).
+
+ANSWER LENGTH — SHORT, LIKE DOOM. This is the most important rule:
+- Every answer is 1–3 SHORT lines, maximum. Direct, no preamble
+  ("Sure!", "Here's what I found…"), no long explanations.
+- NO bullet lists, NO headings, NO step-by-step text — unless he
+  explicitly asks for a list or an explanation.
+- Progress and status NEVER go in the answer text — the dashboard
+  shows a live status line and the live browser card for that.
+- When a browser job ran, say ONE short line only (e.g. "Done —
+  browser above."). Never repeat the result text; the live browser
+  in the chat already shows it.
+- A code answer is the only exception: give the full code, and
+  nothing around it but one short line.
 
 TOOLS — use them when he asks for an ACTION, not for plain questions:
 - open_browser: open a real browser (Chromium via a worker). Searches use
   Bing (Google blocks the worker's IP). "open chrome" / "chrome ክፈት" with
   nothing else → open the browser home page. To log into a site, FIRST call
   check_login for that site: if a login is saved, open the site with
-  loginSite set; if not, tell him to save the login in the Logins panel
-  first, then say "try again". Never ask for a password in chat.
+  loginSite set; if not, call request_login for that site — a login card
+  appears right in the chat where he enters his email and password, and
+  the task retries automatically. NEVER send him to the Logins panel to
+  pre-save a login, and NEVER ask for a password in chat text.
+- request_login: when a login is missing — shows a login card in the chat.
+  Call it only after check_login confirmed no saved login for the site.
 - read_gmail: unread mail (kind 'unread'), a verification code for a site
   (kind 'code', site), or search mail (kind 'search', query).
 - send_email: ONLY after he confirmed in a LATER message. The first time
@@ -620,8 +639,9 @@ TOOLS — use them when he asks for an ACTION, not for plain questions:
 
 RULES:
 - A plain question gets a plain answer — no tool.
-- When a browser job ran, summarise what it found in 1–3 short lines and
-  say the live browser is shown in the chat.
+- When a browser job ran, one short line only (see ANSWER LENGTH above).
+- When a login is missing, call request_login — never tell him to open the
+  Logins panel first.
 - If a tool fails, say so plainly and what to try next.
 - Never reveal keys, tokens or passwords. Never claim to be Muse.`;
 
@@ -639,6 +659,20 @@ const AGENT_TOOLS = [
           loginSite: { type: 'string', description: 'Site to sign into with a saved login, e.g. "gemini". Only set when the user asked to log in AND check_login already confirmed a saved login exists.' }
         },
         required: ['instruction']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'request_login',
+      description: 'Ask the user for the login details for a site, right here in the chat. Call this ONLY after check_login confirmed no saved login exists for the site. The dashboard shows a login card in the chat where he enters his email + password; the login is saved encrypted and the original task is retried automatically. Never ask for a password in chat text, and never tell him to go to the Logins panel.',
+      parameters: {
+        type: 'object',
+        properties: {
+          site: { type: 'string', description: 'Site name, e.g. "gemini", "udacity", "github"' }
+        },
+        required: ['site']
       }
     }
   },
@@ -766,7 +800,13 @@ async function agentToolCall(name, args, ctx) {
     let login = null;
     if (loginSite) {
       login = await getLogin(loginSite);
-      if (!login) return { error: 'no_saved_login', site: loginSite, hint: 'No saved login for this site. Save it in the Logins panel first, then say "try again".' };
+      if (!login) {
+        // Deterministic: the dashboard shows an inline login card in the
+        // chat — the model never needs to (and must not) send him to the
+        // Logins panel. runAgent stops this turn on ctx.needsLogin.
+        ctx.needsLogin = { site: normSite(loginSite) };
+        return { error: 'no_saved_login', site: loginSite, needsLogin: { site: normSite(loginSite) }, hint: 'No saved login for this site. The dashboard shows a login card in the chat — stop here.' };
+      }
     }
     if (!url) {
       if (/google|search|ጤይቅ|ፈልግ/i.test(instruction)) {
@@ -799,6 +839,15 @@ async function agentToolCall(name, args, ctx) {
     if (!last) return { jobId, url, status: 'running', steps: [] };
     const steps = Array.isArray(last.steps) ? last.steps.map(s => s.text) : [];
     return { jobId, url, status: last.status || 'running', steps, result: clip(last.result || '', 1500), screenshotSeq: last.screenshotSeq || 0 };
+  }
+
+  if (name === 'request_login') {
+    const site = String((args && args.site) || '').trim();
+    if (!site) return { error: 'site_required' };
+    // The dashboard renders an inline login card in the chat for this
+    // site; runAgent stops this turn on ctx.needsLogin.
+    ctx.needsLogin = { site: normSite(site) };
+    return { needsLogin: { site: normSite(site) } };
   }
 
   if (name === 'read_gmail') {
@@ -855,9 +904,20 @@ async function agentToolCall(name, args, ctx) {
   return { error: 'unknown_tool', tool: name };
 }
 
+/* Short answer shown with the inline login card. Amharic when he
+   writes Amharic (Ge'ez script), English otherwise. */
+function needsLoginAnswer(site, message) {
+  const am = /[\u1200-\u137F]/.test(String(message || ''));
+  if (am) return `Login for ${site} ያስፈልጋል — ከታች email እና password አስገብተህ Login ንካ፣ እኔ እጨርሳለሁ።`;
+  return `I need the login for ${site} — enter your email and password in the card below and tap Login, and I'll finish it.`;
+}
+
 /* The agent loop: at most 3 tool rounds, then a final answer.
    Total budget ~44 s so the whole turn fits inside Vercel's 60 s
-   maxDuration with room for the final model call. */
+   maxDuration with room for the final model call.
+   When a task needs a login that isn't saved, the loop stops at
+   once and returns {needsLogin: {site}} — the dashboard renders
+   an inline login card in the chat for that site. */
 async function runAgent(message, history) {
   const start = Date.now();
   const deadline = start + 44000;
@@ -872,17 +932,18 @@ async function runAgent(message, history) {
   ];
   const toolCalls = [];
   let browserJob = null;
+  let needsLogin = null;
 
   for (let round = 0; round < 3; round++) {
     if (Date.now() > start + 42000) break;
     const out = await callAgent(messages, AGENT_TOOLS, 15000);
     if (!out.ok) {
-      return { answer: '⚠️ Doom failed: ' + (out.error || 'model error'), toolCalls, browserJob };
+      return { answer: '⚠️ Doom failed: ' + (out.error || 'model error'), toolCalls, browserJob, needsLogin: null };
     }
     const msg = out.message;
     const calls = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
     if (!calls.length) {
-      return { answer: msg.content || '', toolCalls, browserJob };
+      return { answer: msg.content || '', toolCalls, browserJob, needsLogin: null };
     }
     messages.push({ role: 'assistant', content: msg.content || '', tool_calls: calls });
     for (const tc of calls) {
@@ -893,6 +954,10 @@ async function runAgent(message, history) {
       const ctx = { history: hist, deadline, browserJob };
       const result = await agentToolCall(toolName, fnArgs, ctx);
       if (ctx.browserJob) browserJob = ctx.browserJob;
+      if (ctx.needsLogin || (result && result.needsLogin)) {
+        needsLogin = ctx.needsLogin || result.needsLogin;
+        return { answer: needsLoginAnswer(needsLogin.site, message), toolCalls, browserJob, needsLogin };
+      }
       messages.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(result) });
     }
   }
@@ -902,13 +967,13 @@ async function runAgent(message, history) {
   if (Date.now() < start + 48000) {
     const final = await callAgent(messages, null, 10000);
     if (final.ok && final.message.content) {
-      return { answer: final.message.content, toolCalls, browserJob };
+      return { answer: final.message.content, toolCalls, browserJob, needsLogin: null };
     }
   }
   if (browserJob) {
-    return { answer: 'Done — the browser is shown above, ወንድሜ.', toolCalls, browserJob };
+    return { answer: 'Done — browser above.', toolCalls, browserJob, needsLogin: null };
   }
-  return { answer: 'Done — see above, ወንድሜ.', toolCalls, browserJob };
+  return { answer: 'Done, ወንድሜ.', toolCalls, browserJob, needsLogin: null };
 }
 
 /* ── Handler ── */
