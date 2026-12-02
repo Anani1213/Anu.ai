@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<meta name="theme-color" content="#0D0E12" />
+<meta name="theme-color" content="#000000" />
 <title>Doom — Anu Council Agent</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -15,11 +15,11 @@
 
 <style>
 :root{
-  --obsidian:#0D0E12; --surface:#16181E; --surface-2:#1C1F27;
-  --field:#111318; --line:#2A2D37;
-  --cyan:#00F2FE; --mint:#00FFC6; --blue:#4FACFE; --purple:#8B7CFF;
-  --crystal:#F3F4F6; --muted:#9CA3AF; --dim:#6B7280; --dim2:#5C6270;
-  --danger:#FF6B81;
+  --obsidian:#000000; --surface:#111111; --surface-2:#1C1C1E;
+  --field:#111111; --line:#262626;
+  --accent:#E5484D;
+  --crystal:#F5F5F5; --muted:#9CA3AF; --dim:#8E8E93; --dim2:#6E6E73;
+  --danger:#E5484D;
 }
 *{ margin:0; padding:0; box-sizing:border-box; }
 html,body{ height:100%; }
@@ -33,18 +33,12 @@ button{ font-family:inherit; cursor:pointer; }
 input,textarea{ font-family:inherit; }
 .hidden{ display:none !important; }
 
-#bg{
-  position:fixed; inset:0; pointer-events:none; z-index:0;
-  background:
-    radial-gradient(900px 520px at 10% -12%, rgba(0,242,254,.10), transparent 62%),
-    radial-gradient(820px 520px at 92% 112%, rgba(139,124,255,.10), transparent 62%),
-    radial-gradient(600px 400px at 50% 50%, rgba(0,255,198,.025), transparent 70%);
-}
+#bg{ display:none; }
 ::-webkit-scrollbar{ width:10px; height:10px; }
 ::-webkit-scrollbar-track{ background:transparent; }
-::-webkit-scrollbar-thumb{ background:#252833; border-radius:20px; border:2px solid var(--obsidian); }
-::-webkit-scrollbar-thumb:hover{ background:#343948; }
-*{ scrollbar-width:thin; scrollbar-color:#252833 transparent; }
+::-webkit-scrollbar-thumb{ background:#262626; border-radius:20px; border:2px solid var(--obsidian); }
+::-webkit-scrollbar-thumb:hover{ background:#3A3A3A; }
+*{ scrollbar-width:thin; scrollbar-color:#262626 transparent; }
 
 /* ─── LAYOUT ─── */
 #app{ position:relative; z-index:1; display:flex; height:100vh; height:100dvh; }
@@ -52,10 +46,8 @@ input,textarea{ font-family:inherit; }
 /* Sidebar */
 #sidebar{
   width:280px; flex:0 0 280px;
-  background:rgba(17,19,25,.86);
-  backdrop-filter:blur(22px);
-  -webkit-backdrop-filter:blur(22px);
-  border-right:1px solid #21242E;
+  background:#000000;
+  border-right:1px solid #262626;
   display:flex; flex-direction:column;
   z-index:60;
   transition:transform .3s cubic-bezier(.4,0,.2,1);
@@ -75,30 +67,25 @@ input,textarea{ font-family:inherit; }
 }
 .side-brand{
   padding:16px; display:flex; align-items:center; gap:12px;
-  border-bottom:1px solid #1D2029;
+  border-bottom:1px solid #262626;
 }
 /* Tap-outside backdrop for the mobile drawer (hidden on desktop; the
    mobile media query shows it only while the drawer is open). */
 #scrim{ display:none; }
 /* Sidebar close (X) — hidden on desktop, shown on mobile inside the drawer. */
 .side-close{ display:none; width:34px; height:34px; margin-left:auto; flex:0 0 34px;
-  place-items:center; border-radius:10px; border:1px solid #2A2D37; background:#1C1F27;
+  place-items:center; border-radius:10px; border:1px solid #2A2A2A; background:#1C1C1E;
   color:#9CA3AF; cursor:pointer; }
-.side-close:active{ background:#252833; color:#F3F4F6; }
+.side-close:active{ background:#262626; color:#F3F4F6; }
 .side-brand__logo{
-  width:42px; height:42px; border-radius:13px;
-  display:grid; place-items:center;
-  background:linear-gradient(135deg, rgba(0,242,254,.20), rgba(139,124,255,.20));
-  border:1px solid rgba(0,242,254,.3);
-  box-shadow:0 0 22px -6px rgba(0,242,254,.6);
-  font-size:22px;
+  width:42px; height:42px; flex:0 0 42px;
+  border-radius:50%; object-fit:cover;
+  border:1px solid #262626; background:#000000;
 }
 .side-brand__meta{ flex:1; min-width:0; }
 .side-brand__name{
   font-size:15px; font-weight:800; letter-spacing:-.02em;
-  background:linear-gradient(100deg,#00F2FE,#00FFC6,#8B7CFF);
-  -webkit-background-clip:text; background-clip:text;
-  -webkit-text-fill-color:transparent;
+  color:#F5F5F5;
 }
 .side-brand__tag{
   font-size:9.6px; color:var(--dim2);
@@ -110,15 +97,14 @@ input,textarea{ font-family:inherit; }
   display:flex; align-items:center; gap:10px;
   width:calc(100% - 28px); margin:14px 14px 10px;
   padding:11px 14px; border-radius:13px; cursor:pointer;
-  background:linear-gradient(135deg, rgba(0,242,254,.14), rgba(139,124,255,.14));
-  border:1px solid rgba(0,242,254,.28);
-  color:#EAF9FF; font-weight:600; font-size:13.5px;
+  background:#1C1C1E;
+  border:1px solid #2A2A2A;
+  color:#F5F5F5; font-weight:600; font-size:13.5px;
   transition:all .22s ease;
 }
 .new-btn:hover{
-  background:linear-gradient(135deg, rgba(0,242,254,.24), rgba(139,124,255,.24));
-  border-color:rgba(0,242,254,.5);
-  box-shadow:0 0 26px -8px rgba(0,242,254,.7);
+  background:#262626;
+  border-color:#3A3A3A;
 }
 
 .side-list{
@@ -132,11 +118,11 @@ input,textarea{ font-family:inherit; }
   transition:all .18s ease;
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
 }
-.hist-item:hover{ background:#1A1D25; color:var(--crystal); }
+.hist-item:hover{ background:#1C1C1E; color:var(--crystal); }
 .hist-item.active{
-  background:linear-gradient(90deg, rgba(0,242,254,.13), rgba(139,124,255,.05));
-  border-color:rgba(0,242,254,.24);
-  color:#EAF9FF;
+  background:#1C1C1E;
+  border-color:#2A2A2A;
+  color:#F5F5F5;
 }
 .hist-item .txt{ flex:1; overflow:hidden; text-overflow:ellipsis; }
 .hist-item .del{
@@ -149,7 +135,7 @@ input,textarea{ font-family:inherit; }
 
 .side-footer{
   padding:12px 14px;
-  border-top:1px solid #1D2029;
+  border-top:1px solid #262626;
   font-size:10.6px;
   color:var(--dim2);
   letter-spacing:.06em;
@@ -167,9 +153,8 @@ input,textarea{ font-family:inherit; }
   height:62px; flex:0 0 62px;
   display:flex; align-items:center; gap:12px;
   padding:0 16px;
-  border-bottom:1px solid #1D2029;
-  background:rgba(13,14,18,.72);
-  backdrop-filter:blur(18px);
+  border-bottom:1px solid #262626;
+  background:#000000;
   position:relative; z-index:40;
 }
 .icon-btn{
@@ -179,25 +164,25 @@ input,textarea{ font-family:inherit; }
   color:var(--muted); cursor:pointer;
   transition:all .2s ease;
 }
-.icon-btn:hover{ background:#1A1D25; color:var(--crystal); border-color:#262A35; }
+.icon-btn:hover{ background:#1C1C1E; color:var(--crystal); border-color:#262626; }
 .council-badge{
   display:flex; align-items:center; gap:8px;
   padding:7px 12px;
-  background:linear-gradient(135deg, rgba(0,242,254,.10), rgba(139,124,255,.10));
-  border:1px solid rgba(0,242,254,.24);
+  background:#111111;
+  border:1px solid #2A2A2A;
   border-radius:11px;
   font-size:13px; font-weight:600; color:var(--crystal);
 }
 .council-badge .pulse{
   width:7px; height:7px; border-radius:50%;
-  background:var(--mint);
-  box-shadow:0 0 10px var(--mint);
+  background:var(--accent);
   animation:pulse 2s infinite;
 }
+.council-badge .count:empty{ display:none; }
 @keyframes pulse{ 0%,100%{opacity:1} 50%{opacity:.4} }
 .council-badge .count{
-  background:rgba(0,242,254,.20);
-  color:var(--cyan);
+  background:#1C1C1E;
+  color:#F5F5F5;
   padding:1px 7px; border-radius:6px;
   font-size:10.5px; font-weight:700;
   margin-left:4px;
@@ -225,15 +210,16 @@ input,textarea{ font-family:inherit; }
 }
 .welcome-orb{
   width:92px; height:92px; margin:0 auto 20px;
-  border-radius:28px;
+  border-radius:50%;
   display:grid; place-items:center;
-  background:linear-gradient(135deg, rgba(0,242,254,.22), rgba(139,124,255,.22));
-  border:1px solid rgba(0,242,254,.35);
-  box-shadow:
-    0 0 60px -12px rgba(0,242,254,.7),
-    inset 0 0 40px -12px rgba(139,124,255,.4);
-  font-size:42px;
+  background:#000000;
+  border:1px solid #262626;
+  font-size:42px; color:#9CA3AF;
   animation:float 4s ease-in-out infinite;
+  overflow:hidden;
+}
+.welcome-orb img{
+  width:100%; height:100%; object-fit:cover; border-radius:50%;
 }
 @keyframes float{
   0%,100%{ transform:translateY(0); }
@@ -245,12 +231,10 @@ input,textarea{ font-family:inherit; }
   margin-bottom:10px;
 }
 .welcome h1 .grad{
-  background:linear-gradient(100deg,#00F2FE,#00FFC6,#8B7CFF);
-  -webkit-background-clip:text; background-clip:text;
-  -webkit-text-fill-color:transparent;
+  color:#F5F5F5;
 }
 .welcome p{
-  font-size:14px; color:#8A91A0;
+  font-size:14px; color:#9CA3AF;
   line-height:1.65; max-width:520px;
   margin:0 auto 32px;
 }
@@ -266,23 +250,22 @@ input,textarea{ font-family:inherit; }
 .council-card{
   padding:14px;
   border-radius:14px;
-  background:rgba(22,24,30,.6);
-  border:1px solid #262A35;
+  background:#111111;
+  border:1px solid #262626;
   text-align:left;
   transition:all .25s ease;
 }
 .council-card:hover{
-  border-color:rgba(0,242,254,.4);
+  border-color:#3A3A3A;
   transform:translateY(-2px);
-  box-shadow:0 18px 40px -22px rgba(0,242,254,.7);
 }
-.council-card__icon{ font-size:22px; margin-bottom:6px; }
+.council-card__icon{ font-size:22px; margin-bottom:6px; color:#9CA3AF; font-weight:700; }
 .council-card__name{
   font-size:13px; font-weight:700;
   color:var(--crystal); margin-bottom:3px;
 }
 .council-card__role{
-  font-size:11.2px; color:#7C8393; line-height:1.5;
+  font-size:11.2px; color:#8E8E93; line-height:1.5;
 }
 
 /* Suggestions */
@@ -296,22 +279,21 @@ input,textarea{ font-family:inherit; }
 .sugg{
   text-align:left; padding:14px 15px;
   border-radius:15px; cursor:pointer;
-  background:rgba(22,24,30,.7);
-  border:1px solid #262A35;
+  background:#111111;
+  border:1px solid #262626;
   transition:all .22s ease;
   color:#D6DAE3;
 }
 .sugg:hover{
-  border-color:rgba(0,242,254,.4);
-  background:rgba(28,31,39,.95);
+  border-color:#3A3A3A;
+  background:#1C1C1E;
   transform:translateY(-2px);
-  box-shadow:0 18px 40px -22px rgba(0,242,254,.8);
 }
 .sugg .st{
   font-size:13.2px; font-weight:600;
   color:var(--crystal); margin-bottom:4px;
 }
-.sugg .sd{ font-size:11.8px; color:#7C8393; line-height:1.5; }
+.sugg .sd{ font-size:11.8px; color:#8E8E93; line-height:1.5; }
 
 /* Messages */
 .msg{ margin-bottom:26px; animation:msgIn .45s cubic-bezier(.16,1,.3,1) both; }
@@ -326,12 +308,11 @@ input,textarea{ font-family:inherit; }
 .user-bubble{
   max-width:82%; padding:13px 18px;
   border-radius:18px 18px 4px 18px;
-  background:linear-gradient(135deg, rgba(0,242,254,.15), rgba(139,124,255,.10));
-  border:1px solid rgba(0,242,254,.25);
+  background:#7F1D1D;
+  border:1px solid #991B1B;
   color:var(--crystal); font-size:14.6px;
   line-height:1.68; white-space:pre-wrap;
   word-break:break-word;
-  box-shadow:0 10px 30px -18px rgba(0,242,254,.6);
 }
 
 /* Council accordion */
@@ -339,17 +320,16 @@ input,textarea{ font-family:inherit; }
   display:flex; align-items:center; gap:10px;
   padding:11px 14px;
   border-radius:14px;
-  background:linear-gradient(180deg, rgba(28,31,39,.72), rgba(22,24,30,.55));
-  border:1px solid #262A35;
+  background:#111111;
+  border:1px solid #262626;
   cursor:pointer;
   margin-bottom:14px;
   transition:all .25s ease;
   user-select:none;
 }
-.council-toggle:hover{ border-color:rgba(0,242,254,.35); }
+.council-toggle:hover{ border-color:#3A3A3A; }
 .council-toggle.open{
-  border-color:rgba(0,242,254,.4);
-  box-shadow:0 0 30px -14px rgba(0,242,254,.7);
+  border-color:#3A3A3A;
 }
 .council-toggle__orbs{
   display:flex; gap:-4px;
@@ -357,11 +337,10 @@ input,textarea{ font-family:inherit; }
 .council-orb{
   width:22px; height:22px; border-radius:50%;
   display:grid; place-items:center;
-  font-size:11px;
-  background:linear-gradient(135deg, rgba(0,242,254,.3), rgba(139,124,255,.3));
+  font-size:10px; font-weight:700; color:#9CA3AF;
+  background:#1C1C1E;
   border:1.5px solid var(--obsidian);
   margin-left:-6px;
-  box-shadow:0 0 8px rgba(0,242,254,.4);
 }
 .council-orb:first-child{ margin-left:0; }
 .council-toggle__title{
@@ -369,7 +348,7 @@ input,textarea{ font-family:inherit; }
   color:#D6DAE3;
 }
 .council-toggle__status{
-  font-size:11px; color:#7C8393;
+  font-size:11px; color:#8E8E93;
   font-weight:500;
 }
 .council-toggle__chev{
@@ -392,16 +371,16 @@ input,textarea{ font-family:inherit; }
 .council-inner{
   padding:14px;
   border-radius:0 0 14px 14px;
-  background:rgba(17,19,25,.72);
-  border:1px solid #262A35;
+  background:#0A0A0A;
+  border:1px solid #262626;
   border-top:none;
   display:flex; flex-direction:column; gap:10px;
 }
 .model-resp{
   padding:11px 13px;
   border-radius:11px;
-  background:rgba(22,24,30,.6);
-  border:1px solid #21242E;
+  background:#111111;
+  border:1px solid #262626;
   animation:stepIn .35s ease both;
 }
 @keyframes stepIn{
@@ -413,7 +392,7 @@ input,textarea{ font-family:inherit; }
   margin-bottom:7px;
   font-size:11.5px;
 }
-.model-resp__icon{ font-size:14px; }
+.model-resp__icon{ font-size:14px; font-weight:700; color:#9CA3AF; }
 .model-resp__name{
   font-weight:700; color:#D6DAE3;
   letter-spacing:.02em;
@@ -431,27 +410,26 @@ input,textarea{ font-family:inherit; }
   padding-right:6px;
 }
 .model-resp.failed{
-  border-color:rgba(255,107,129,.3);
-  background:rgba(255,107,129,.05);
+  border-color:rgba(229,72,77,.3);
+  background:rgba(229,72,77,.05);
 }
 .model-resp.failed .model-resp__body{
-  color:#FF8296; font-size:12.4px;
+  color:#F87171; font-size:12.4px;
 }
 
 /* Final answer */
 .final-answer{
   padding:18px 20px;
   border-radius:16px;
-  background:linear-gradient(180deg, rgba(0,242,254,.05), rgba(139,124,255,.03));
-  border:1px solid rgba(0,242,254,.28);
-  box-shadow:0 20px 50px -25px rgba(0,242,254,.6);
+  background:#111111;
+  border:1px solid #262626;
   position:relative;
   overflow:hidden;
 }
 .final-answer::before{
   content:'';
   position:absolute; top:0; left:0; right:0; height:2px;
-  background:linear-gradient(90deg, #00F2FE, #00FFC6, #8B7CFF);
+  background:var(--accent);
 }
 .final-answer__head{
   display:flex; align-items:center; gap:8px;
@@ -460,7 +438,7 @@ input,textarea{ font-family:inherit; }
   font-weight:700;
   letter-spacing:.1em;
   text-transform:uppercase;
-  color:var(--cyan);
+  color:#F5F5F5;
 }
 .final-answer__head svg{ width:14px; height:14px; }
 
@@ -472,24 +450,28 @@ input,textarea{ font-family:inherit; }
 }
 .typing-avatar{
   width:40px; height:40px; flex:0 0 40px;
-  border-radius:13px;
+  border-radius:50%;
   display:grid; place-items:center;
-  background:linear-gradient(135deg, rgba(0,242,254,.2), rgba(139,124,255,.2));
-  border:1px solid rgba(0,242,254,.3);
+  background:#000000;
+  border:1px solid #262626;
   font-size:20px;
   animation:float 2s ease-in-out infinite;
+  overflow:hidden;
+}
+.typing-avatar img{
+  width:100%; height:100%; object-fit:cover; border-radius:50%;
 }
 .typing-dots{
   display:flex; gap:5px;
   padding:12px 16px;
   border-radius:14px;
   background:rgba(22,24,30,.7);
-  border:1px solid #262A35;
+  border:1px solid #262626;
   align-self:center;
 }
 .typing-dots span{
   width:7px; height:7px; border-radius:50%;
-  background:linear-gradient(135deg, #00F2FE, #8B7CFF);
+  background:#8E8E93;
   animation:bounce 1.4s infinite;
 }
 .typing-dots span:nth-child(2){ animation-delay:.2s; }
@@ -518,18 +500,18 @@ input,textarea{ font-family:inherit; }
 .prose h4{ font-size:14.6px; }
 .prose strong{ color:#FFFFFF; font-weight:700; }
 .prose em{ color:#D6DAE3; }
-.prose a{ color:#4FD8FE; text-decoration:none; border-bottom:1px solid rgba(79,216,254,.35); }
-.prose a:hover{ border-bottom-color:#4FD8FE; }
+.prose a{ color:#F5F5F5; text-decoration:none; border-bottom:1px solid #525252; }
+.prose a:hover{ border-bottom-color:#F5F5F5; }
 .prose ul,.prose ol{ margin:0 0 13px; padding-left:22px; }
 .prose li{ margin-bottom:6px; }
-.prose ul li::marker{ color:var(--cyan); }
-.prose ol li::marker{ color:var(--purple); font-weight:600; }
+.prose ul li::marker{ color:#8E8E93; }
+.prose ol li::marker{ color:#9CA3AF; font-weight:600; }
 .prose blockquote{
   margin:14px 0; padding:10px 16px;
-  border-left:3px solid var(--cyan);
-  background:rgba(0,242,254,.05);
+  border-left:3px solid #3A3A3A;
+  background:#111111;
   border-radius:0 10px 10px 0;
-  color:#C3C9D4;
+  color:#D4D4D4;
 }
 .prose hr{ border:none; border-top:1px solid var(--line); margin:20px 0; }
 .prose table{
@@ -546,36 +528,36 @@ input,textarea{ font-family:inherit; }
 }
 .prose td{
   padding:9px 12px;
-  border-bottom:1px solid #21242E;
-  color:#C3C9D4;
+  border-bottom:1px solid #262626;
+  color:#D4D4D4;
 }
 .prose tr:last-child td{ border-bottom:none; }
 .prose :not(pre) > code{
   font-family:'JetBrains Mono',monospace;
   font-size:12.8px;
-  background:rgba(0,242,254,.09);
-  color:#7DE9FF;
+  background:#1C1C1E;
+  color:#E5E5E5;
   padding:2px 6px; border-radius:6px;
-  border:1px solid rgba(0,242,254,.16);
+  border:1px solid #2A2A2A;
 }
 .code-block{
   margin:15px 0;
   border-radius:13px;
   overflow:hidden;
-  border:1px solid #262A35;
-  background:#0F1117;
+  border:1px solid #262626;
+  background:#0A0A0A;
 }
 .code-bar{
   display:flex; align-items:center; justify-content:space-between;
   padding:8px 12px;
   background:var(--surface);
-  border-bottom:1px solid #262A35;
+  border-bottom:1px solid #262626;
 }
 .code-lang{
   font-family:'JetBrains Mono',monospace;
   font-size:11px; font-weight:600;
   letter-spacing:.1em; text-transform:uppercase;
-  color:#7C8393;
+  color:#8E8E93;
 }
 .copy-btn{
   display:flex; align-items:center; gap:6px;
@@ -586,16 +568,16 @@ input,textarea{ font-family:inherit; }
   font-size:11.4px; font-weight:600;
   transition:all .2s ease;
 }
-.copy-btn:hover{ background:#22262F; color:var(--crystal); }
+.copy-btn:hover{ background:#262626; color:var(--crystal); }
 .copy-btn.copied{
-  color:var(--cyan);
-  border-color:rgba(0,242,254,.45);
-  background:rgba(0,242,254,.09);
+  color:var(--accent);
+  border-color:rgba(229,72,77,.45);
+  background:rgba(229,72,77,.08);
 }
 .code-block pre{
   margin:0; padding:14px 16px;
   overflow-x:auto;
-  background:#0F1117 !important;
+  background:#0A0A0A !important;
 }
 .code-block pre code{
   font-family:'JetBrains Mono',monospace;
@@ -612,7 +594,7 @@ input,textarea{ font-family:inherit; }
   display:flex; align-items:center; gap:12px;
   margin-top:12px;
   padding-top:12px;
-  border-top:1px solid rgba(42,45,55,.7);
+  border-top:1px solid #262626;
   font-size:10.6px;
   color:var(--dim2);
   font-family:'JetBrains Mono',monospace;
@@ -627,14 +609,12 @@ input,textarea{ font-family:inherit; }
 #composer-wrap{
   flex:0 0 auto;
   padding:8px 20px 14px;
-  background:linear-gradient(180deg, rgba(13,14,18,0), rgba(13,14,18,.92) 42%);
+  background:#000000;
   position:relative; z-index:30;
 }
 #composer{
   max-width:880px; margin:0 auto;
-  background:rgba(22,24,30,.88);
-  backdrop-filter:blur(22px) saturate(150%);
-  -webkit-backdrop-filter:blur(22px) saturate(150%);
+  background:#111111;
   border:1px solid var(--line);
   border-radius:22px;
   padding:11px 12px 9px;
@@ -642,8 +622,8 @@ input,textarea{ font-family:inherit; }
   box-shadow:0 24px 60px -30px rgba(0,0,0,.95);
 }
 #composer:focus-within{
-  border-color:rgba(0,242,254,.42);
-  box-shadow:0 24px 70px -30px rgba(0,0,0,.95), 0 0 0 4px rgba(0,242,254,.07);
+  border-color:#525252;
+  box-shadow:0 24px 70px -30px rgba(0,0,0,.95);
 }
 #input{
   width:100%; resize:none;
@@ -671,14 +651,13 @@ input,textarea{ font-family:inherit; }
   width:38px; height:38px;
   border-radius:12px;
   border:none;
-  color:#04121A;
-  background:linear-gradient(135deg,#00F2FE,#8B7CFF);
-  box-shadow:0 8px 24px -10px rgba(0,242,254,.95);
+  color:#FFFFFF;
+  background:var(--accent);
   transition:all .2s ease;
 }
 .send-btn:hover:not(:disabled){
   transform:translateY(-1px) scale(1.04);
-  box-shadow:0 12px 30px -10px rgba(139,124,255,.95);
+  background:#C93A3F;
 }
 .send-btn:disabled{
   opacity:.32; cursor:not-allowed;
@@ -694,7 +673,7 @@ input,textarea{ font-family:inherit; }
 .toast{
   position:fixed; bottom:26px; left:50%;
   transform:translateX(-50%) translateY(20px);
-  background:rgba(28,31,39,.98);
+  background:#1C1C1E;
   border:1px solid var(--line);
   color:var(--crystal);
   padding:11px 18px;
@@ -707,7 +686,7 @@ input,textarea{ font-family:inherit; }
   max-width:90vw;
 }
 .toast.show{ opacity:1; transform:translateX(-50%) translateY(0); }
-.toast.err{ border-color:rgba(255,107,129,.45); }
+.toast.err{ border-color:rgba(229,72,77,.45); }
 
 /* Mobile */
 @media(max-width:520px){
@@ -722,7 +701,7 @@ input,textarea{ font-family:inherit; }
 /* ─── Doom dashboard: nav, panels, key gate ─── */
 .nav-section{
   padding:2px 14px 10px;
-  border-bottom:1px solid #1D2029;
+  border-bottom:1px solid #262626;
   display:flex; flex-direction:column; gap:4px;
 }
 .nav-btn{
@@ -732,22 +711,33 @@ input,textarea{ font-family:inherit; }
   color:#B7BDC9; font-size:13px; font-weight:600;
   text-align:left; transition:all .18s ease;
 }
-.nav-btn:hover{ background:#1A1D25; color:var(--crystal); }
+.nav-btn:hover{ background:#1C1C1E; color:var(--crystal); }
 .nav-btn.active{
-  background:linear-gradient(90deg, rgba(0,242,254,.13), rgba(139,124,255,.05));
-  border-color:rgba(0,242,254,.24);
-  color:#EAF9FF;
+  background:#1C1C1E;
+  border-color:#2A2A2A;
+  color:#FFFFFF;
+  box-shadow:inset 2px 0 0 var(--accent);
 }
 .nav-btn .nav-sub{
   margin-left:auto; font-size:10px; font-weight:500;
   color:var(--dim2); letter-spacing:.02em;
+}
+.nav-label{
+  font-size:10px; letter-spacing:.14em; text-transform:uppercase;
+  color:#8E8E93; font-weight:700; padding:10px 12px 2px;
+}
+.nav-btn svg{ width:16px; height:16px; flex:0 0 16px; color:#8E8E93; }
+.nav-btn.active svg{ color:#F5F5F5; }
+.side-list-label{
+  padding:8px 22px 4px; font-size:10px; letter-spacing:.14em;
+  text-transform:uppercase; color:#8E8E93; font-weight:700;
 }
 .doom-status{
   font-size:11px; color:var(--muted);
   font-family:'JetBrains Mono',monospace;
   line-height:1.7; margin-bottom:6px;
 }
-.doom-status .ok{ color:var(--mint); }
+.doom-status .ok{ color:var(--accent); }
 .doom-status .bad{ color:var(--danger); }
 
 #panels{
@@ -767,7 +757,7 @@ input,textarea{ font-family:inherit; }
   font-size:15px; font-weight:700; margin:22px 0 10px;
 }
 .panel-note{
-  font-size:13px; color:#8A91A0; line-height:1.65;
+  font-size:13px; color:#9CA3AF; line-height:1.65;
   margin-bottom:16px;
 }
 .panel-row{ display:flex; gap:8px; flex-wrap:wrap; margin:10px 0; }
@@ -782,69 +772,63 @@ input,textarea{ font-family:inherit; }
   font-size:14px; line-height:1.5;
   outline:none; transition:border-color .2s;
 }
-.field:focus{ border-color:rgba(0,242,254,.45); }
+.field:focus{ border-color:#525252; }
 .field::placeholder{ color:var(--dim2); }
 .btn-primary{
-  padding:10px 18px; border-radius:12px; border:none;
-  background:linear-gradient(135deg,#00F2FE,#8B7CFF);
-  color:#04121A; font-weight:700; font-size:13.5px;
+  padding:10px 18px; border-radius:12px; border:1px solid #3A3A3A;
+  background:#262626;
+  color:#FFFFFF; font-weight:700; font-size:13.5px;
   transition:all .2s ease;
 }
-.btn-primary:hover:not(:disabled){ transform:translateY(-1px); box-shadow:0 10px 26px -10px rgba(139,124,255,.9); }
+.btn-primary:hover:not(:disabled){ transform:translateY(-1px); background:#333333; }
 .btn-primary:disabled{ opacity:.4; cursor:not-allowed; }
 .btn-ghost{
   padding:10px 16px; border-radius:12px;
   background:var(--surface-2); border:1px solid var(--line);
   color:var(--muted); font-weight:600; font-size:13.5px;
 }
-.btn-ghost:hover{ color:var(--crystal); border-color:#343948; }
+.btn-ghost:hover{ color:var(--crystal); border-color:#3A3A3A; }
 .panel-status{
   font-size:13px; color:var(--muted);
   min-height:20px; margin:8px 0; line-height:1.6;
 }
-.panel-status.err{ color:#FF8296; }
-.panel-status.ok{ color:var(--mint); }
+.panel-status.err{ color:#F87171; }
+.panel-status.ok{ color:#E5E5E5; }
 .result-list{ display:flex; flex-direction:column; gap:8px; margin:12px 0; }
 .mail-item, .login-row{
   padding:12px 14px; border-radius:12px;
-  background:rgba(22,24,30,.7);
-  border:1px solid #262A35;
+  background:#111111;
+  border:1px solid #262626;
   font-size:13px; line-height:1.6;
 }
 .mail-item__from{ font-weight:700; color:var(--crystal); }
 .mail-item__subj{ color:#D6DAE3; }
 .mail-item__meta{ font-size:11px; color:var(--dim2); font-family:'JetBrains Mono',monospace; }
-.mail-item__snip{ color:#8A91A0; font-size:12.5px; }
+.mail-item__snip{ color:#9CA3AF; font-size:12.5px; }
 .login-row{
   display:flex; align-items:center; gap:10px;
 }
 .login-row .lr-site{ font-weight:700; color:var(--crystal); }
-.login-row .lr-email{ color:#8A91A0; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.login-row .lr-email{ color:#9CA3AF; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .login-row .forget-btn{
   padding:6px 12px; border-radius:9px;
-  background:transparent; border:1px solid rgba(255,107,129,.4);
-  color:#FF8296; font-size:12px; font-weight:600;
+  background:transparent; border:1px solid #3A3A3A;
+  color:#F5F5F5; font-size:12px; font-weight:600;
 }
-.login-row .forget-btn:hover{ background:rgba(255,107,129,.1); }
-.confirm-line{
-  display:flex; align-items:center; gap:8px;
-  font-size:13px; color:#B7BDC9; margin:10px 0;
-  cursor:pointer;
-}
-.confirm-line input{ width:16px; height:16px; accent-color:#00F2FE; }
+.login-row .forget-btn:hover{ background:#1C1C1E; }
 .panel-result{
   margin-top:14px; padding:16px 18px;
   border-radius:14px;
-  background:rgba(22,24,30,.7);
-  border:1px solid #262A35;
+  background:#111111;
+  border:1px solid #262626;
 }
 .panel-result:empty{ display:none; }
 .code-pill{
   font-family:'JetBrains Mono',monospace;
   font-size:16px; font-weight:700; letter-spacing:.18em;
-  background:rgba(0,255,198,.1);
-  border:1px solid rgba(0,255,198,.4);
-  color:var(--mint);
+  background:#1C1C1E;
+  border:1px solid #3A3A3A;
+  color:#FFFFFF;
   padding:8px 16px; border-radius:10px;
   display:inline-block; margin:6px 0;
 }
@@ -853,7 +837,7 @@ input,textarea{ font-family:inherit; }
 #keyGate{
   position:fixed; inset:0; z-index:1000;
   display:grid; place-items:center;
-  background:rgba(10,11,14,.92);
+  background:rgba(0,0,0,.92);
   backdrop-filter:blur(10px);
   padding:20px;
 }
@@ -862,24 +846,76 @@ input,textarea{ font-family:inherit; }
   padding:32px 26px;
   border-radius:22px;
   background:var(--surface);
-  border:1px solid rgba(0,242,254,.3);
-  box-shadow:0 30px 80px -20px rgba(0,0,0,.95), 0 0 60px -20px rgba(0,242,254,.5);
+  border:1px solid #2A2A2A;
+  box-shadow:0 30px 80px -20px rgba(0,0,0,.95);
   animation:fadeUp .5s ease both;
 }
 .gate-orb{
   width:72px; height:72px; margin:0 auto 16px;
-  border-radius:20px; display:grid; place-items:center;
-  background:linear-gradient(135deg, rgba(0,242,254,.22), rgba(139,124,255,.22));
-  border:1px solid rgba(0,242,254,.35);
+  border-radius:50%; display:grid; place-items:center;
+  background:#000000;
+  border:1px solid #262626;
   font-size:32px;
+  overflow:hidden;
+}
+.gate-orb img{
+  width:100%; height:100%; object-fit:cover; border-radius:50%;
 }
 .gate-card h1{
   font-size:26px; font-weight:800; letter-spacing:-.02em;
   margin-bottom:10px;
 }
-.gate-card p{ font-size:13.5px; color:#8A91A0; line-height:1.65; margin-bottom:14px; }
+.gate-card p{ font-size:13.5px; color:#9CA3AF; line-height:1.65; margin-bottom:14px; }
 .gate-btn{ width:100%; margin-top:8px; }
 .gate-hint{ font-size:11.5px !important; color:var(--dim2) !important; margin-top:14px !important; }
+
+/* Approval card — Muse-style, minimal black. */
+#approvalOverlay{
+  position:fixed; inset:0; z-index:1001;
+  display:grid; place-items:center;
+  background:rgba(0,0,0,.7);
+  padding:20px;
+}
+.approval-card{
+  width:100%; max-width:420px;
+  background:#111111;
+  border:1px solid #2A2A2A;
+  border-radius:16px;
+  padding:22px;
+  animation:fadeUp .3s ease both;
+}
+.approval-card h2{
+  font-size:17px; font-weight:700; color:#F5F5F5;
+  margin-bottom:12px; line-height:1.4;
+}
+.approval-lines{
+  display:flex; flex-direction:column; gap:10px;
+  margin-bottom:18px;
+  font-size:13.5px; line-height:1.6; color:#D4D4D4;
+  word-break:break-word;
+}
+.approval-lines .al-label{
+  display:block; font-size:11px; font-weight:700;
+  text-transform:uppercase; letter-spacing:.1em; color:#8E8E93;
+}
+.approval-actions{ display:flex; gap:10px; }
+.btn-allow{
+  flex:1; padding:11px 18px; border-radius:12px; border:none;
+  background:#FFFFFF; color:#000000; font-weight:700; font-size:14px; cursor:pointer;
+}
+.btn-allow:hover{ background:#E5E5E5; }
+.btn-deny{
+  flex:1; padding:11px 18px; border-radius:12px;
+  background:transparent; border:1px solid #3A3A3A;
+  color:#F5F5F5; font-weight:600; font-size:14px; cursor:pointer;
+}
+.btn-deny:hover{ background:#1C1C1E; }
+
+/* Two-tap arm state (replaces the native dialog, which webviews dismiss). */
+.icon-btn.armed, .btn-ghost.armed, .login-row .forget-btn.armed{
+  background:var(--accent) !important; border-color:var(--accent) !important;
+  color:#FFFFFF !important;
+}
 
 @media (prefers-reduced-motion: reduce){
   *{ animation-duration:.001ms !important; transition-duration:.001ms !important; }
@@ -894,9 +930,9 @@ input,textarea{ font-family:inherit; }
   <!-- Sidebar -->
   <aside id="sidebar">
     <div class="side-brand">
-      <div class="side-brand__logo">💀</div>
+      <img class="side-brand__logo" src="./doom-avatar.webp" alt="doom" />
       <div class="side-brand__meta">
-        <div class="side-brand__name">Doom</div>
+        <div class="side-brand__name">doom</div>
         <div class="side-brand__tag">Anu Council · Personal AI</div>
       </div>
       <button class="side-close" id="sideCloseBtn" type="button" title="Close menu" aria-label="Close menu">
@@ -911,13 +947,17 @@ input,textarea{ font-family:inherit; }
 
     <!-- Doom dashboard nav -->
     <div class="nav-section">
-      <button class="nav-btn active" data-view="council">💬 <span>Council Chat</span></button>
-      <button class="nav-btn" data-view="doom">💀 <span>Doom Chat</span></button>
-      <button class="nav-btn" data-view="gmail">📧 <span>Gmail</span><span class="nav-sub">mail · codes</span></button>
-      <button class="nav-btn" data-view="browser">🌐 <span>Browser</span><span class="nav-sub">worker · Bing</span></button>
-      <button class="nav-btn" data-view="logins">🔐 <span>Logins</span><span class="nav-sub">encrypted vault</span></button>
+      <div class="nav-label">Chats</div>
+      <button class="nav-btn active" data-view="council"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> <span>Council Chat</span></button>
+      <button class="nav-btn" data-view="doom"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> <span>Doom Chat</span></button>
+      <div class="nav-label">Doom</div>
+      <button class="nav-btn" data-view="gmail"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg> <span>Gmail</span><span class="nav-sub">mail · codes</span></button>
+      <button class="nav-btn" data-view="browser"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg> <span>Browser</span><span class="nav-sub">worker · Bing</span></button>
+      <button class="nav-btn" data-view="logins"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> <span>Logins</span><span class="nav-sub">encrypted vault</span></button>
+      <button class="nav-btn" data-view="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg> <span>Settings</span></button>
     </div>
 
+    <div class="side-list-label">History</div>
     <div class="side-list" id="historyList"></div>
 
     <div class="side-footer">
@@ -974,7 +1014,7 @@ input,textarea{ font-family:inherit; }
     <div id="panels" class="hidden">
       <!-- Gmail -->
       <section class="panel" id="panel-gmail">
-        <h2>📧 Gmail <span class="panel-sub">— ananid668@gmail.com</span></h2>
+        <h2>Gmail <span class="panel-sub">— ananid668@gmail.com</span></h2>
         <p class="panel-note">Read mail, find verification codes, search, and send — all through Doom. Sending always asks you to confirm first.</p>
         <div class="panel-row">
           <button class="btn-primary" id="gmailUnreadBtn" type="button">Unread mail</button>
@@ -989,11 +1029,10 @@ input,textarea{ font-family:inherit; }
           <button class="btn-primary" id="gmailCodeBtn" type="button">Get code</button>
         </div>
         <div class="result-list" id="gmailResults"></div>
-        <h3>✉️ Compose — መላክ</h3>
+        <h3>Compose — መላክ</h3>
         <input class="field" id="gmailTo" type="email" placeholder="To — email address" autocomplete="off" />
         <input class="field" id="gmailSubject" type="text" placeholder="Subject" autocomplete="off" />
         <textarea class="field" id="gmailBody" rows="4" placeholder="Message…"></textarea>
-        <label class="confirm-line"><input type="checkbox" id="gmailConfirm" /> I checked it — send this email</label>
         <div class="panel-row">
           <button class="btn-primary" id="gmailSendBtn" type="button">Send email</button>
         </div>
@@ -1002,7 +1041,7 @@ input,textarea{ font-family:inherit; }
 
       <!-- Browser -->
       <section class="panel hidden" id="panel-browser">
-        <h2>🌐 Browser <span class="panel-sub">— Playwright worker</span></h2>
+        <h2>Browser <span class="panel-sub">— Playwright worker</span></h2>
         <p class="panel-note">Doom opens a real browser and does the work. Google Search is blocked on the worker's IP — searches use Bing instead.</p>
         <input class="field" id="browserUrl" type="url" placeholder="URL (optional for searches) — https://…" autocomplete="off" />
         <textarea class="field" id="browserInstruction" rows="3" placeholder="What should the browser do? (e.g. search what is a web browser — or: open this page and summarize it)"></textarea>
@@ -1016,7 +1055,7 @@ input,textarea{ font-family:inherit; }
 
       <!-- Logins -->
       <section class="panel hidden" id="panel-logins">
-        <h2>🔐 Logins <span class="panel-sub">— encrypted vault</span></h2>
+        <h2>Logins <span class="panel-sub">— encrypted vault</span></h2>
         <p class="panel-note">Passwords are AES-GCM encrypted on the server — never stored plain, never shown back. Only the site and email are listed.</p>
         <input class="field" id="loginSite" type="text" placeholder="Site (e.g. udacity, instagram)" autocomplete="off" />
         <input class="field" id="loginEmail" type="text" placeholder="Email / username" autocomplete="off" />
@@ -1028,6 +1067,26 @@ input,textarea{ font-family:inherit; }
         <div class="panel-status" id="loginStatus"></div>
         <div class="result-list" id="loginResults"></div>
       </section>
+
+      <!-- Settings -->
+      <section class="panel hidden" id="panel-settings">
+        <h2>Settings</h2>
+        <p class="panel-note">Doom dashboard settings — for Anani only.</p>
+        <h3>Doom status</h3>
+        <div class="mail-item" id="settingsHealth">Checking Doom…</div>
+        <h3>Account</h3>
+        <div class="mail-item">
+          <div class="mail-item__from">Doom · Anu Council · v2.1</div>
+          <div class="mail-item__meta">Owner: ananid668@gmail.com</div>
+          <div class="mail-item__snip">Worker: https://anu-browser-worker--ananid668.replit.app</div>
+        </div>
+        <h3>Session</h3>
+        <div class="panel-row">
+          <button class="btn-primary" id="settingsLockBtn" type="button">Lock (forget owner key)</button>
+          <button class="btn-ghost" id="settingsClearBtn" type="button">Clear all conversations</button>
+        </div>
+        <div class="panel-status" id="settingsStatus"></div>
+      </section>
     </div>
   </div>
 </div>
@@ -1035,7 +1094,7 @@ input,textarea{ font-family:inherit; }
 <!-- Owner key gate -->
 <div id="keyGate" class="hidden">
   <div class="gate-card">
-    <div class="gate-orb">💀</div>
+    <div class="gate-orb"><img src="./doom-avatar.webp" alt="doom" /></div>
     <h1>Doom</h1>
     <p>For Anani only — ይህ ገጽ ለአናንያ ብቻ ነው።<br />Enter your owner key once. It stays in this browser tab only.</p>
     <input class="field" id="keyInput" type="password" placeholder="Owner key (COUNCIL_KEY)" autocomplete="off" />
@@ -1046,6 +1105,18 @@ input,textarea{ font-family:inherit; }
 </div>
 
 <div class="toast" id="toast"></div>
+
+<!-- Approval card (Muse-style Allow / Deny) -->
+<div id="approvalOverlay" class="hidden">
+  <div class="approval-card" role="dialog" aria-modal="true">
+    <h2 id="approvalTitle"></h2>
+    <div class="approval-lines" id="approvalLines"></div>
+    <div class="approval-actions">
+      <button class="btn-allow" id="approvalAllow" type="button">Allow</button>
+      <button class="btn-deny" id="approvalDeny" type="button">Deny</button>
+    </div>
+  </div>
+</div>
 
 <script>
 'use strict';
@@ -1060,10 +1131,10 @@ const DOOM_STORAGE_KEY = 'doom_history_v1';
 const STORAGE_KEY = 'anu_council_history_v1';
 
 const COUNCIL_INFO = [
-  { icon: '🧠', name: 'Master Reasoning', role: 'Deep logical analysis' },
-  { icon: '⚡', name: 'Fast Core',         role: 'Quick, direct answers' },
-  { icon: '📊', name: 'Logic Analyst',     role: 'Structured thinking' },
-  { icon: '🌐', name: 'Vision Scout',      role: 'Broad knowledge' }
+  { icon: 'M', name: 'Master Reasoning', role: 'Deep logical analysis' },
+  { icon: 'F', name: 'Fast Core',         role: 'Quick, direct answers' },
+  { icon: 'L', name: 'Logic Analyst',     role: 'Structured thinking' },
+  { icon: 'V', name: 'Vision Scout',      role: 'Broad knowledge' }
 ];
 
 const SUGGESTIONS = [
@@ -1080,7 +1151,7 @@ const state = {
   chats: [],
   currentChatId: null,
   sending: false,
-  view: 'council' // council | doom | gmail | browser | logins
+  view: 'council' // council | doom | gmail | browser | logins | settings
 };
 
 /* Doom chat state (separate history from Council) */
@@ -1346,7 +1417,7 @@ function renderWelcome() {
 
   const orb = document.createElement('div');
   orb.className = 'welcome-orb';
-  orb.textContent = '🧠';
+  orb.textContent = '✦';
 
   const h1 = document.createElement('h1');
   h1.innerHTML = 'Anu <span class="grad">Council</span>';
@@ -1459,7 +1530,7 @@ function buildCouncilNode(msg, opts) {
     const head = document.createElement('div');
     head.className = 'model-resp__head';
     head.innerHTML =
-      '<span class="model-resp__icon">' + (r.icon || '🤖') + '</span>' +
+      '<span class="model-resp__icon">' + escapeHtml(((r.name || 'M').trim().charAt(0) || 'M').toUpperCase()) + '</span>' +
       '<span class="model-resp__name">' + escapeHtml(r.name || 'Model') + '</span>' +
       '<span class="model-resp__time">' + (r.elapsed ? r.elapsed + 'ms' : '') + '</span>';
 
@@ -1471,7 +1542,7 @@ function buildCouncilNode(msg, opts) {
         ? r.response.slice(0, 500) + '…'
         : r.response;
     } else {
-      bodyEl.textContent = '❌ ' + (r.error || 'Failed');
+      bodyEl.textContent = 'Failed: ' + (r.error || 'Failed');
     }
 
     resp.appendChild(head);
@@ -1503,9 +1574,9 @@ function buildCouncilNode(msg, opts) {
     const meta = document.createElement('div');
     meta.className = 'meta-bar';
     meta.innerHTML =
-      '<span>⚡ ' + (msg.timing.phase1 || 0) + 'ms parallel</span>' +
-      '<span>🧠 ' + (msg.timing.phase2 || 0) + 'ms synthesis</span>' +
-      '<span>⏱ ' + (msg.timing.total || 0) + 'ms total</span>';
+      '<span>' + (msg.timing.phase1 || 0) + 'ms parallel</span>' +
+      '<span>' + (msg.timing.phase2 || 0) + 'ms synthesis</span>' +
+      '<span>' + (msg.timing.total || 0) + 'ms total</span>';
     finalEl.appendChild(meta);
   }
 
@@ -1531,7 +1602,7 @@ function showTyping() {
   el.className = 'typing';
   el.id = 'typingIndicator';
   el.innerHTML =
-    '<div class="typing-avatar">🧠</div>' +
+    '<div class="typing-avatar"><img src="./doom-avatar.webp" alt="" /></div>' +
     '<div class="typing-dots"><span></span><span></span><span></span></div>';
   $('messages').appendChild(el);
   const sc = $('scroll');
@@ -1690,8 +1761,17 @@ function wireEvents() {
   $('scrim').addEventListener('click', closeSidebar);
 
   $('clearBtn').addEventListener('click', () => {
+    const btn = $('clearBtn');
+    if (!btn.classList.contains('armed')) {
+      btn.classList.add('armed');
+      clearTimeout(btn._disarm);
+      btn._disarm = setTimeout(() => btn.classList.remove('armed'), 4000);
+      toast('Tap again to clear');
+      return;
+    }
+    clearTimeout(btn._disarm);
+    btn.classList.remove('armed');
     if (state.view === 'doom') {
-      if (!confirm('Delete all Doom conversations?')) return;
       doomState.chats = [];
       doomState.currentChatId = null;
       saveDoomHistory();
@@ -1700,7 +1780,6 @@ function wireEvents() {
       toast('Doom conversations cleared');
       return;
     }
-    if (!confirm('Delete all conversations?')) return;
     state.chats = [];
     state.currentChatId = null;
     saveHistory();
@@ -1725,10 +1804,11 @@ function wireEvents() {
    ═══════════════════════════════════════════════════════ */
 const VIEW_META = {
   council: { badge: 'Anu Council', count: '4 AI' },
-  doom:    { badge: 'Doom', count: '💀' },
-  gmail:   { badge: 'Gmail', count: '📧' },
-  browser: { badge: 'Browser', count: '🌐' },
-  logins:  { badge: 'Logins', count: '🔐' }
+  doom:    { badge: 'Doom', count: '' },
+  gmail:   { badge: 'Gmail', count: '' },
+  browser: { badge: 'Browser', count: '' },
+  logins:  { badge: 'Logins', count: '' },
+  settings:{ badge: 'Settings', count: '' }
 };
 
 function doomKey() {
@@ -1771,7 +1851,7 @@ function saveKeyFromGate() {
   $('keyInput').value = '';
   setStatus($('keyStatus'), '');
   hideGate();
-  toast('Doom unlocked ✅');
+  toast('Doom unlocked ✓');
   checkDoomHealth();
 }
 
@@ -1782,13 +1862,23 @@ async function checkDoomHealth() {
     const data = await res.json();
     if (!data.keySet) {
       el.innerHTML = 'Doom: <span class="bad">COUNCIL_KEY not set in Vercel</span>';
+      renderSettingsHealth();
       return;
     }
     const mark = (b) => b ? '<span class="ok">✓</span>' : '<span class="bad">✗</span>';
     el.innerHTML = 'Doom ● Gmail ' + mark(data.gmail) + ' · Vault ' + mark(data.vault) + ' · Browser ' + mark(data.browserWorker);
+    renderSettingsHealth();
   } catch (e) {
     el.innerHTML = 'Doom: <span class="bad">health check failed</span>';
+    renderSettingsHealth();
   }
+}
+
+function renderSettingsHealth() {
+  const el = $('settingsHealth');
+  if (!el) return;
+  const src = $('doomStatus');
+  el.textContent = src ? src.textContent : 'Checking Doom…';
 }
 
 function switchView(v) {
@@ -1798,7 +1888,7 @@ function switchView(v) {
   $('scroll').classList.toggle('hidden', !isChat);
   $('composer-wrap').classList.toggle('hidden', !isChat);
   $('panels').classList.toggle('hidden', isChat);
-  ['gmail', 'browser', 'logins'].forEach(p => $('panel-' + p).classList.toggle('hidden', v !== p));
+  ['gmail', 'browser', 'logins', 'settings'].forEach(p => $('panel-' + p).classList.toggle('hidden', v !== p));
   const meta = VIEW_META[v];
   $('headerBadgeText').textContent = meta.badge;
   $('headerBadgeCount').textContent = meta.count;
@@ -1811,6 +1901,7 @@ function switchView(v) {
   if (v === 'doom') { renderDoomSidebar(); renderDoomMessages(); }
   else if (v === 'council') { renderSidebar(); renderMessages(); }
   else if (v === 'logins') { refreshLoginList(); }
+  else if (v === 'settings') { renderSettingsHealth(); }
   closeSidebar();
   updateSendBtn();
 }
@@ -1875,7 +1966,7 @@ function renderDoomSidebar() {
     item.className = 'hist-item' + (chat.id === doomState.currentChatId ? ' active' : '');
     const txt = document.createElement('span');
     txt.className = 'txt';
-    txt.textContent = '💀 ' + (chat.title || 'New Doom Chat');
+    txt.textContent = chat.title || 'New Doom Chat';
     const del = document.createElement('button');
     del.className = 'del';
     del.title = 'Delete';
@@ -1904,7 +1995,7 @@ function renderDoomMessages() {
     if (msg.role === 'user') {
       messagesEl.appendChild(buildUserNode(msg.content));
     } else if (msg.role === 'doom') {
-      messagesEl.appendChild(buildCouncilNode(msg, { title: 'Doom Reasoning', orbs: [{ icon: '💀' }], finalLabel: 'Doom Answer' }));
+      messagesEl.appendChild(buildCouncilNode(msg, { title: 'Doom Reasoning', orbs: [{ icon: 'D' }], finalLabel: 'Doom Answer' }));
     }
   });
   requestAnimationFrame(() => {
@@ -1918,7 +2009,7 @@ function renderDoomWelcome() {
   wrap.className = 'welcome';
   const orb = document.createElement('div');
   orb.className = 'welcome-orb';
-  orb.textContent = '💀';
+  orb.innerHTML = '<img src="./doom-avatar.webp" alt="doom" />';
   const h1 = document.createElement('h1');
   h1.innerHTML = 'Doom — <span class="grad">your brother AI</span>';
   const p = document.createElement('p');
@@ -1926,10 +2017,10 @@ function renderDoomWelcome() {
   const grid = document.createElement('div');
   grid.className = 'council-grid';
   [
-    { icon: '💀', name: 'Doom Chat', role: 'Short, direct, build-first answers' },
-    { icon: '📧', name: 'Gmail', role: 'Unread, codes, search & send' },
-    { icon: '🌐', name: 'Browser', role: 'Real Chromium via worker (Bing search)' },
-    { icon: '🔐', name: 'Logins', role: 'Encrypted vault for saved logins' }
+    { icon: 'D', name: 'Doom Chat', role: 'Short, direct, build-first answers' },
+    { icon: 'G', name: 'Gmail', role: 'Unread, codes, search & send' },
+    { icon: 'B', name: 'Browser', role: 'Real Chromium via worker (Bing search)' },
+    { icon: 'L', name: 'Logins', role: 'Encrypted vault for saved logins' }
   ].forEach(m => {
     const card = document.createElement('div');
     card.className = 'council-card';
@@ -2021,7 +2112,7 @@ async function sendDoomMessage(rawText) {
     chat.updatedAt = Date.now();
     saveDoomHistory();
 
-    $('messages').appendChild(buildCouncilNode(doomMsg, { title: 'Doom Reasoning', orbs: [{ icon: '💀' }], finalLabel: 'Doom Answer' }));
+    $('messages').appendChild(buildCouncilNode(doomMsg, { title: 'Doom Reasoning', orbs: [{ icon: 'D' }], finalLabel: 'Doom Answer' }));
     requestAnimationFrame(() => {
       const sc = $('scroll');
       sc.scrollTop = sc.scrollHeight;
@@ -2040,7 +2131,7 @@ async function sendDoomMessage(rawText) {
     };
     chat.messages.push(failMsg);
     saveDoomHistory();
-    $('messages').appendChild(buildCouncilNode(failMsg, { title: 'Doom Reasoning', orbs: [{ icon: '💀' }], finalLabel: 'Doom Answer' }));
+    $('messages').appendChild(buildCouncilNode(failMsg, { title: 'Doom Reasoning', orbs: [{ icon: 'D' }], finalLabel: 'Doom Answer' }));
   } finally {
     doomState.sending = false;
     updateSendBtn();
@@ -2049,6 +2140,41 @@ async function sendDoomMessage(rawText) {
 }
 
 /* ── Panels ── */
+/* ── Approval card (Muse-style Allow / Deny) ──
+   askApproval({ title, lines: [{label, text}] }) -> Promise<boolean>.
+   Allow resolves true; Deny, tap-outside, or Escape resolves false (do nothing). */
+let approvalResolve = null;
+function askApproval(opts) {
+  return new Promise((resolve) => {
+    approvalResolve = resolve;
+    $('approvalTitle').textContent = (opts && opts.title) || 'Allow Doom?';
+    const box = $('approvalLines');
+    box.innerHTML = '';
+    ((opts && opts.lines) || []).forEach(l => {
+      const row = document.createElement('div');
+      if (l.label) {
+        const lab = document.createElement('span');
+        lab.className = 'al-label';
+        lab.textContent = l.label;
+        row.appendChild(lab);
+      }
+      const val = document.createElement('span');
+      val.textContent = l.text || '';
+      row.appendChild(val);
+      box.appendChild(row);
+    });
+    $('approvalOverlay').classList.remove('hidden');
+  });
+}
+function closeApproval(result) {
+  $('approvalOverlay').classList.add('hidden');
+  if (approvalResolve) {
+    const r = approvalResolve;
+    approvalResolve = null;
+    r(result);
+  }
+}
+
 function setStatus(el, msg, kind) {
   if (!el) return;
   el.textContent = msg || '';
@@ -2122,15 +2248,22 @@ async function sendGmail() {
   const subject = $('gmailSubject').value.trim();
   const body = $('gmailBody').value.trim();
   if (!to || !subject || !body) { setStatus($('gmailStatus'), 'To, subject and message are all required.', 'err'); return; }
-  if (!$('gmailConfirm').checked) { setStatus($('gmailStatus'), 'Check "I checked it" to confirm sending.', 'err'); return; }
+  const ok = await askApproval({
+    title: 'Allow Doom to send this email?',
+    lines: [
+      { label: 'To', text: to },
+      { label: 'Subject', text: subject },
+      { label: 'Message', text: body.length > 120 ? body.slice(0, 120) + '…' : body }
+    ]
+  });
+  if (!ok) return;
   setStatus($('gmailStatus'), 'Sending…');
   try {
     await doomFetch('gmail-send', { to, subject, body, confirm: true });
-    setStatus($('gmailStatus'), 'Sent to ' + to + '. ✅', 'ok');
+    setStatus($('gmailStatus'), 'Sent to ' + to + '. ✓', 'ok');
     $('gmailTo').value = '';
     $('gmailSubject').value = '';
     $('gmailBody').value = '';
-    $('gmailConfirm').checked = false;
   } catch (e) { setStatus($('gmailStatus'), e.message, 'err'); }
 }
 
@@ -2139,18 +2272,28 @@ async function runBrowser() {
   const instruction = $('browserInstruction').value.trim();
   const loginSite = $('browserLoginSite').value.trim();
   if (!url && !instruction) { setStatus($('browserStatus'), 'Give a URL or an instruction.', 'err'); return; }
+  if (loginSite) {
+    const ok = await askApproval({
+      title: 'Allow Doom to sign in and use the browser?',
+      lines: [
+        { label: 'Page', text: url || 'Bing search' },
+        { label: 'Signing in as', text: loginSite }
+      ]
+    });
+    if (!ok) return;
+  }
   setStatus($('browserStatus'), 'Browser is working… (up to 45 seconds)');
   $('browserResult').innerHTML = '';
   try {
     const data = await doomFetch('browser', { url, instruction, loginSite });
-    setStatus($('browserStatus'), 'Done ✅', 'ok');
+    setStatus($('browserStatus'), 'Done ✓', 'ok');
     renderMarkdown($('browserResult'), data.result || '(empty result)');
     if (data.screenshotUrl) {
       const a = document.createElement('a');
       a.href = data.screenshotUrl;
       a.target = '_blank';
       a.rel = 'noopener';
-      a.textContent = '📸 Screenshot';
+      a.textContent = 'Screenshot';
       $('browserResult').appendChild(a);
     }
   } catch (e) { setStatus($('browserStatus'), e.message, 'err'); }
@@ -2161,10 +2304,18 @@ async function saveLogin() {
   const email = $('loginEmail').value.trim();
   const password = $('loginPassword').value;
   if (!site || !email || !password) { setStatus($('loginStatus'), 'Site, email and password are all required.', 'err'); return; }
+  const ok = await askApproval({
+    title: 'Allow Doom to save this login?',
+    lines: [
+      { label: 'Site', text: site },
+      { label: 'Email', text: email }
+    ]
+  });
+  if (!ok) return;
   setStatus($('loginStatus'), 'Encrypting & saving…');
   try {
     await doomFetch('vault-save', { site, email, password });
-    setStatus($('loginStatus'), 'Saved (encrypted) ✅ — ' + site, 'ok');
+    setStatus($('loginStatus'), 'Saved (encrypted) ✓ — ' + site, 'ok');
     $('loginSite').value = '';
     $('loginEmail').value = '';
     $('loginPassword').value = '';
@@ -2196,7 +2347,19 @@ async function refreshLoginList() {
       btn.type = 'button';
       btn.textContent = 'Forget';
       btn.addEventListener('click', async () => {
-        if (!confirm('Forget the saved login for ' + l.site + '?')) return;
+        if (!btn.classList.contains('armed')) {
+          btn.classList.add('armed');
+          btn.textContent = 'Sure?';
+          clearTimeout(btn._disarm);
+          btn._disarm = setTimeout(() => {
+            btn.classList.remove('armed');
+            btn.textContent = 'Forget';
+          }, 4000);
+          return;
+        }
+        clearTimeout(btn._disarm);
+        btn.classList.remove('armed');
+        btn.textContent = 'Forget';
         try {
           await doomFetch('vault-forget', { site: l.site });
           setStatus($('loginStatus'), 'Forgot ' + l.site + '.', 'ok');
@@ -2230,6 +2393,48 @@ function wireDoomPanels() {
     try { sessionStorage.removeItem(DOOM_KEY_STORE); } catch (e) {}
     showGate();
     toast('Locked — key forgotten for this tab.');
+  });
+  $('settingsLockBtn').addEventListener('click', () => {
+    try { sessionStorage.removeItem(DOOM_KEY_STORE); } catch (e) {}
+    showGate();
+    setStatus($('settingsStatus'), 'Locked — key forgotten for this tab.', 'ok');
+    toast('Locked — key forgotten for this tab.');
+  });
+  $('settingsClearBtn').addEventListener('click', () => {
+    const btn = $('settingsClearBtn');
+    if (!btn.classList.contains('armed')) {
+      btn.classList.add('armed');
+      clearTimeout(btn._disarm);
+      btn._disarm = setTimeout(() => btn.classList.remove('armed'), 4000);
+      toast('Tap again to clear');
+      return;
+    }
+    clearTimeout(btn._disarm);
+    btn.classList.remove('armed');
+    state.chats = []; state.currentChatId = null; saveHistory();
+    doomState.chats = []; doomState.currentChatId = null; saveDoomHistory();
+    renderSidebar(); renderMessages(); renderDoomSidebar(); renderDoomMessages();
+    setStatus($('settingsStatus'), 'All conversations cleared.', 'ok');
+    toast('All conversations cleared');
+  });
+  // Tapping anywhere else disarms an armed Forget button.
+  document.addEventListener('click', (e) => {
+    document.querySelectorAll('.forget-btn.armed').forEach(b => {
+      if (!b.contains(e.target)) {
+        clearTimeout(b._disarm);
+        b.classList.remove('armed');
+        b.textContent = 'Forget';
+      }
+    });
+  });
+  // Approval card: Allow / Deny / tap-outside / Escape (all but Allow = Deny).
+  $('approvalAllow').addEventListener('click', () => closeApproval(true));
+  $('approvalDeny').addEventListener('click', () => closeApproval(false));
+  $('approvalOverlay').addEventListener('click', (e) => {
+    if (e.target === $('approvalOverlay')) closeApproval(false);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !$('approvalOverlay').classList.contains('hidden')) closeApproval(false);
   });
   $('keySaveBtn').addEventListener('click', saveKeyFromGate);
   $('keyInput').addEventListener('keydown', e => { if (e.key === 'Enter') saveKeyFromGate(); });
