@@ -13,6 +13,10 @@
      browser       owner — {url, instruction, loginSite?, login?}
                    → Playwright worker (Bing for searches: Google
                    blocks the worker's datacenter IP)
+                   SYNC — kept exactly as-is (old callers + button test)
+     browser-start owner — same body as browser → {jobId} (async job)
+     browser-status owner — ?job=<id>&since=<seq> → live job state
+                   (steps + latest screenshot, for the dashboard card)
      vault-save    owner — {site, email, password} AES-GCM encrypted
      vault-list    owner — saved sites + emails only, never passwords
      vault-forget  owner — {site}
@@ -420,6 +424,60 @@ async function browserWorkerRun(url, instruction, loginSite, login) {
   return r.body || {};
 }
 
+// Start an async worker job (live browser card). Returns the jobId.
+// A 429 from the worker is re-thrown with status 429 so the caller can
+// pass through {error:'browser busy'}.
+async function browserWorkerStart(url, instruction, loginSite, login) {
+  if (!BROWSER_WORKER_URL) throw new Error('Browser worker not configured — set BROWSER_WORKER_URL in Vercel.');
+  const resolvedLogin = login || (loginSite ? await getLogin(loginSite) : null);
+  const payload = { url, instruction, loginSite: loginSite || null, async: true };
+  // Login credentials go ONLY to the worker over HTTPS, never into logs.
+  if (resolvedLogin) payload.login = { email: resolvedLogin.email, password: resolvedLogin.password };
+  const r = await httpRequest(`${BROWSER_WORKER_URL}/run`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+  }, 15000);
+  if (r.status === 429) {
+    const e = new Error('browser busy');
+    e.status = 429;
+    throw e;
+  }
+  if (!r.ok) throw new Error(`browser worker failed: HTTP ${r.status} ${clip(r.raw, 120)}`);
+  if (!r.body || !r.body.jobId) throw new Error('browser worker did not return a jobId — redeploy the worker (v2) on Replit.');
+  return r.body.jobId;
+}
+
+// Poll one async worker job. Never throws: an unreachable worker is
+// reported as a failed job so the dashboard card can stop polling.
+async function browserWorkerStatus(jobId, since) {
+  if (!BROWSER_WORKER_URL) return { status: 'failed', result: '⚠️ Browser worker unreachable' };
+  try {
+    const qs = since ? `?since=${encodeURIComponent(since)}` : '';
+    const r = await httpRequest(`${BROWSER_WORKER_URL}/run/${encodeURIComponent(jobId)}${qs}`, {}, 10000);
+    if (!r.ok || !r.body) return { status: 'failed', result: '⚠️ Browser worker unreachable' };
+    return r.body;
+  } catch (_e) {
+    return { status: 'failed', result: '⚠️ Browser worker unreachable' };
+  }
+}
+
+// Shared URL/instruction parsing for browser-start (the sync `browser`
+// action keeps its own inline copy, unchanged).
+function parseBrowserBody(body) {
+  let url = String(body.url || '').trim();
+  const instruction = String(body.instruction || '').trim();
+  const loginSite = String(body.loginSite || '').trim() || null;
+  const login = body.login && body.login.email && body.login.password
+    ? { email: String(body.login.email), password: String(body.login.password) }
+    : null;
+  if (!url && /google|search|ጤይቅ|ፈልግ/i.test(instruction)) {
+    const q = buildSearchQuery(instruction);
+    if (q) url = 'https://www.bing.com/search?q=' + encodeURIComponent(q);
+  }
+  if (!url) return { error: 'URL is required (or a search instruction — searches use Bing, Google blocks the worker).' };
+  if (!/^https?:\/\//i.test(url)) return { error: 'URL must start with http:// or https://' };
+  return { url, instruction: instruction || 'Open this page and report what you see.', loginSite, login };
+}
+
 // Strip command framing words, keep the real search question.
 // "google ላይ chrome ውስጥ ገብተህ what is browser ብለህ ጤይቅ" -> "what is browser".
 // NOTE: "browser" is NOT stripped — it is often the subject.
@@ -633,6 +691,29 @@ export default async function handler(req, res) {
       return res.status(200).json({ result: out.result || '', screenshotUrl: out.screenshotUrl || null });
     }
 
+    /* ── browser-start (live card: async job) ── */
+    if (action === 'browser-start') {
+      const parsed = parseBrowserBody(body);
+      if (parsed.error) return res.status(400).json({ error: parsed.error });
+      console.log('[Doom] browser-start:', clip(parsed.url, 100));
+      try {
+        const jobId = await browserWorkerStart(parsed.url, parsed.instruction, parsed.loginSite, parsed.login);
+        return res.status(200).json({ jobId });
+      } catch (e) {
+        if (e.status === 429) return res.status(429).json({ error: 'browser busy' });
+        throw e;
+      }
+    }
+
+    /* ── browser-status (live card: poll) ── */
+    if (action === 'browser-status') {
+      const jobId = String((req.query && req.query.job) || (body && body.job) || '').trim();
+      const since = String((req.query && req.query.since) || (body && body.since) || '').trim();
+      if (!jobId) return res.status(400).json({ error: 'job is required (?job=<jobId>)' });
+      const out = await browserWorkerStatus(jobId, since);
+      return res.status(200).json(out);
+    }
+
     /* ── vault-save ── */
     if (action === 'vault-save') {
       if (!VAULT_KEY) return res.status(503).json({ error: 'Vault is not configured. Set ANU_VAULT_KEY in Vercel.' });
@@ -661,7 +742,7 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: true, site });
     }
 
-    return res.status(400).json({ error: `Unknown action: ${action || '(none)'}. Use ?action=health|chat|gmail-unread|gmail-code|gmail-search|gmail-send|browser|vault-save|vault-list|vault-forget` });
+    return res.status(400).json({ error: `Unknown action: ${action || '(none)'}. Use ?action=health|chat|gmail-unread|gmail-code|gmail-search|gmail-send|browser|browser-start|browser-status|vault-save|vault-list|vault-forget` });
   } catch (e) {
     logErr(action || 'handler', e);
     return res.status(500).json({ error: e.message || 'Internal error' });
