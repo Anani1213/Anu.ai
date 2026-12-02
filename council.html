@@ -2035,7 +2035,11 @@ function renderDoomMessages() {
     if (msg.role === 'user') {
       messagesEl.appendChild(buildUserNode(msg.content));
     } else if (msg.role === 'doom') {
-      messagesEl.appendChild(buildCouncilNode(msg, { title: 'Doom Reasoning', orbs: [{ icon: 'D' }], finalLabel: 'Doom Answer' }));
+      if (msg.agent) {
+        messagesEl.appendChild(buildAgentNode(msg));
+      } else {
+        messagesEl.appendChild(buildCouncilNode(msg, { title: 'Doom Reasoning', orbs: [{ icon: 'D' }], finalLabel: 'Doom Answer' }));
+      }
     }
   });
   requestAnimationFrame(() => {
@@ -2053,7 +2057,7 @@ function renderDoomWelcome() {
   const h1 = document.createElement('h1');
   h1.innerHTML = 'Doom — <span class="grad">your brother AI</span>';
   const p = document.createElement('p');
-  p.textContent = 'Your personal AI, built on the Anu Council. Short, direct answers. Complete code, ready to paste. Gmail, browser and saved logins live in the sidebar — for you only, ወንድሜ.';
+  p.textContent = 'Ask me to do things — open a browser, check Gmail, log in — and I\'ll do it right here, ወንድሜ.';
   const grid = document.createElement('div');
   grid.className = 'council-grid';
   [
@@ -2075,7 +2079,7 @@ function renderDoomWelcome() {
   [
     { t: 'Write production code', d: 'Complete, ready to paste', p: 'Write a complete single-file HTML page: a todo app with localStorage, dark design, mobile-friendly. Give me the full code.' },
     { t: 'Explain from zero', d: 'Simple words, with an example', p: 'Explain how HTTPS works from zero, in simple words, with an example.' },
-    { t: 'Plan my scholarship', d: 'Fall 2028 CS abroad', p: 'Make me a plan to prepare for a full Computer Science scholarship abroad for Fall 2028 entry.' },
+    { t: 'Open Chrome', d: 'Browser, right here in chat', p: 'chrome ክፈት' },
     { t: 'Roast me in Amharic', d: 'ወንድሜ, without holding back', p: 'Roast me in Amharic without holding back, ወንድሜ.' }
   ].forEach(s => {
     const btn = document.createElement('button');
@@ -2097,6 +2101,122 @@ function renderDoomWelcome() {
   wrap.appendChild(grid);
   wrap.appendChild(suggGrid);
   $('messages').appendChild(wrap);
+}
+
+/* ── Doom agent: inline live browser card in chat ──
+   When the agent opens a browser, the live card renders INSIDE the
+   chat message stream (same .live-card styles as the Browser panel,
+   but with per-job ids so several cards can live side by side).
+   Polling continues in the background while the user keeps chatting;
+   re-rendering a stored message re-attaches to the same poll state. */
+const inlineBrowserState = {}; // jobId -> {timer, seenSeq, done, url, steps, screenshot, status, card}
+
+function renderInlineBrowserCard(card, st) {
+  const q = sel => card.querySelector('[data-el="' + sel + '"]');
+  q('status').textContent = st.status === 'running' ? 'Working…' : st.status === 'done' ? 'Done' : 'Failed';
+  q('dot').classList.toggle('live', st.status === 'running');
+  const stepsEl = q('steps');
+  stepsEl.innerHTML = '';
+  st.steps.forEach(t => {
+    const li = document.createElement('li');
+    li.textContent = t;
+    stepsEl.appendChild(li);
+  });
+  if (st.screenshot) {
+    const img = q('img');
+    img.src = st.screenshot;
+    img.classList.remove('hidden');
+    q('placeholder').style.display = 'none';
+  }
+  if (st.url) {
+    card.dataset.url = st.url;
+    q('open').disabled = false;
+  }
+}
+
+async function pollInlineBrowser(id) {
+  const st = inlineBrowserState[id];
+  if (!st || st.done) return;
+  try {
+    const data = await doomFetch('browser-status', { job: id, since: String(st.seenSeq) });
+    if (data.url) st.url = data.url;
+    if (Array.isArray(data.steps)) st.steps = data.steps.map(s => s.text);
+    if (data.screenshot && data.screenshotSeq !== st.seenSeq) {
+      st.seenSeq = data.screenshotSeq;
+      st.screenshot = data.screenshot;
+    }
+    st.status = data.status || st.status;
+    if (st.status === 'done' || st.status === 'failed') {
+      st.done = true;
+      if (st.timer) { clearInterval(st.timer); st.timer = null; }
+    }
+    if (st.card) renderInlineBrowserCard(st.card, st);
+  } catch (e) {
+    st.done = true;
+    st.status = 'failed';
+    if (st.timer) { clearInterval(st.timer); st.timer = null; }
+    if (st.card) renderInlineBrowserCard(st.card, st);
+  }
+}
+
+function buildInlineBrowserCard(job) {
+  const id = String(job.jobId);
+  const card = document.createElement('div');
+  card.className = 'live-card';
+  card.dataset.job = id;
+  card.innerHTML =
+    '<div class="live-head">' +
+    '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>' +
+    '<span>Browser</span>' +
+    '<span class="live-dot live" data-el="dot"></span>' +
+    '<span class="live-status" data-el="status">Working…</span>' +
+    '</div>' +
+    '<div class="live-shot" data-el="shot">' +
+    '<span data-el="placeholder">Browser will appear here while it works</span>' +
+    '<img data-el="img" class="hidden" alt="Live browser preview" />' +
+    '</div>' +
+    '<ul class="live-steps" data-el="steps"></ul>' +
+    '<div class="live-open">' +
+    '<button class="btn-ghost" type="button" data-el="open" disabled>Open browser</button>' +
+    '</div>';
+  card.querySelector('[data-el="open"]').addEventListener('click', () => {
+    const target = card.dataset.url || job.url;
+    if (target) window.open(target, '_blank', 'noopener');
+  });
+  let st = inlineBrowserState[id];
+  if (!st) {
+    st = { timer: null, seenSeq: 0, done: false, url: job.url || '', steps: [], screenshot: null, status: 'running', card: null };
+    inlineBrowserState[id] = st;
+    st.timer = setInterval(() => pollInlineBrowser(id), 2000);
+    pollInlineBrowser(id);
+  }
+  st.card = card;
+  renderInlineBrowserCard(card, st);
+  return card;
+}
+
+/* Agent message node: optional inline browser card above the answer.
+   Old council messages (msg.responses) keep using buildCouncilNode. */
+function buildAgentNode(msg) {
+  const wrap = document.createElement('div');
+  wrap.className = 'msg';
+  if (msg.browserJob && msg.browserJob.jobId) {
+    wrap.appendChild(buildInlineBrowserCard(msg.browserJob));
+  }
+  const finalEl = document.createElement('div');
+  finalEl.className = 'final-answer';
+  const finalHead = document.createElement('div');
+  finalHead.className = 'final-answer__head';
+  finalHead.innerHTML =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 4 7v6c0 5 3.5 9 8 10 4.5-1 8-5 8-10V7l-8-5z"/><path d="m9 12 2 2 4-4"/></svg>' +
+    'Doom';
+  const finalBody = document.createElement('div');
+  finalBody.className = 'prose';
+  renderMarkdown(finalBody, msg.finalAnswer || '');
+  finalEl.appendChild(finalHead);
+  finalEl.appendChild(finalBody);
+  wrap.appendChild(finalEl);
+  return wrap;
 }
 
 async function sendDoomMessage(rawText) {
@@ -2136,15 +2256,16 @@ async function sendDoomMessage(rawText) {
       if (m.role === 'user') history.push({ role: 'user', content: m.content });
       else if (m.role === 'doom' && m.finalAnswer) history.push({ role: 'assistant', content: m.finalAnswer });
     });
-    const data = await doomFetch('chat', { question: text, history: history.slice(-6) });
+    const data = await doomFetch('agent', { message: text, history: history.slice(-10) });
 
     hideTyping();
 
     const doomMsg = {
       role: 'doom',
-      responses: data.responses || [],
-      finalAnswer: data.finalAnswer || '',
-      timing: data.timing || null,
+      agent: true,
+      finalAnswer: data.answer || '',
+      browserJob: data.browserJob || null,
+      toolCalls: data.toolCalls || [],
       timestamp: Date.now()
     };
 
@@ -2152,7 +2273,7 @@ async function sendDoomMessage(rawText) {
     chat.updatedAt = Date.now();
     saveDoomHistory();
 
-    $('messages').appendChild(buildCouncilNode(doomMsg, { title: 'Doom Reasoning', orbs: [{ icon: 'D' }], finalLabel: 'Doom Answer' }));
+    $('messages').appendChild(buildAgentNode(doomMsg));
     requestAnimationFrame(() => {
       const sc = $('scroll');
       sc.scrollTop = sc.scrollHeight;
@@ -2165,13 +2286,15 @@ async function sendDoomMessage(rawText) {
 
     const failMsg = {
       role: 'doom',
-      responses: COUNCIL_INFO.map(m => ({ ...m, ok: false, error: err.message || 'Error' })),
+      agent: true,
       finalAnswer: '⚠️ **Doom failed:** ' + (err.message || 'unknown error'),
-      timing: null
+      browserJob: null,
+      toolCalls: [],
+      timestamp: Date.now()
     };
     chat.messages.push(failMsg);
     saveDoomHistory();
-    $('messages').appendChild(buildCouncilNode(failMsg, { title: 'Doom Reasoning', orbs: [{ icon: 'D' }], finalLabel: 'Doom Answer' }));
+    $('messages').appendChild(buildAgentNode(failMsg));
   } finally {
     doomState.sending = false;
     updateSendBtn();
