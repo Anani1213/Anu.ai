@@ -188,25 +188,26 @@ input,textarea{ font-family:inherit; }
   margin-left:4px;
 }
 
-/* Doom Chat header — like the Muse app: avatar on top, name below,
-   one short live status line under it. Shown in Doom view only. */
+/* Doom Chat header — like the Muse app: small avatar, name + one short
+   live status line. A tight single strip in Doom view only. */
 #doomHeader{
-  flex:0 0 auto; text-align:center;
-  padding:14px 16px 12px;
+  flex:0 0 auto; display:flex; align-items:center; gap:10px;
+  padding:8px 16px;
   border-bottom:1px solid #262626;
   background:#000000;
 }
 #doomHeader .doom-header__avatar{
-  width:52px; height:52px; border-radius:50%;
-  object-fit:cover; display:block; margin:0 auto 8px;
+  width:38px; height:38px; border-radius:50%;
+  object-fit:cover; display:block; flex:0 0 auto;
   border:1px solid #262626; background:#000000;
 }
+#doomHeader .doom-header__text{ min-width:0; }
 #doomHeader .doom-header__name{
-  font-size:16px; font-weight:800; letter-spacing:-.02em;
-  color:#F5F5F5;
+  font-size:15px; font-weight:800; letter-spacing:-.02em;
+  color:#F5F5F5; line-height:1.25;
 }
 #doomHeader .doom-header__status{
-  font-size:12px; color:#9CA3AF; margin-top:2px;
+  font-size:12px; color:#9CA3AF; margin-top:1px; line-height:1.25;
 }
 #doomHeader .doom-header__status.busy{ color:var(--accent); }
 
@@ -683,6 +684,7 @@ input,textarea{ font-family:inherit; }
   display:flex; align-items:center; gap:8px;
   margin-top:6px;
 }
+.composer-row.no-hint{ justify-content:flex-end; margin-top:2px; }
 .composer-hint{
   flex:1;
   font-size:11px;
@@ -1075,8 +1077,10 @@ input,textarea{ font-family:inherit; }
     <!-- Doom Chat header: avatar, name, live status — like the Muse app. -->
     <div id="doomHeader" class="hidden">
       <img class="doom-header__avatar" data-avatar alt="doom" />
-      <div class="doom-header__name">doom</div>
-      <div class="doom-header__status" id="doomLiveStatus">Ready</div>
+      <div class="doom-header__text">
+        <div class="doom-header__name">doom</div>
+        <div class="doom-header__status" id="doomLiveStatus">Ready</div>
+      </div>
     </div>
 
     <div id="scroll">
@@ -2020,11 +2024,11 @@ function switchView(v) {
   const meta = VIEW_META[v];
   $('headerBadgeText').textContent = meta.badge;
   $('headerBadgeCount').textContent = meta.count;
-  $('hint').textContent = v === 'doom'
-    ? '⏎ to send · Doom answers short & direct, ወንድሜ'
-    : '⏎ to send · Shift+⏎ for new line';
+  $('hint').textContent = v === 'doom' ? '' : '⏎ to send · Shift+⏎ for new line';
+  $('hint').classList.toggle('hidden', v === 'doom');
+  $('hint').parentElement.classList.toggle('no-hint', v === 'doom');
   $('input').placeholder = v === 'doom'
-    ? 'Ask Doom anything — code, plans, ideas…'
+    ? 'Ask Doom…'
     : 'Ask anything — 4 AIs will answer together...';
   if (v === 'doom') { renderDoomSidebar(); renderDoomMessages(); updateDoomLiveStatus(); }
   else if (v === 'council') { renderSidebar(); renderMessages(); }

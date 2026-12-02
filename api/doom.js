@@ -207,6 +207,17 @@ function normSite(site) {
   return String(site || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '');
 }
 
+/* Host a saved login belongs to. A login only ever applies on its own
+   site's pages — never on a search-results page. */
+const LOGIN_SITE_HOSTS = {
+  gemini: 'gemini.google.com',
+  udacity: 'udacity.com',
+  github: 'github.com',
+  vercel: 'vercel.com',
+  google: 'google.com',
+  gmail: 'mail.google.com'
+};
+
 function siteEnvKey(site) {
   return normSite(site).replace(/[^a-z0-9]/g, '').toUpperCase();
 }
@@ -613,21 +624,29 @@ ANSWER LENGTH — SHORT, LIKE DOOM. This is the most important rule:
   explicitly asks for a list or an explanation.
 - Progress and status NEVER go in the answer text — the dashboard
   shows a live status line and the live browser card for that.
-- When a browser job ran, say ONE short line only (e.g. "Done —
-  browser above."). Never repeat the result text; the live browser
-  in the chat already shows it.
+- When a browser job ran, REPORT WHAT THE BROWSER FOUND in 1–3 short
+  lines, in his language — the answer from the tool result (what Gemini
+  said, what the page showed). Never paste long page text. If the tool
+  result has no usable text, say one short line stating what happened
+  (e.g. "Bing opened, but no answer found."). Never just say "Done".
 - A code answer is the only exception: give the full code, and
   nothing around it but one short line.
 
 TOOLS — use them when he asks for an ACTION, not for plain questions:
 - open_browser: open a real browser (Chromium via a worker). Searches use
   Bing (Google blocks the worker's IP). "open chrome" / "chrome ክፈት" with
-  nothing else → open the browser home page. To log into a site, FIRST call
-  check_login for that site: if a login is saved, open the site with
-  loginSite set; if not, call request_login for that site — a login card
-  appears right in the chat where he enters his email and password, and
-  the task retries automatically. NEVER send him to the Logins panel to
-  pre-save a login, and NEVER ask for a password in chat text.
+  nothing else → open the browser home page. "Ask/tell Gemini X" (say to
+  gemini / ask gemini / Gemini ላይ ጠይቅ…) is NOT a web search: FIRST call
+  check_login 'gemini'; if a login is saved, open https://gemini.google.com
+  with loginSite 'gemini' and the question as the instruction; if not,
+  call request_login 'gemini' — a login card appears right in the chat.
+  NEVER use a Bing search URL for a Gemini request, and NEVER set
+  loginSite on a search URL. To log into a site, FIRST call check_login
+  for that site: if a login is saved, open the site with loginSite set;
+  if not, call request_login for that site — a login card appears right
+  in the chat where he enters his email and password, and the task
+  retries automatically. NEVER send him to the Logins panel to pre-save
+  a login, and NEVER ask for a password in chat text.
 - request_login: when a login is missing — shows a login card in the chat.
   Call it only after check_login confirmed no saved login for the site.
 - read_gmail: unread mail (kind 'unread'), a verification code for a site
@@ -639,7 +658,8 @@ TOOLS — use them when he asks for an ACTION, not for plain questions:
 
 RULES:
 - A plain question gets a plain answer — no tool.
-- When a browser job ran, one short line only (see ANSWER LENGTH above).
+- When a browser job ran, report what the browser found in 1–3 short
+  lines (see ANSWER LENGTH above) — never just "Done".
 - When a login is missing, call request_login — never tell him to open the
   Logins panel first.
 - If a tool fails, say so plainly and what to try next.
@@ -650,7 +670,7 @@ const AGENT_TOOLS = [
     type: 'function',
     function: {
       name: 'open_browser',
-      description: 'Open a real browser (Chromium) and do something there: open a page, search the web, or log into a site with a saved login. Searches use Bing. Returns a jobId plus live steps and the result; the dashboard also shows the live browser.',
+      description: 'Open a real browser (Chromium) and do something there: open a page, search the web, or log into a site with a saved login. To ask Gemini something, open https://gemini.google.com with loginSite "gemini" (after check_login) — never a search URL for Gemini. Searches use Bing. Returns a jobId plus live steps and the result text; the final answer must summarise that result in 1–3 short lines. The dashboard also shows the live browser.',
       parameters: {
         type: 'object',
         properties: {
@@ -796,7 +816,7 @@ async function agentToolCall(name, args, ctx) {
   if (name === 'open_browser') {
     let url = String((args && args.url) || '').trim();
     const instruction = String((args && args.instruction) || '').trim();
-    const loginSite = String((args && args.loginSite) || '').trim() || null;
+    let loginSite = String((args && args.loginSite) || '').trim() || null;
     let login = null;
     if (loginSite) {
       login = await getLogin(loginSite);
@@ -816,6 +836,18 @@ async function agentToolCall(name, args, ctx) {
       if (!url) url = 'https://www.bing.com'; // plain "open chrome" → browser home
     }
     if (!/^https?:\/\//i.test(url)) return { error: 'bad_url', url };
+    if (loginSite) {
+      // Deterministic guard: a Gemini request mistakenly routed to a
+      // Bing search/home URL must never trigger "Signing in…" there.
+      // The login only applies on its own site's pages.
+      let host = '';
+      try { host = new URL(url).hostname.toLowerCase(); } catch (_e) {}
+      const want = (LOGIN_SITE_HOSTS[normSite(loginSite)] || normSite(loginSite)).toLowerCase();
+      if (!host || !(host === want || host.endsWith('.' + want) || host.includes(want))) {
+        loginSite = null;
+        login = null;
+      }
+    }
     let jobId;
     try {
       jobId = await browserWorkerStart(url, instruction || 'Open this page and report what you see.', loginSite, login);
@@ -912,6 +944,13 @@ function needsLoginAnswer(site, message) {
   return `I need the login for ${site} — enter your email and password in the card below and tap Login, and I'll finish it.`;
 }
 
+/* First non-empty line of a text, clipped — fallback summary when the
+   final model call fails after a browser job. */
+function firstLine(text) {
+  const t = String(text || '').split(/\n/).map(s => s.trim()).find(Boolean) || '';
+  return clip(t, 240);
+}
+
 /* The agent loop: at most 3 tool rounds, then a final answer.
    Total budget ~44 s so the whole turn fits inside Vercel's 60 s
    maxDuration with room for the final model call.
@@ -933,6 +972,7 @@ async function runAgent(message, history) {
   const toolCalls = [];
   let browserJob = null;
   let needsLogin = null;
+  let lastBrowserResult = '';
 
   for (let round = 0; round < 3; round++) {
     if (Date.now() > start + 42000) break;
@@ -954,6 +994,9 @@ async function runAgent(message, history) {
       const ctx = { history: hist, deadline, browserJob };
       const result = await agentToolCall(toolName, fnArgs, ctx);
       if (ctx.browserJob) browserJob = ctx.browserJob;
+      if (toolName === 'open_browser' && result && typeof result.result === 'string' && result.result) {
+        lastBrowserResult = result.result;
+      }
       if (ctx.needsLogin || (result && result.needsLogin)) {
         needsLogin = ctx.needsLogin || result.needsLogin;
         return { answer: needsLoginAnswer(needsLogin.site, message), toolCalls, browserJob, needsLogin };
@@ -971,7 +1014,9 @@ async function runAgent(message, history) {
     }
   }
   if (browserJob) {
-    return { answer: 'Done — browser above.', toolCalls, browserJob, needsLogin: null };
+    // The final model call failed — report the first line of what the
+    // browser found instead of a bare "Done".
+    return { answer: firstLine(lastBrowserResult) || 'Browser opened — no result text came back.', toolCalls, browserJob, needsLogin: null };
   }
   return { answer: 'Done, ወንድሜ.', toolCalls, browserJob, needsLogin: null };
 }
