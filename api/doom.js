@@ -951,12 +951,38 @@ function firstLine(text) {
   return clip(t, 240);
 }
 
+/* Rate-limit (429) retry: Groq's own error says retry in ~0.3 s.
+   One retry after ~1.5 s, then the caller falls back — the raw
+   provider error is never shown to the user. */
+function isRateLimitError(err) {
+  return /429|rate.?limit|too many requests/i.test(String(err || ''));
+}
+
+async function callAgentRetry(messages, tools, timeoutMs) {
+  const out = await callAgent(messages, tools, timeoutMs);
+  if (out.ok || !isRateLimitError(out.error)) return out;
+  logErr('agent', 'Groq 429 — retrying once after 1.5s');
+  await new Promise(r => setTimeout(r, 1500));
+  return callAgent(messages, tools, timeoutMs);
+}
+
+/* Friendly failure line — never a raw provider error. Amharic when
+   he writes Amharic, English otherwise. */
+function agentFailAnswer(message) {
+  if (/[\u1200-\u137F]/.test(String(message || ''))) return 'እባክዎን ትንሽ ቆይተህ እንደገና ሞክር።';
+  return 'Try again in a moment, ወንድሜ.';
+}
+
 /* The agent loop: at most 3 tool rounds, then a final answer.
    Total budget ~44 s so the whole turn fits inside Vercel's 60 s
    maxDuration with room for the final model call.
    When a task needs a login that isn't saved, the loop stops at
    once and returns {needsLogin: {site}} — the dashboard renders
-   an inline login card in the chat for that site. */
+   an inline login card in the chat for that site.
+   Gemini requests are routed DETERMINISTICALLY in code before the
+   loop (the prompt rule alone does not work — Groq sent Gemini
+   requests to Bing twice). A Groq 429 is retried once after 1.5 s
+   (callAgentRetry); a raw provider error is never the answer. */
 async function runAgent(message, history) {
   const start = Date.now();
   const deadline = start + 44000;
@@ -974,11 +1000,43 @@ async function runAgent(message, history) {
   let needsLogin = null;
   let lastBrowserResult = '';
 
+  // DETERMINISTIC Gemini routing — before the model loop. A message
+  // mentioning Gemini (English or Amharic ጄሚኒ/ጄሚናይ) never reaches
+  // the model undecided: check the saved login first, then open
+  // gemini.google.com with it — never a Bing search URL.
+  if (/gemini|ጄሚኒ|ጄሚናይ/i.test(message)) {
+    const geminiLogin = await getLogin('gemini');
+    toolCalls.push('check_login');
+    if (!geminiLogin) {
+      toolCalls.push('request_login');
+      return { answer: needsLoginAnswer('gemini', message), toolCalls, browserJob: null, needsLogin: { site: 'gemini' } };
+    }
+    const gctx = { history: hist, deadline, browserJob: null };
+    toolCalls.push('open_browser');
+    const gresult = await agentToolCall('open_browser', { instruction: message, url: 'https://gemini.google.com', loginSite: 'gemini' }, gctx);
+    if (gctx.browserJob) browserJob = gctx.browserJob;
+    if (gctx.needsLogin || (gresult && gresult.needsLogin)) {
+      return { answer: needsLoginAnswer('gemini', message), toolCalls, browserJob, needsLogin: { site: 'gemini' } };
+    }
+    if (gresult && typeof gresult.result === 'string' && gresult.result) lastBrowserResult = gresult.result;
+    // Feed the browser result into the loop as a tool exchange, so
+    // the model summarises it in 1–3 short lines like a normal
+    // tool round — the live card keeps showing the job either way.
+    const gCallId = 'call_gemini_' + Date.now().toString(36);
+    messages.push({ role: 'assistant', content: '', tool_calls: [{ id: gCallId, type: 'function', function: { name: 'open_browser', arguments: JSON.stringify({ instruction: message, url: 'https://gemini.google.com', loginSite: 'gemini' }) } }] });
+    messages.push({ role: 'tool', tool_call_id: gCallId, content: JSON.stringify(gresult) });
+  }
+
   for (let round = 0; round < 3; round++) {
     if (Date.now() > start + 42000) break;
-    const out = await callAgent(messages, AGENT_TOOLS, 15000);
+    const out = await callAgentRetry(messages, AGENT_TOOLS, 15000);
     if (!out.ok) {
-      return { answer: '⚠️ Doom failed: ' + (out.error || 'model error'), toolCalls, browserJob, needsLogin: null };
+      if (browserJob) {
+        // A browser job already ran — report what it found instead
+        // of a failure line.
+        return { answer: firstLine(lastBrowserResult) || 'Browser opened — no result text came back.', toolCalls, browserJob, needsLogin: null };
+      }
+      return { answer: agentFailAnswer(message), toolCalls, browserJob, needsLogin: null };
     }
     const msg = out.message;
     const calls = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
@@ -1008,7 +1066,7 @@ async function runAgent(message, history) {
   // Fell out of the loop (3 tool rounds, or out of time) — one last
   // plain answer from everything the tools found.
   if (Date.now() < start + 48000) {
-    const final = await callAgent(messages, null, 10000);
+    const final = await callAgentRetry(messages, null, 10000);
     if (final.ok && final.message.content) {
       return { answer: final.message.content, toolCalls, browserJob, needsLogin: null };
     }
