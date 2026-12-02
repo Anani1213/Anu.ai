@@ -1027,8 +1027,8 @@ input,textarea{ font-family:inherit; }
     <!-- Doom dashboard nav -->
     <div class="nav-section">
       <div class="nav-label">Chats</div>
-      <button class="nav-btn active" data-view="council"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> <span>Council Chat</span></button>
-      <button class="nav-btn" data-view="doom"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> <span>Doom Chat</span></button>
+      <button class="nav-btn" data-view="council"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> <span>Council Chat</span></button>
+      <button class="nav-btn active" data-view="doom"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> <span>Doom Chat</span></button>
       <div class="nav-label">Doom</div>
       <button class="nav-btn" data-view="gmail"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg> <span>Gmail</span><span class="nav-sub">mail · codes</span></button>
       <button class="nav-btn" data-view="browser"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg> <span>Browser</span><span class="nav-sub">worker · Bing</span></button>
@@ -1256,7 +1256,7 @@ const state = {
   chats: [],
   currentChatId: null,
   sending: false,
-  view: 'council' // council | doom | gmail | browser | logins | settings
+  view: 'doom' // council | doom | gmail | browser | logins | settings
 };
 
 /* Doom chat state (separate history from Council) */
@@ -2950,11 +2950,10 @@ function boot() {
   }
   loadHistory();
   wireEvents();
-  renderSidebar();
-  renderMessages();
+  doomBoot();
+  switchView('doom');
   autoGrow();
   updateSendBtn();
-  doomBoot();
 }
 
 if (document.readyState === 'loading') {
