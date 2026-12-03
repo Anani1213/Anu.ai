@@ -1206,6 +1206,7 @@ input,textarea{ font-family:inherit; }
     <p>For Anani only — ይህ ገጽ ለአናንያ ብቻ ነው።<br />Enter your owner key once. It stays in this browser tab only.</p>
     <input class="field" id="keyInput" type="password" placeholder="Owner key (COUNCIL_KEY)" autocomplete="off" />
     <button class="btn-primary gate-btn" id="keySaveBtn" type="button">Unlock Doom</button>
+    <button class="btn-primary gate-btn hidden" id="keyBioBtn" type="button">Unlock with fingerprint</button>
     <div class="panel-status" id="keyStatus"></div>
     <p class="gate-hint">No key yet? Set COUNCIL_KEY in Vercel → Settings → Environment Variables (Production), then redeploy.</p>
   </div>
@@ -1946,9 +1947,62 @@ function doomKey() {
   try { return sessionStorage.getItem(DOOM_KEY_STORE) || ''; } catch (e) { return ''; }
 }
 
+/* ── Doom Android app: fingerprint unlock ──
+   Inside the Doom app (Capacitor shell) the owner key is entered ONCE,
+   stored encrypted in the Android Keystore, and fingerprint unlocks it
+   afterwards — even after logout. In a plain browser window.Capacitor
+   is undefined and all of this is inert. The key NEVER leaves the device. */
+const DOOM_BIO_SERVER = 'doom';
+function doomBio() {
+  try {
+    const c = window.Capacitor;
+    return (c && c.Plugins && c.Plugins.NativeBiometric) || null;
+  } catch (e) { return null; }
+}
+async function doomBioUnlock() {
+  // Fingerprint prompt → stored key → unlock. Returns true on success.
+  const bio = doomBio();
+  if (!bio) return false;
+  try {
+    const av = await bio.isAvailable({ useFallback: false });
+    if (!av || !av.isAvailable) return false;
+    let saved = false;
+    try { const s = await bio.isCredentialsSaved({ server: DOOM_BIO_SERVER }); saved = !!(s && s.isSaved); }
+    catch (e) { saved = true; } // method missing: proceed, getCredentials decides
+    if (!saved) return false;
+    await bio.verifyIdentity({ title: 'Unlock Doom', reason: 'Fingerprint to open Doom', maxAttempts: 3 });
+    const r = await bio.getCredentials({ server: DOOM_BIO_SERVER });
+    const k = (r && r.password) || '';
+    if (!k) return false;
+    try { sessionStorage.setItem(DOOM_KEY_STORE, k); } catch (e) {}
+    $('keyInput').value = '';
+    setStatus($('keyStatus'), '');
+    hideGate();
+    toast('Doom unlocked ✓');
+    checkDoomHealth();
+    return true;
+  } catch (e) { return false; }
+}
+async function doomBioSaveKey(k) {
+  const bio = doomBio();
+  if (!bio || !k) return;
+  try { await bio.setCredentials({ username: 'owner', password: k, server: DOOM_BIO_SERVER }); } catch (e) {}
+}
+function doomBioRefreshGateBtn() {
+  const btn = $('keyBioBtn');
+  if (!btn) return;
+  const bio = doomBio();
+  if (!bio) { btn.classList.add('hidden'); return; }
+  Promise.resolve()
+    .then(() => bio.isCredentialsSaved({ server: DOOM_BIO_SERVER }))
+    .then(s => btn.classList.toggle('hidden', !(s && s.isSaved)))
+    .catch(() => btn.classList.add('hidden'));
+}
+
 function showGate(msg) {
   $('keyGate').classList.remove('hidden');
   if (msg) setStatus($('keyStatus'), msg, 'err');
+  doomBioRefreshGateBtn();
   setTimeout(() => { try { $('keyInput').focus(); } catch (e) {} }, 50);
 }
 function hideGate() {
@@ -1979,6 +2033,7 @@ function saveKeyFromGate() {
   const k = $('keyInput').value.trim();
   if (!k) { setStatus($('keyStatus'), 'Enter the owner key.', 'err'); return; }
   try { sessionStorage.setItem(DOOM_KEY_STORE, k); } catch (e) {}
+  doomBioSaveKey(k); // in the Doom app: remember on-device (Keystore) for fingerprint unlock
   $('keyInput').value = '';
   setStatus($('keyStatus'), '');
   hideGate();
@@ -2934,6 +2989,7 @@ function wireDoomPanels() {
     if (e.key === 'Escape' && !$('approvalOverlay').classList.contains('hidden')) closeApproval(false);
   });
   $('keySaveBtn').addEventListener('click', saveKeyFromGate);
+  $('keyBioBtn').addEventListener('click', () => { doomBioUnlock(); });
   $('keyInput').addEventListener('keydown', e => { if (e.key === 'Enter') saveKeyFromGate(); });
 }
 
@@ -2941,7 +2997,11 @@ function doomBoot() {
   loadDoomHistory();
   wireDoomPanels();
   checkDoomHealth();
-  if (!doomKey()) showGate();
+  if (!doomKey()) {
+    showGate();
+    // Inside the Doom app: try fingerprint unlock once (key stored on-device).
+    if (doomBio()) setTimeout(() => { doomBioUnlock(); }, 300);
+  }
 }
 
 /* ═══════════════════════════════════════════════════════
