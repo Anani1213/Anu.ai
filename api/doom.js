@@ -1481,10 +1481,15 @@ function siteFromHost(host) {
    Requires login intent (log in / sign in / ገባ / ይግቡ). A URL in the
    message wins — but never the domain inside an email address (a
    username like motta_sec234_@gmail.com must not route to Gmail).
-   Otherwise a known site word wins. A bare email with no site, or a
-   login request with no identifiable site/URL, returns null and the
-   caller falls through to the model loop unchanged. */
-function parseLoginTarget(message) {
+   Otherwise a known site word wins. A bare order with no site
+   ("አኛ login አድርግ") falls back to the most recent history turn
+   that names a site WITH login intent — the site of the order just
+   before it. Without that fallback the bare order falls through to
+   the model loop, which has dropped loginSite live and even opened
+   Bing while claiming a Vercel login (3 Dec 2026, 21:34 EAT). A
+   login request with no identifiable site anywhere returns null and
+   the caller falls through to the model loop unchanged. */
+function parseLoginTarget(message, history) {
   const m = String(message || '');
   if (!/log ?in|sign ?in|ገባ|ይግቡ/i.test(m)) return null;
   const urlRe = /https?:\/\/[^\s"'<>]+|\b(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s"'<>]*)?/gi;
@@ -1503,6 +1508,16 @@ function parseLoginTarget(message) {
   const noEmails = m.toLowerCase().replace(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi, ' ');
   for (const [word, target] of Object.entries(LOGIN_SITE_WORDS)) {
     if (noEmails.includes(word)) return { site: target.site, url: target.url };
+  }
+  // Bare order: most recent history turn naming a site with login intent.
+  const turns = Array.isArray(history) ? [...history].reverse() : [];
+  for (const t of turns) {
+    const text = String((t && t.content) || '');
+    if (!/log ?in|sign ?in|ገባ|ይግቡ/i.test(text)) continue;
+    const clean = text.toLowerCase().replace(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi, ' ');
+    for (const [word, target] of Object.entries(LOGIN_SITE_WORDS)) {
+      if (clean.includes(word)) return { site: target.site, url: target.url };
+    }
   }
   return null;
 }
@@ -1562,6 +1577,19 @@ async function runAgent(message, history, resumeCodeJob) {
   // failure — the dashboard resumes this job (action=browser-code)
   // and the code is sent the moment it lands in Gmail.
   let pendingCode = null;
+  // Code-level honesty guard (model loop only): the model has claimed
+  // "logged in" after browser jobs that never signed in (live 3 Dec
+  // 2026: Bing opened, Vercel login claimed). A login-success claim
+  // counts only when some browser result's steps contain exactly
+  // 'Signed in' — anything else is replaced with a failure line.
+  let browserSignedIn = false;
+  function guardLoginClaim(answer) {
+    if (!/logged in|signed in|ገብተሃል|ገብተዋል|ገብቻለሁ/i.test(String(answer || ''))) return answer;
+    if (browserSignedIn) return answer;
+    return /[\u1200-\u137F]/.test(message)
+      ? 'Login አልተሳካም — sign-in አልተጠናቀቀም።'
+      : "Login didn't work — the sign-in didn't complete.";
+  }
   function codePendingAnswer() {
     const am = /[\u1200-\u137F]/.test(message);
     let pSite = (pendingCode && pendingCode.site) || '';
@@ -1619,7 +1647,7 @@ async function runAgent(message, history, resumeCodeJob) {
   // browser turn can overwrite the job or claim a false login.
   // No identifiable site/URL → parseLoginTarget returns null and the
   // message falls through to the model loop unchanged.
-  const loginTarget = parseLoginTarget(message);
+  const loginTarget = parseLoginTarget(message, hist);
   if (loginTarget) {
     const { site, url } = loginTarget;
     const am = /[\u1200-\u137F]/.test(message);
@@ -1729,7 +1757,7 @@ async function runAgent(message, history, resumeCodeJob) {
     const calls = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
     if (!calls.length) {
       if (pendingCode) return codePendingAnswer();
-      return { answer: msg.content || '', toolCalls, browserJob, needsLogin: null };
+      return { answer: guardLoginClaim(msg.content || ''), toolCalls, browserJob, needsLogin: null };
     }
     messages.push({ role: 'assistant', content: msg.content || '', tool_calls: calls });
     for (const tc of calls) {
@@ -1745,6 +1773,9 @@ async function runAgent(message, history, resumeCodeJob) {
       }
       if (toolName === 'send_verification_code' && result && (result.status === 'done' || result.status === 'failed')) {
         pendingCode = null;
+      }
+      if (result && Array.isArray(result.steps) && result.steps.some(s => String(s || '').trim() === 'Signed in')) {
+        browserSignedIn = true;
       }
       if (toolName === 'open_browser' && result && typeof result.result === 'string' && result.result) {
         lastBrowserResult = result.result;
@@ -1764,7 +1795,7 @@ async function runAgent(message, history, resumeCodeJob) {
   if (Date.now() < start + 48000) {
     const final = await callAgentRetry(messages, null, 10000);
     if (final.ok && final.message.content) {
-      return { answer: final.message.content, toolCalls, browserJob, needsLogin: null };
+      return { answer: guardLoginClaim(final.message.content), toolCalls, browserJob, needsLogin: null };
     }
   }
   if (browserJob) {
