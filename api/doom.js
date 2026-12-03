@@ -973,6 +973,29 @@ function agentFailAnswer(message) {
   return 'Try again in a moment, ወንድሜ.';
 }
 
+/* Short diagnostic for a failed deterministic Gemini job — the real
+   sign-in / Gemini failure reason in his language, 1–2 lines.
+   Never a raw provider error, never a hallucinated "logged in". */
+function geminiFailAnswer(gresult, message) {
+  const am = /[\u1200-\u137F]/.test(String(message || ''));
+  const res = String((gresult && gresult.result) || '');
+  const steps = Array.isArray(gresult && gresult.steps) ? gresult.steps.map(s => String(s)).join(' ') : '';
+  const err = String((gresult && gresult.error) || '');
+  if (err === 'browser_busy') return am ? 'Browser ሌላ ስራ ላይ ነው — ትንሽ ቆይተህ ሞክር።' : 'The browser is busy — try again in a minute.';
+  if (/did not answer/i.test(steps)) return am ? 'Gemini መልስ አልሰጠም — እንደገና ሞክር።' : 'Gemini did not answer — try again.';
+  if (/verification/i.test(res) || /verification/i.test(steps)) return am ? 'Google verification ጠይቋል — ስልክህ ላይ approve አርገህ እንደገና ሞክር።' : 'Google asked for verification — approve it on your phone, then try again.';
+  if (/sign-in blocked/i.test(res)) return am ? 'Google sign-in ተዘግቷል — ቆይተህ እንደገና ሞክር።' : 'Google sign-in was blocked — try again later.';
+  if (/sign-in failed/i.test(res)) {
+    if (/wrong password/i.test(res)) return am ? 'Gemini login አልተሳካም — password ትክክል አይደለም።' : 'Gemini sign-in failed — wrong password.';
+    return am ? 'Gemini login አልተሳካም — email እና password አረጋግጥ።' : 'Gemini sign-in failed — check the saved email and password.';
+  }
+  if (/timed out/i.test(res)) return am ? 'Browser ጊዜው አልፎ ተቋርጧል — እንደገና ሞክር።' : 'The browser timed out — try again.';
+  if (/no readable text/i.test(res)) return am ? 'Gemini ገጹን ማንበብ አልተቻለም — እንደገና ሞክር።' : 'The page had no readable text — try again.';
+  const line = firstLine(res.replace(/^⚠️\s*/, ''));
+  if (line) return line;
+  return am ? 'Gemini አልተሳካም — እንደገና ሞክር።' : 'Gemini failed — try again.';
+}
+
 /* The agent loop: at most 3 tool rounds, then a final answer.
    Total budget ~44 s so the whole turn fits inside Vercel's 60 s
    maxDuration with room for the final model call.
@@ -981,7 +1004,10 @@ function agentFailAnswer(message) {
    an inline login card in the chat for that site.
    Gemini requests are routed DETERMINISTICALLY in code before the
    loop (the prompt rule alone does not work — Groq sent Gemini
-   requests to Bing twice). A Groq 429 is retried once after 1.5 s
+   requests to Bing twice). The Gemini branch is TERMINAL: it
+   returns after the deterministic job and never enters the model
+   loop — a second browser turn overwrote browserJob with a Bing
+   job and hallucinated "already logged in". A Groq 429 is retried once after 1.5 s
    (callAgentRetry); a raw provider error is never the answer. */
 async function runAgent(message, history) {
   const start = Date.now();
@@ -1003,7 +1029,10 @@ async function runAgent(message, history) {
   // DETERMINISTIC Gemini routing — before the model loop. A message
   // mentioning Gemini (English or Amharic ጄሚኒ/ጄሚናይ) never reaches
   // the model undecided: check the saved login first, then open
-  // gemini.google.com with it — never a Bing search URL.
+  // gemini.google.com with it — never a Bing search URL. The branch
+  // is TERMINAL: after the deterministic job it returns directly —
+  // failure with the real diagnostic, success with one final
+  // no-tools summary — and never enters the model loop.
   if (/gemini|ጄሚኒ|ጄሚናይ/i.test(message)) {
     const geminiLogin = await getLogin('gemini');
     toolCalls.push('check_login');
@@ -1019,12 +1048,42 @@ async function runAgent(message, history) {
       return { answer: needsLoginAnswer('gemini', message), toolCalls, browserJob, needsLogin: { site: 'gemini' } };
     }
     if (gresult && typeof gresult.result === 'string' && gresult.result) lastBrowserResult = gresult.result;
-    // Feed the browser result into the loop as a tool exchange, so
-    // the model summarises it in 1–3 short lines like a normal
-    // tool round — the live card keeps showing the job either way.
+    // TERMINAL: the deterministic job is the ONLY browser turn for a
+    // Gemini message — the model never gets a second turn. A second
+    // open_browser overwrote browserJob with a Bing job and answered
+    // from Bing homepage chrome ("ImagesVideosShoppingMapsNews"),
+    // and a re-open without loginSite hallucinated "already logged
+    // in". So: failure → the real diagnostic, no model call at all;
+    // success → ONE final no-tools call summarises Gemini's answer.
+    const gSteps = Array.isArray(gresult && gresult.steps) ? gresult.steps.map(s => String(s)) : [];
+    const gFailed =
+      !gresult ||
+      Boolean(gresult.error) ||
+      gresult.status !== 'done' ||
+      (typeof gresult.result === 'string' && gresult.result.trim().startsWith('⚠️')) ||
+      gSteps.some(s => /did not answer/i.test(s));
+    if (gFailed) {
+      return { answer: geminiFailAnswer(gresult, message), toolCalls, browserJob, needsLogin: null };
+    }
+    // Login-only command ("Gemini login አርግ"): the worker never types
+    // a question, so there is no answer to summarise — the sign-in
+    // itself is the result.
+    if (/log ?in|sign ?in/i.test(message)) {
+      return { answer: /[\u1200-\u137F]/.test(message) ? 'ገብተሃል — Gemini ተከፍቷል።' : 'Logged in — Gemini is open.', toolCalls, browserJob, needsLogin: null };
+    }
+    // Success: ONE final no-tools call summarises Gemini's answer in
+    // 1–3 short lines. browserJob stays the deterministic job.
     const gCallId = 'call_gemini_' + Date.now().toString(36);
     messages.push({ role: 'assistant', content: '', tool_calls: [{ id: gCallId, type: 'function', function: { name: 'open_browser', arguments: JSON.stringify({ instruction: message, url: 'https://gemini.google.com', loginSite: 'gemini' }) } }] });
     messages.push({ role: 'tool', tool_call_id: gCallId, content: JSON.stringify(gresult) });
+    messages.push({ role: 'user', content: 'Summarise the Gemini result above in 1–3 short lines, in the same language as my message.' });
+    if (Date.now() < start + 48000) {
+      const final = await callAgentRetry(messages, null, 10000);
+      if (final.ok && final.message.content) {
+        return { answer: final.message.content, toolCalls, browserJob, needsLogin: null };
+      }
+    }
+    return { answer: firstLine(lastBrowserResult) || 'Browser opened — no result text came back.', toolCalls, browserJob, needsLogin: null };
   }
 
   for (let round = 0; round < 3; round++) {
