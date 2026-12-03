@@ -1315,11 +1315,25 @@ function needsLoginAnswer(site, message) {
    cleanAgentAnswer guard stays as the safety net for already-stored
    history. Only runs of 2+ nav words count — a lone "Images" or
    "News" in real text is left alone. */
-const SEARCH_NAV_RUN = /\b(?:All)?(?:Images|Videos|Shopping|Maps|News|Web){2,}/g;
+const SEARCH_NAV_RUN = /(?:All)?(?:Images|Videos|Shopping|Maps|News|Web){2,}/g;
 const SEARCH_NAV_PHRASE = /\b(?:Images|Videos|Shopping|Maps|News|Web)(?:\s+(?:Images|Videos|Shopping|Maps|News|Web)){2,}\b/g;
+// A whole line that is nothing but nav words (e.g. Bing's
+// "AllAI ModeWeb ModeImagesVideosMapsNews" — the nav glued together
+// with AI Mode / Web Mode prefixes, no Shopping). The spaceless line
+// must tokenize fully into nav words, at least 2 of them — a lone
+// "News" or "Images" line, or real text, is left alone.
+const NAV_WORD = /All|AI|Mode|Web|Images|Videos|Shopping|Maps|News|More|Copilot/g;
+function isNavLine(line) {
+  const compact = String(line || '').replace(/\s+/g, '');
+  if (!compact) return false;
+  if (!/^(?:All|AI|Mode|Web|Images|Videos|Shopping|Maps|News|More|Copilot)+$/.test(compact)) return false;
+  const words = compact.match(NAV_WORD);
+  return Boolean(words && words.length >= 2);
+}
 function stripSearchChrome(text) {
   let s = String(text || '');
   if (!s) return s;
+  s = s.split('\n').filter(l => !isNavLine(l)).join('\n');
   s = s.replace(SEARCH_NAV_RUN, '').replace(SEARCH_NAV_PHRASE, '');
   return s.replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
 }
