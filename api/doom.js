@@ -507,6 +507,7 @@ async function browserWorkerStatus(jobId, since) {
   try {
     const qs = since ? `?since=${encodeURIComponent(since)}` : '';
     const r = await httpRequest(`${BROWSER_WORKER_URL}/run/${encodeURIComponent(jobId)}${qs}`, {}, 10000);
+    if (r.status === 404) return { status: 'failed', result: '⚠️ Job not found — this browser job has expired or never existed' };
     if (!r.ok || !r.body) return { status: 'failed', result: '⚠️ Browser worker unreachable' };
     return r.body;
   } catch (_e) {
