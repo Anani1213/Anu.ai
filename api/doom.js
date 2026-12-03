@@ -783,6 +783,7 @@ TOOLS — use them when he asks for an ACTION, not for plain questions:
 
 RULES:
 - A plain question gets a plain answer — no tool.
+- You do lessons, practice questions, navigation and research. You never take a certification or final assessment for him — that test is his own, in his name.
 - Work in steps, in order, checking each step before the next. A
   failed step gets ONE retry with a different approach; only then a
   short honest failure. Never show him the steps, the retries or
@@ -1184,19 +1185,26 @@ function firstLine(text) {
   return clip(t, 240);
 }
 
-/* Rate-limit (429) retry: Groq's own error says retry in ~0.3 s.
-   One retry after ~1.5 s, then the caller falls back — the raw
-   provider error is never shown to the user. */
+/* Rate-limit (429) retry: Groq's own error says retry in ~0.3 s, but
+   a burst (e.g. a Council Chat turn right before a Doom Chat turn)
+   can keep the key limited for many seconds — live 3 Dec 2026, six
+   agent calls in ~20 s all got 429 with only one 1.5 s retry, while
+   a single call a minute later worked. So retry up to 3 times with
+   backoff (1.5 s, 4 s, 8 s) on rate-limit errors only, then the
+   caller falls back — the raw provider error is never shown. */
 function isRateLimitError(err) {
   return /429|rate.?limit|too many requests/i.test(String(err || ''));
 }
 
 async function callAgentRetry(messages, tools, timeoutMs) {
-  const out = await callAgent(messages, tools, timeoutMs);
-  if (out.ok || !isRateLimitError(out.error)) return out;
-  logErr('agent', 'Groq 429 — retrying once after 1.5s');
-  await new Promise(r => setTimeout(r, 1500));
-  return callAgent(messages, tools, timeoutMs);
+  const delays = [1500, 4000, 8000];
+  let out = await callAgent(messages, tools, timeoutMs);
+  for (let i = 0; i < delays.length && !out.ok && isRateLimitError(out.error); i++) {
+    logErr('agent', `Groq 429 — retry ${i + 1}/3 after ${delays[i] / 1000}s`);
+    await new Promise(r => setTimeout(r, delays[i]));
+    out = await callAgent(messages, tools, timeoutMs);
+  }
+  return out;
 }
 
 /* Friendly failure line — never a raw provider error. Amharic when
@@ -1313,10 +1321,13 @@ function geminiBusyAnswer(message) {
    FALSE. So login intent + an identified site/URL is handled in
    code here, never by the model. */
 
-/* Known sites for deterministic login routing: word → vault site + URL. */
+/* Known sites for deterministic login routing: word → vault site + URL.
+   Udacity points at auth.udacity.com/sign-in, NOT the homepage —
+   www.udacity.com has no sign-in form (live 3 Dec 2026: the worker
+   ran 44 s there and reported "no sign-in form found"). */
 const LOGIN_SITE_WORDS = {
   digitalamhara: { site: 'digitalamhara', url: 'https://digitalamhara.et/dl/' },
-  udacity: { site: 'udacity', url: 'https://www.udacity.com' },
+  udacity: { site: 'udacity', url: 'https://auth.udacity.com/sign-in' },
   github: { site: 'github', url: 'https://github.com' },
   vercel: { site: 'vercel', url: 'https://vercel.com' },
   gmail: { site: 'gmail', url: 'https://mail.google.com' },
@@ -1431,7 +1442,10 @@ async function runAgent(message, history) {
         toolCalls.push('request_login');
         return { answer: needsLoginAnswer('gemini', message), toolCalls, browserJob: null, needsLogin: { site: 'gemini' } };
       }
-      return { answer: /[\u1200-\u137F]/.test(message) ? 'ገብተሃል — ለGemini ማንኛውንም ነገር ጠይቀኝ።' : 'Logged in — ask me anything for Gemini.', toolCalls, browserJob: null, needsLogin: null };
+      // The Gemini API needs no login — a saved login only means the
+      // vault has one for other uses. Never claim a sign-in happened
+      // when none did (honesty rule).
+      return { answer: /[\u1200-\u137F]/.test(message) ? 'Login አያስፈልግም — ለGemini ማንኛውንም ነገር ጠይቀኝ።' : 'No login needed — ask me anything for Gemini.', toolCalls, browserJob: null, needsLogin: null };
     }
     // Ask Gemini — direct API call, no login, no browser.
     const question = extractGeminiQuestion(message);
@@ -1592,7 +1606,9 @@ async function runAgent(message, history) {
     // browser found instead of a bare "Done".
     return { answer: firstLine(lastBrowserResult) || 'Browser opened — no result text came back.', toolCalls, browserJob, needsLogin: null };
   }
-  return { answer: 'Done, ወንድሜ.', toolCalls, browserJob, needsLogin: null };
+  // Fell out of the loop with no browser result — a short honest
+  // line, never a bare "Done".
+  return { answer: agentFailAnswer(message), toolCalls, browserJob, needsLogin: null };
 }
 
 /* ── Handler ── */
