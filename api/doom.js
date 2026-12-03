@@ -222,6 +222,13 @@ const LOGIN_SITE_HOSTS = {
   digitalamhara: 'digitalamhara.et'
 };
 
+// Code-only logins (a site that emails a verification code and has no
+// password — any site, not just Vercel): the vault stores this marker
+// as the "password" because vault-save requires one. It is NEVER sent
+// to the worker and NEVER filled into a form — the worker's generic
+// email-only path ignores it, and the agent strips it before sending.
+const CODE_LOGIN_MARKER = 'code-login';
+
 function siteEnvKey(site) {
   return normSite(site).replace(/[^a-z0-9]/g, '').toUpperCase();
 }
@@ -436,7 +443,12 @@ async function browserWorkerRun(url, instruction, loginSite, login) {
   const resolvedLogin = login || (loginSite ? await getLogin(loginSite) : null);
   const payload = { url, instruction, loginSite: loginSite || null };
   // Login credentials go ONLY to the worker over HTTPS, never into logs.
-  if (resolvedLogin) payload.login = { email: resolvedLogin.email, password: resolvedLogin.password };
+  // A code-login marker is never sent — the worker's email-only path
+  // needs the email alone.
+  if (resolvedLogin) {
+    payload.login = { email: resolvedLogin.email };
+    if (resolvedLogin.password && resolvedLogin.password !== CODE_LOGIN_MARKER) payload.login.password = resolvedLogin.password;
+  }
   const r = await httpRequest(`${BROWSER_WORKER_URL}/run`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
   }, 45000);
@@ -452,7 +464,12 @@ async function browserWorkerStart(url, instruction, loginSite, login) {
   const resolvedLogin = login || (loginSite ? await getLogin(loginSite) : null);
   const payload = { url, instruction, loginSite: loginSite || null, async: true };
   // Login credentials go ONLY to the worker over HTTPS, never into logs.
-  if (resolvedLogin) payload.login = { email: resolvedLogin.email, password: resolvedLogin.password };
+  // A code-login marker is never sent — the worker's email-only path
+  // needs the email alone.
+  if (resolvedLogin) {
+    payload.login = { email: resolvedLogin.email };
+    if (resolvedLogin.password && resolvedLogin.password !== CODE_LOGIN_MARKER) payload.login.password = resolvedLogin.password;
+  }
   const r = await httpRequest(`${BROWSER_WORKER_URL}/run`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
   }, 15000);
@@ -480,8 +497,67 @@ async function browserWorkerStatus(jobId, since) {
   }
 }
 
-// Shared URL/instruction parsing for browser-start (the sync `browser`
-// action keeps its own inline copy, unchanged).
+// Send a verification code to a worker job paused on a code screen
+// (status 'waiting_code'). Generic: any site. The code is never logged.
+async function browserWorkerSendCode(jobId, code) {
+  if (!BROWSER_WORKER_URL) return { ok: false, error: 'worker_not_configured' };
+  try {
+    const r = await httpRequest(`${BROWSER_WORKER_URL}/run/${encodeURIComponent(jobId)}/code`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: String(code || '') })
+    }, 10000);
+    if (!r.ok) return { ok: false, error: `HTTP ${r.status}` };
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: clip(e.message || 'worker unreachable', 120) };
+  }
+}
+
+// Cancel a worker job paused on a code screen (code never arrived).
+// Frees the worker immediately. Best-effort: failures are ignored.
+async function browserWorkerCancel(jobId) {
+  if (!BROWSER_WORKER_URL) return;
+  try {
+    await httpRequest(`${BROWSER_WORKER_URL}/run/${encodeURIComponent(jobId)}/cancel`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}'
+    }, 5000);
+  } catch (_e) { /* best effort */ }
+}
+// status {status, steps, result, url} — even when the deadline hits
+// first (status then 'running' or 'waiting_code'); null only if the
+// worker never answered at all.
+async function pollJobUntilDone(jobId, deadline) {
+  let last = null;
+  let seenSeq = 0;
+  while (Date.now() < deadline) {
+    const st = await browserWorkerStatus(jobId, String(seenSeq));
+    if (st && typeof st.screenshotSeq === 'number') seenSeq = st.screenshotSeq;
+    if (st) last = st;
+    if (st && (st.status === 'done' || st.status === 'failed')) break;
+    await new Promise(r => setTimeout(r, 2000));
+  }
+  if (!last) return null;
+  const steps = Array.isArray(last.steps) ? last.steps.map(s => s.text) : [];
+  return { status: last.status || 'running', steps, result: clip(last.result || '', 1500), url: last.url || '' };
+}
+
+/* Watch Gmail for a verification code for a site. Shared by the
+   wait_gmail_code tool and the deterministic login branch (code
+   logins, any site). Polls gmailReadCode every ~5 s until a code
+   arrives or the window ends. The window is capped by maxMs and
+   always leaves 8 s of the turn budget. Returns {code} or {code:null}. */
+async function pollGmailCode(site, deadline, maxMs) {
+  const hardEnd = Date.now() + (maxMs || 30000);
+  const end = deadline ? Math.min(hardEnd, deadline - 8000) : hardEnd;
+  while (Date.now() < end) {
+    try {
+      const out = await gmailReadCode(site);
+      if (out && out.code) return { code: out.code, subject: out.subject || '', from: out.from || '' };
+    } catch (_e) { /* keep polling */ }
+    if (Date.now() + 5000 >= end) break;
+    await new Promise(r => setTimeout(r, 5000));
+  }
+  return { code: null };
+}
 function parseBrowserBody(body) {
   let url = String(body.url || '').trim();
   const instruction = String(body.instruction || '').trim();
@@ -633,6 +709,8 @@ YOUR HELPERS (you control them, they do not control you):
   reasoning or planning to them and use their unified answer.
 - wait_gmail_code: the Gmail watcher — waits for a verification code
   to arrive in Gmail for a site and brings it back to you.
+- send_verification_code: types a code from the Gmail watcher into a
+  browser job paused on a code screen, and waits for the job to finish.
 - read_gmail / send_email / check_login / list_logins / request_login:
   your other hands — mail, logins, and the login card in the chat.
 
@@ -648,11 +726,11 @@ HOW TO ORCHESTRATE:
   I…" questions). Wait for its answer before starting browser work.
   Do NOT use the council for simple orders (open a page, log in,
   read mail) — do those directly with the other tools.
-- When a browser job reports a verification or code step, call
-  wait_gmail_code for that site. If a code arrives, report the code
-  in your answer (one short line, e.g. "Code: 123456") — the browser
-  cannot type a code by itself. If no code arrives, say plainly the
-  code did not come.
+- When a browser job reports status waiting_code, call
+  wait_gmail_code for that site, then send_verification_code with the
+  jobId and the code — the browser types the code and continues the
+  login. NEVER put the code itself in your answer (it is a login
+  secret). If no code arrives, say plainly the code did not come.
 - Match his language turn by turn (Amharic → Amharic, English → English).
 
 ANSWER LENGTH — SHORT, LIKE DOOM. This is the most important rule:
@@ -667,8 +745,6 @@ ANSWER LENGTH — SHORT, LIKE DOOM. This is the most important rule:
   said, what the page showed). Never paste long page text. If the tool
   result has no usable text, say one short line stating what happened
   (e.g. "Bing opened, but no answer found."). Never just say "Done".
-- A code answer is the only exception: give the full code, and
-  nothing around it but one short line.
 
 TOOLS — use them when he asks for an ACTION, not for plain questions:
 - open_browser: open a real browser (Chromium via a worker). Searches use
@@ -690,9 +766,12 @@ TOOLS — use them when he asks for an ACTION, not for plain questions:
   Call it ALONE and wait for its answer before starting browser work.
 - wait_gmail_code: wait for a verification code for a site to arrive
   in Gmail (up to ~30 seconds in this turn). Call it when a browser
-  job reports a verification or code step. If a code comes back,
-  report it in your answer (one short line, "Code: 123456") — the
-  browser cannot type a code by itself. If no code comes, say so.
+  job reports status waiting_code. Then send the code with
+  send_verification_code — never show the code in your answer.
+  If no code comes, say so.
+- send_verification_code: send a code from wait_gmail_code to a
+  browser job paused on a code screen (jobId + code). It types the
+  code, continues the login, and returns the final result.
 - request_login: when a login is missing — shows a login card in the chat.
   Call it only after check_login confirmed no saved login for the site.
 - read_gmail: unread mail (kind 'unread'), a verification code for a site
@@ -783,13 +862,28 @@ const AGENT_TOOLS = [
     type: 'function',
     function: {
       name: 'wait_gmail_code',
-      description: 'Wait for a verification code for a site to arrive in Gmail. Polls Gmail for up to ~30 seconds in this turn and returns the code when it arrives. Call it when a browser job reports a verification or code step. If no code arrives it returns code null — say so plainly and do not keep waiting. The code is reported in the answer (one short line); the browser cannot type a code by itself.',
+      description: 'Wait for a verification code for a site to arrive in Gmail. Polls Gmail for up to ~30 seconds in this turn and returns the code when it arrives. Call it when a browser job reports status waiting_code. Then send the code to the browser with send_verification_code — never put the code in your answer. If no code arrives it returns code null — say so plainly and do not keep waiting.',
       parameters: {
         type: 'object',
         properties: {
           site: { type: 'string', description: 'Site the code is for, e.g. "vercel", "github", "udacity"' }
         },
         required: ['site']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'send_verification_code',
+      description: 'Deliver a verification code to a browser job paused on a code screen (open_browser returned status waiting_code). Sends the code to the worker, which types it and continues the login, then polls the job to done/failed and returns the final result. Use it right after wait_gmail_code returns a code, with the jobId from the open_browser result. The code goes only to the worker — never put it in your answer.',
+      parameters: {
+        type: 'object',
+        properties: {
+          jobId: { type: 'string', description: 'Job id from the open_browser result that reported waiting_code.' },
+          code: { type: 'string', description: 'The 5-6 digit verification code from wait_gmail_code.' }
+        },
+        required: ['jobId', 'code']
       }
     }
   },
@@ -946,7 +1040,10 @@ async function agentToolCall(name, args, ctx) {
       const st = await browserWorkerStatus(jobId, String(seenSeq));
       if (st && typeof st.screenshotSeq === 'number') seenSeq = st.screenshotSeq;
       last = st;
-      if (st && (st.status === 'done' || st.status === 'failed')) break;
+      // waiting_code also returns control: the caller fetches the
+      // Gmail code and sends it back to the job (deterministic login
+      // branch, or the send_verification_code tool in the model loop).
+      if (st && (st.status === 'done' || st.status === 'failed' || st.status === 'waiting_code')) break;
       await new Promise(r => setTimeout(r, 2000));
     }
     if (!last) return { jobId, url, status: 'running', steps: [] };
@@ -991,25 +1088,31 @@ async function agentToolCall(name, args, ctx) {
      gmailReadCode (the same path as read_gmail kind=code) every ~5 s
      until a code arrives or the wait window ends. The window is
      capped at ~30 s and always leaves 8 s of the turn budget, so
-     the agent still has time to answer. The worker browser cannot
-     type a code by itself (verified: runTask has no code-entry
-     step), so the orchestrator reports the code in its answer.
+     the agent still has time to answer. The code then goes to the
+     browser with send_verification_code — never into the answer.
      Returns {code} or {code: null} — never a raw error. */
   if (name === 'wait_gmail_code') {
     const site = String((args && args.site) || '').trim();
     if (!site) return { error: 'site_required' };
     if (!gmailConfigured()) return { error: 'gmail_not_configured' };
-    const hardEnd = Date.now() + 30000;
-    const end = ctx.deadline ? Math.min(hardEnd, ctx.deadline - 8000) : hardEnd;
-    while (Date.now() < end) {
-      try {
-        const out = await gmailReadCode(site);
-        if (out && out.code) return { code: out.code, subject: out.subject || '', from: out.from || '' };
-      } catch (_e) { /* keep polling */ }
-      if (Date.now() + 5000 >= end) break;
-      await new Promise(r => setTimeout(r, 5000));
+    return await pollGmailCode(site, ctx.deadline, 30000);
+  }
+
+  /* ── send_verification_code: deliver a code to a browser job paused
+     on a verification-code screen (status 'waiting_code'), then poll
+     the job to done/failed. Generic: any site, any code login. The
+     code goes only to the worker over HTTPS — never into the answer. */
+  if (name === 'send_verification_code') {
+    const jobId = String((args && args.jobId) || '').trim();
+    const code = String((args && args.code) || '').replace(/\D/g, '');
+    if (!jobId || !/^\d{5,6}$/.test(code)) return { error: 'jobId_and_code_required' };
+    const sent = await browserWorkerSendCode(jobId, code);
+    if (!sent.ok) return { error: 'code_send_failed', detail: sent.error || '' };
+    const final = await pollJobUntilDone(jobId, ctx.deadline || (Date.now() + 30000));
+    if (!final || (final.status !== 'done' && final.status !== 'failed')) {
+      return { jobId, status: final ? final.status : 'running', steps: final ? final.steps : [], hint: 'Code sent — the job is still running. Summarise what the steps show so far.' };
     }
-    return { code: null };
+    return { jobId, status: final.status, steps: final.steps, result: final.result, url: final.url };
   }
 
   if (name === 'read_gmail') {
@@ -1362,7 +1465,7 @@ async function runAgent(message, history) {
     }
     const lctx = { history: hist, deadline, browserJob: null };
     toolCalls.push('open_browser');
-    const lresult = await agentToolCall('open_browser', { instruction: message, url, loginSite: site }, lctx);
+    let lresult = await agentToolCall('open_browser', { instruction: message, url, loginSite: site }, lctx);
     if (lctx.browserJob) browserJob = lctx.browserJob;
     if (lctx.needsLogin || (lresult && lresult.needsLogin)) {
       return { answer: needsLoginAnswer(site, message), toolCalls, browserJob, needsLogin: { site: normSite(site) } };
@@ -1372,6 +1475,32 @@ async function runAgent(message, history) {
         return { answer: am ? 'Browser ሌላ ስራ ላይ ነው — ትንሽ ቆይተህ ሞክር።' : 'The browser is busy — try again in a moment.', toolCalls, browserJob, needsLogin: null };
       }
       return { answer: agentFailAnswer(message), toolCalls, browserJob, needsLogin: null };
+    }
+    // GENERIC code login: the worker paused on a verification-code
+    // screen (any site, not just Vercel). Fetch the code from Gmail,
+    // send it to the worker, then wait for the job to finish. The
+    // code never goes into the answer.
+    let wentThroughCode = false;
+    if (lresult && lresult.status === 'waiting_code' && browserJob) {
+      wentThroughCode = true;
+      toolCalls.push('wait_gmail_code');
+      const codeOut = await pollGmailCode(site, deadline, 90000);
+      if (!codeOut || !codeOut.code) {
+        // Free the worker now instead of leaving the job paused for
+        // the full 120 s code wait — the next order can run at once.
+        await browserWorkerCancel(browserJob.jobId);
+        return { answer: am ? 'Verification code አልደረሰም — እንደገና ሞክር።' : 'No verification code arrived — try again.', toolCalls, browserJob, needsLogin: null };
+      }
+      toolCalls.push('send_verification_code');
+      const sent = await browserWorkerSendCode(browserJob.jobId, codeOut.code);
+      if (!sent.ok) {
+        return { answer: am ? 'Code መላክ አልተሳካም — እንደገና ሞክር።' : 'Could not send the code to the browser — try again.', toolCalls, browserJob, needsLogin: null };
+      }
+      const final = await pollJobUntilDone(browserJob.jobId, deadline);
+      if (!final || (final.status !== 'done' && final.status !== 'failed')) {
+        return { answer: am ? 'Code ላክኩ — ገጹ እየተከፈተ ነው።' : 'Code sent — the page is still loading.', toolCalls, browserJob, needsLogin: null };
+      }
+      lresult = { jobId: browserJob.jobId, url: final.url || url, status: final.status, steps: final.steps, result: final.result };
     }
     // HONESTY: "logged in" only when a step proves the sign-in
     // happened. The worker steps "Signed in" on success (Google and
@@ -1383,7 +1512,23 @@ async function runAgent(message, history) {
       return { answer: loginFailAnswer(resultText, site, message), toolCalls, browserJob, needsLogin: null };
     }
     if (!signedIn) {
+      // A code was waited for but the sign-in never completed — the
+      // code was wrong, or the site rejected it.
+      if (steps.some(s => String(s || '').includes('Waiting for verification code'))) {
+        return { answer: am ? `Login አልተሳካም — ${site} code አልተቀበለም። እንደገና ሞክር።` : `Login failed — ${site} did not accept the code. Try again.`, toolCalls, browserJob, needsLogin: null };
+      }
       return { answer: am ? `Login አልተሳካም — ${site} ላይ sign-in form አልተገኘም።` : `Login didn't work — no sign-in form found on ${site}.`, toolCalls, browserJob, needsLogin: null };
+    }
+    // Code-login verification: a "Signed in" step after a code is
+    // not enough on its own — the result must show the site past its
+    // sign-in (no code prompt, no login form, URL off the login page).
+    if (wentThroughCode) {
+      const t = String(resultText || '');
+      const stillAsking = /verification code|enter (the |your )?code|6-digit|log ?in to continue/i.test(t)
+        || /\/login|\/signin|\/auth/i.test(String(lresult.url || ''));
+      if (stillAsking) {
+        return { answer: am ? `Login አልተጠናቀቀም — ${site} ገና sign-in እየጠየቀ ነው።` : `Login didn't complete — ${site} is still asking for sign-in.`, toolCalls, browserJob, needsLogin: null };
+      }
     }
     if (resultText) lastBrowserResult = resultText;
     // Signed in — one final no-tools summary of what the browser
