@@ -6,10 +6,13 @@
    Actions via ?action= :
      health        public — {ok, keySet, gmail, vault, browserWorker}
      chat          owner — 4-member Groq council, Doom coordinator
-     agent         owner — ONE conversational agent (Groq tool-calling):
-                   opens the browser, reads/sends Gmail, checks saved
-                   logins — all inline in Doom Chat, like Muse. When a
-                   login is missing it returns needsLogin {site} and the
+     agent         owner — ONE conversational ORCHESTRATOR (Groq
+                   gpt-oss-120b tool-calling): it understands orders,
+                   plans them into steps and delegates to its helpers —
+                   the browser worker, the 4-AI council (ask_council)
+                   and the Gmail code watcher (wait_gmail_code) — all
+                   inline in Doom Chat, like Muse. When a login is
+                   missing it returns needsLogin {site} and the
                    dashboard shows an inline login card in the chat.
      gmail-unread  owner — latest unread mail (light fields)
      gmail-code    owner — {site} → latest verification code for that site
@@ -604,19 +607,53 @@ async function runCouncil(question, history) {
   };
 }
 
-/* ── Doom agent (one conversational agent, Groq tool-calling) ──
-   Doom Chat calls ?action=agent. The model decides what to DO:
-   open a browser, read Gmail, send mail (only after the user
-   confirmed in chat), check saved logins. The `chat` action above
-   is untouched — the council still answers Council Chat. */
+/* ── Doom agent (one ORCHESTRATOR, Groq tool-calling) ──
+   Doom Chat calls ?action=agent. The MAIN AI (gpt-oss-120b) plans
+   each order into steps and delegates: the browser worker opens
+   pages and logs in, the 4-AI council (ask_council) does hard
+   reasoning/planning, the Gmail watcher (wait_gmail_code) brings
+   back verification codes. The `chat` action above is untouched —
+   the council still answers Council Chat. */
 const AGENT_MODEL = 'openai/gpt-oss-120b';
 
 const AGENT_SYSTEM_PROMPT = `${DOOM_MEMORY}
 
 YOUR JOB NOW:
-You are Doom, Ananya's personal AGENT — one conversational assistant, like Muse.
-You DO things with tools instead of describing them.
-Match his language turn by turn (Amharic → Amharic, English → English).
+You are Doom, Ananya's personal AGENT — and you are the MAIN AI, the
+ORCHESTRATOR, like Muse. You understand his orders, split them into
+steps, delegate each step to your helpers, supervise the result, and
+finish the job smoothly. He never sees your planning, your retries
+or your errors — only the final result, in 1–3 short lines.
+
+YOUR HELPERS (you control them, they do not control you):
+- open_browser: the browser worker — opens pages, searches, logs in
+  with a saved login. It is your hands on the web.
+- ask_council: the 4-AI council (Master Reasoning, Fast Core, Logic
+  Analyst, Vision Scout) — your thinking team. Delegate hard
+  reasoning or planning to them and use their unified answer.
+- wait_gmail_code: the Gmail watcher — waits for a verification code
+  to arrive in Gmail for a site and brings it back to you.
+- read_gmail / send_email / check_login / list_logins / request_login:
+  your other hands — mail, logins, and the login card in the chat.
+
+HOW TO ORCHESTRATE:
+- Split every order into steps and do them IN ORDER, checking each
+  step's result before starting the next. Never start step 2 on a
+  failed step 1.
+- If a step fails, retry it ONCE with a DIFFERENT approach (a
+  different tool, a different URL, or a new plan from ask_council).
+  Only after that retry fails do you report a short, honest failure.
+- Call ask_council ALONE first when an order needs a plan or hard
+  thinking before acting (multi-step tasks, trade-offs, "how should
+  I…" questions). Wait for its answer before starting browser work.
+  Do NOT use the council for simple orders (open a page, log in,
+  read mail) — do those directly with the other tools.
+- When a browser job reports a verification or code step, call
+  wait_gmail_code for that site. If a code arrives, report the code
+  in your answer (one short line, e.g. "Code: 123456") — the browser
+  cannot type a code by itself. If no code arrives, say plainly the
+  code did not come.
+- Match his language turn by turn (Amharic → Amharic, English → English).
 
 ANSWER LENGTH — SHORT, LIKE DOOM. This is the most important rule:
 - Every answer is 1–3 SHORT lines, maximum. Direct, no preamble
@@ -646,6 +683,16 @@ TOOLS — use them when he asks for an ACTION, not for plain questions:
   in the chat where he enters his email and password, and the task
   retries automatically. NEVER send him to the Logins panel to pre-save
   a login, and NEVER ask for a password in chat text.
+- ask_council: delegate a hard reasoning or planning subtask to the
+  4-AI council and get their single unified answer back. Use it when
+  an order needs a plan or deep thinking before you act — never for
+  simple orders, and never for actions (browser / Gmail / logins).
+  Call it ALONE and wait for its answer before starting browser work.
+- wait_gmail_code: wait for a verification code for a site to arrive
+  in Gmail (up to ~30 seconds in this turn). Call it when a browser
+  job reports a verification or code step. If a code comes back,
+  report it in your answer (one short line, "Code: 123456") — the
+  browser cannot type a code by itself. If no code comes, say so.
 - request_login: when a login is missing — shows a login card in the chat.
   Call it only after check_login confirmed no saved login for the site.
 - read_gmail: unread mail (kind 'unread'), a verification code for a site
@@ -657,6 +704,10 @@ TOOLS — use them when he asks for an ACTION, not for plain questions:
 
 RULES:
 - A plain question gets a plain answer — no tool.
+- Work in steps, in order, checking each step before the next. A
+  failed step gets ONE retry with a different approach; only then a
+  short honest failure. Never show him the steps, the retries or
+  any error text — only the final result, in 1–3 short lines.
 - When a browser job ran, report what the browser found in 1–3 short
   lines (see ANSWER LENGTH above) — never just "Done".
 - NEVER say "logged in" / "ገብተሃል" unless the browser job's steps
@@ -687,6 +738,20 @@ const AGENT_TOOLS = [
   {
     type: 'function',
     function: {
+      name: 'ask_council',
+      description: 'Delegate a hard reasoning or planning subtask to the 4-AI council (Master Reasoning, Fast Core, Logic Analyst, Vision Scout) and get their single unified answer back. Use it when an order needs a plan or deep thinking before acting — e.g. planning a multi-step task, weighing options, or a hard question. Call it ALONE and wait for its answer before starting browser work. Do NOT use it for simple orders (open a page, log in, read mail) or for actions — the council only thinks, it cannot browse, read Gmail or log in.',
+      parameters: {
+        type: 'object',
+        properties: {
+          question: { type: 'string', description: 'The reasoning or planning subtask to delegate, e.g. "Plan the steps to log into Digital Amhara and open Module 5" or "What is the best way to..."' }
+        },
+        required: ['question']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
       name: 'request_login',
       description: 'Ask the user for the login details for a site, right here in the chat. Call this ONLY after check_login confirmed no saved login exists for the site. The dashboard shows a login card in the chat where he enters his email + password; the login is saved encrypted and the original task is retried automatically. Never ask for a password in chat text, and never tell him to go to the Logins panel.',
       parameters: {
@@ -711,6 +776,20 @@ const AGENT_TOOLS = [
           query: { type: 'string', description: 'Search text. Only for kind=search.' }
         },
         required: ['kind']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'wait_gmail_code',
+      description: 'Wait for a verification code for a site to arrive in Gmail. Polls Gmail for up to ~30 seconds in this turn and returns the code when it arrives. Call it when a browser job reports a verification or code step. If no code arrives it returns code null — say so plainly and do not keep waiting. The code is reported in the answer (one short line); the browser cannot type a code by itself.',
+      parameters: {
+        type: 'object',
+        properties: {
+          site: { type: 'string', description: 'Site the code is for, e.g. "vercel", "github", "udacity"' }
+        },
+        required: ['site']
       }
     }
   },
@@ -882,6 +961,55 @@ async function agentToolCall(name, args, ctx) {
     // site; runAgent stops this turn on ctx.needsLogin.
     ctx.needsLogin = { site: normSite(site) };
     return { needsLogin: { site: normSite(site) } };
+  }
+
+  /* ── ask_council: delegate hard reasoning/planning to the 4-AI
+     council. Runs in-process via runCouncil (the same code Council
+     Chat uses) — no HTTP hop. The council only thinks: it cannot
+     browse, read Gmail or log in. Returns the unified answer,
+     clipped so the orchestrator's context stays small. Takes up to
+     ~17 s (4 members in parallel + synthesis), so it must be called
+     early in the turn while the deadline allows it. */
+  if (name === 'ask_council') {
+    const q = String((args && args.question) || '').trim();
+    if (!q) return { error: 'question_required' };
+    if (ctx.deadline && Date.now() > ctx.deadline - 20000) {
+      return { error: 'no_time', hint: 'Not enough time left in this turn for the council — answer from what is already known.' };
+    }
+    try {
+      const out = await runCouncil(q, ctx.history || []);
+      const answer = clip(String(out.finalAnswer || ''), 1200);
+      if (!answer || /^⚠️/.test(answer)) return { error: 'council_failed', hint: 'The council could not answer — continue without it.' };
+      const membersOk = Array.isArray(out.responses) ? out.responses.filter(r => r && r.ok).length : 0;
+      return { answer, membersOk };
+    } catch (e) {
+      return { error: 'council_failed', hint: 'The council could not answer — continue without it.' };
+    }
+  }
+
+  /* ── wait_gmail_code: watch Gmail for a verification code. Polls
+     gmailReadCode (the same path as read_gmail kind=code) every ~5 s
+     until a code arrives or the wait window ends. The window is
+     capped at ~30 s and always leaves 8 s of the turn budget, so
+     the agent still has time to answer. The worker browser cannot
+     type a code by itself (verified: runTask has no code-entry
+     step), so the orchestrator reports the code in its answer.
+     Returns {code} or {code: null} — never a raw error. */
+  if (name === 'wait_gmail_code') {
+    const site = String((args && args.site) || '').trim();
+    if (!site) return { error: 'site_required' };
+    if (!gmailConfigured()) return { error: 'gmail_not_configured' };
+    const hardEnd = Date.now() + 30000;
+    const end = ctx.deadline ? Math.min(hardEnd, ctx.deadline - 8000) : hardEnd;
+    while (Date.now() < end) {
+      try {
+        const out = await gmailReadCode(site);
+        if (out && out.code) return { code: out.code, subject: out.subject || '', from: out.from || '' };
+      } catch (_e) { /* keep polling */ }
+      if (Date.now() + 5000 >= end) break;
+      await new Promise(r => setTimeout(r, 5000));
+    }
+    return { code: null };
   }
 
   if (name === 'read_gmail') {
