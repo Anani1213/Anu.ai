@@ -1001,6 +1001,63 @@ input,textarea{ font-family:inherit; }
 @media (prefers-reduced-motion: reduce){
   *{ animation-duration:.001ms !important; transition-duration:.001ms !important; }
 }
+
+/* ── Doom v2: Muse-style home + activity list + offline outbox ── */
+#homeView{
+  position:absolute; inset:0; z-index:45;
+  background:#000000;
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  gap:18px; padding:24px;
+}
+.home-orb{
+  width:132px; height:132px; border-radius:50%;
+  border:1px solid #262626; background:#111111;
+  display:flex; align-items:center; justify-content:center;
+  padding:0; overflow:hidden;
+  box-shadow:0 0 0 8px rgba(255,255,255,0.02), 0 12px 40px rgba(0,0,0,0.6);
+  transition:transform .15s ease;
+  -webkit-tap-highlight-color:transparent;
+}
+.home-orb:active{ transform:scale(.94); }
+.home-orb img{ width:100%; height:100%; object-fit:cover; display:block; }
+.home-status{
+  font-size:12px; color:#8E8E93; text-align:center; line-height:1.6;
+  max-width:280px;
+}
+#activityWrap{ max-width:880px; margin:0 auto; padding:14px 20px 4px; }
+.act-head{
+  font-size:11px; letter-spacing:.08em; text-transform:uppercase;
+  color:#6E6E73; margin:2px 2px 8px;
+}
+.act-net{
+  font-size:12px; color:#F5F5F5; background:#1C1C1E;
+  border:1px solid #262626; border-radius:10px;
+  padding:8px 10px; margin:0 0 8px; line-height:1.5;
+}
+.act-item{
+  display:flex; align-items:baseline; gap:10px; width:100%;
+  text-align:left; background:transparent; border:none; border-bottom:1px solid #1C1C1E;
+  padding:10px 2px; color:#F5F5F5;
+  font-family:inherit; cursor:pointer;
+}
+.act-item:active{ opacity:.6; }
+.act-kind{
+  flex:0 0 auto; width:26px; height:26px; border-radius:8px;
+  background:#1C1C1E; border:1px solid #262626; color:#9CA3AF;
+  font-size:12px; font-weight:700;
+  display:inline-flex; align-items:center; justify-content:center;
+  transform:translateY(4px);
+}
+.act-title{
+  flex:1; min-width:0; font-size:14px; line-height:1.4;
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+.act-meta{ flex:0 0 auto; font-size:11px; color:#6E6E73; }
+.queued-badge{
+  flex:0 0 100%;
+  font-size:11px; color:#8E8E93; text-align:right;
+  margin-top:4px; padding-right:2px;
+}
 </style>
 </head>
 <body>
@@ -1052,6 +1109,15 @@ input,textarea{ font-family:inherit; }
 
   <!-- Main -->
   <div id="main">
+    <!-- DOOM_DASHBOARD_V2 -->
+    <!-- Doom v2 home: the doom icon, centered alone — like the Muse app home. Tap it to open Doom. -->
+    <div id="homeView">
+      <button class="home-orb" id="homeOrb" type="button" title="Open Doom" aria-label="Open Doom">
+        <img data-avatar alt="doom" />
+      </button>
+      <div class="home-status hidden" id="homeStatus"></div>
+    </div>
+
     <header id="header">
       <button class="icon-btn" id="menuBtn" title="Menu">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
@@ -1084,6 +1150,7 @@ input,textarea{ font-family:inherit; }
     </div>
 
     <div id="scroll">
+      <div id="activityWrap" class="hidden"></div>
       <div id="messages"></div>
     </div>
 
@@ -1261,7 +1328,7 @@ const state = {
   chats: [],
   currentChatId: null,
   sending: false,
-  view: 'doom' // council | doom | gmail | browser | logins | settings
+  view: 'home' // home | council | doom | gmail | browser | logins | settings
 };
 
 /* Doom chat state (separate history from Council) */
@@ -1744,6 +1811,11 @@ function updateDoomLiveStatus() {
   let text = 'Ready', busy = false;
   if (anyBrowser) { text = 'Working in browser…'; busy = true; }
   else if (doomState.sending) { text = 'Working…'; busy = true; }
+  if (!isOnline()) { text = 'Offline — messages queue'; busy = false; }
+  else {
+    const q = loadOutbox().length;
+    if (q) text += ' · ' + q + ' queued';
+  }
   el.textContent = text;
   el.classList.toggle('busy', busy);
 }
@@ -1935,6 +2007,7 @@ function wireEvents() {
    The key lives in sessionStorage only (this tab).
    ═══════════════════════════════════════════════════════ */
 const VIEW_META = {
+  home:    { badge: 'Doom', count: '' },
   council: { badge: 'Anu Council', count: '4 AI' },
   doom:    { badge: 'Doom', count: '' },
   gmail:   { badge: 'Gmail', count: '' },
@@ -2071,12 +2144,15 @@ function switchView(v) {
   state.view = v;
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === v));
   const isChat = v === 'council' || v === 'doom';
+  const isHome = v === 'home';
+  $('homeView').classList.toggle('hidden', !isHome);
+  $('header').classList.toggle('hidden', isHome);
   $('scroll').classList.toggle('hidden', !isChat);
   $('doomHeader').classList.toggle('hidden', v !== 'doom');
   $('composer-wrap').classList.toggle('hidden', !isChat);
-  $('panels').classList.toggle('hidden', isChat);
+  $('panels').classList.toggle('hidden', isChat || isHome);
   ['gmail', 'browser', 'logins', 'settings'].forEach(p => $('panel-' + p).classList.toggle('hidden', v !== p));
-  const meta = VIEW_META[v];
+  const meta = VIEW_META[v] || VIEW_META.doom;
   $('headerBadgeText').textContent = meta.badge;
   $('headerBadgeCount').textContent = meta.count;
   $('hint').textContent = v === 'doom' ? '' : '⏎ to send · Shift+⏎ for new line';
@@ -2085,7 +2161,8 @@ function switchView(v) {
   $('input').placeholder = v === 'doom'
     ? 'Ask Doom…'
     : 'Ask anything — 4 AIs will answer together...';
-  if (v === 'doom') { renderDoomSidebar(); renderDoomMessages(); updateDoomLiveStatus(); }
+  if (isHome) { updateNetStatus(); }
+  else if (v === 'doom') { renderDoomSidebar(); renderDoomMessages(); updateDoomLiveStatus(); renderActivityList(); }
   else if (v === 'council') { renderSidebar(); renderMessages(); }
   else if (v === 'logins') { refreshLoginList(); }
   else if (v === 'settings') { renderSettingsHealth(); }
@@ -2180,7 +2257,9 @@ function renderDoomMessages() {
   }
   chat.messages.forEach(msg => {
     if (msg.role === 'user') {
-      messagesEl.appendChild(buildUserNode(msg.content));
+      const un = buildUserNode(msg.content);
+      if (msg.queued) appendQueuedBadge(un);
+      messagesEl.appendChild(un);
     } else if (msg.role === 'doom') {
       if (msg.agent) {
         messagesEl.appendChild(buildAgentNode(msg));
@@ -2202,22 +2281,6 @@ function renderDoomWelcome() {
   h1.innerHTML = 'Doom — <span class="grad">your brother AI</span>';
   const p = document.createElement('p');
   p.textContent = 'Ask me to do things — open a browser, check Gmail, log in — and I\'ll do it right here, ወንድሜ.';
-  const grid = document.createElement('div');
-  grid.className = 'council-grid';
-  [
-    { icon: 'D', name: 'Doom Chat', role: 'Short, direct, build-first answers' },
-    { icon: 'G', name: 'Gmail', role: 'Unread, codes, search & send' },
-    { icon: 'B', name: 'Browser', role: 'Real Chromium via worker (Bing search)' },
-    { icon: 'L', name: 'Logins', role: 'Encrypted vault for saved logins' }
-  ].forEach(m => {
-    const card = document.createElement('div');
-    card.className = 'council-card';
-    card.innerHTML =
-      '<div class="council-card__icon">' + m.icon + '</div>' +
-      '<div class="council-card__name">' + escapeHtml(m.name) + '</div>' +
-      '<div class="council-card__role">' + escapeHtml(m.role) + '</div>';
-    grid.appendChild(card);
-  });
   const suggGrid = document.createElement('div');
   suggGrid.className = 'sugg-grid';
   [
@@ -2242,7 +2305,6 @@ function renderDoomWelcome() {
   wrap.appendChild(orb);
   wrap.appendChild(h1);
   wrap.appendChild(p);
-  wrap.appendChild(grid);
   wrap.appendChild(suggGrid);
   $('messages').appendChild(wrap);
 }
@@ -2504,6 +2566,275 @@ function buildLoginCard(msg, needsLogin) {
   return card;
 }
 
+/* ── Doom v2: activity list + offline outbox ──
+   Activity: the main view lists recent Doom work at the top — Doom
+   Chat sessions, browser jobs and Gmail sends — built only from data
+   this dashboard already stores locally (chat history + a small
+   local activity log). No new backend.
+   Outbox: the AI work itself needs the network — nothing here claims
+   offline AI. When offline, Doom Chat messages and approved Gmail
+   sends are queued in localStorage (they survive reloads) and sent
+   automatically, in order, when the connection comes back. An item
+   leaves the queue only after its send succeeds (exactly-once). */
+const DOOM_OUTBOX_KEY = 'doom_outbox_v1';
+const DOOM_ACTIVITY_KEY = 'doom_activity_v1';
+let outboxFlushing = false;
+
+/* In the Doom Android app, @capacitor/network (when the shell includes
+   it) reports connectivity more reliably than navigator.onLine inside
+   a WebView. When it is present we listen to it; otherwise
+   navigator.onLine is used. */
+let capacitorOnline = null;
+function isOnline() {
+  if (capacitorOnline !== null) return capacitorOnline;
+  try { return navigator.onLine !== false; } catch (e) { return true; }
+}
+function wireCapacitorNetwork() {
+  try {
+    const net = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Network;
+    if (!net || !net.addListener || !net.getStatus) return;
+    net.getStatus().then(st => { capacitorOnline = st.connected !== false; updateNetStatus(); }).catch(() => {});
+    net.addListener('networkStatusChange', st => {
+      capacitorOnline = st.connected !== false;
+      updateNetStatus();
+      if (capacitorOnline) flushOutbox();
+    });
+  } catch (e) {}
+}
+function loadOutbox() {
+  try {
+    const a = JSON.parse(localStorage.getItem(DOOM_OUTBOX_KEY) || '[]');
+    return Array.isArray(a) ? a : [];
+  } catch (e) { return []; }
+}
+function saveOutbox(items) {
+  try { localStorage.setItem(DOOM_OUTBOX_KEY, JSON.stringify(items)); } catch (e) {}
+}
+function enqueueOutbox(item) {
+  const items = loadOutbox();
+  if (items.some(i => i.id === item.id)) return false;
+  items.push(item); // FIFO: flush takes from the front, in order
+  saveOutbox(items);
+  updateNetStatus();
+  return true;
+}
+function dequeueOutbox(id) {
+  saveOutbox(loadOutbox().filter(i => i.id !== id));
+  updateNetStatus();
+}
+function isNetworkError(err) {
+  if (!isOnline()) return true;
+  const m = String((err && err.message) || err || '');
+  return /failed to fetch|networkerror|network request failed|load failed|offline/i.test(m);
+}
+function appendQueuedBadge(node) {
+  if (!node || node.querySelector('.queued-badge')) return;
+  try { node.style.flexWrap = 'wrap'; } catch (e) {}
+  const b = document.createElement('div');
+  b.className = 'queued-badge';
+  b.textContent = 'Queued — will send when online';
+  node.appendChild(b);
+}
+function updateNetStatus() {
+  const q = loadOutbox().length;
+  const off = !isOnline();
+  const hs = $('homeStatus');
+  if (hs) {
+    hs.classList.toggle('hidden', !off && !q);
+    hs.textContent = off
+      ? (q ? 'Offline — ' + q + ' queued, will send when online' : 'Offline — messages will queue until you are back online')
+      : (q ? q + ' queued — sending…' : '');
+  }
+  if (state.view === 'doom') renderActivityList();
+}
+
+function loadActivity() {
+  try {
+    const a = JSON.parse(localStorage.getItem(DOOM_ACTIVITY_KEY) || '[]');
+    return Array.isArray(a) ? a : [];
+  } catch (e) { return []; }
+}
+function logActivity(kind, title, detail) {
+  try {
+    const items = loadActivity();
+    items.unshift({ id: uid(), kind: kind, title: title, detail: detail || '', at: Date.now() });
+    localStorage.setItem(DOOM_ACTIVITY_KEY, JSON.stringify(items.slice(0, 30)));
+  } catch (e) {}
+  if (state.view === 'doom') renderActivityList();
+}
+function fmtTime(ts) {
+  try {
+    return new Date(ts).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  } catch (e) { return ''; }
+}
+function renderActivityList() {
+  const wrap = $('activityWrap');
+  if (!wrap) return;
+  const items = [];
+  doomState.chats.slice(0, 5).forEach(c => items.push({
+    kind: 'chat', icon: 'D', title: c.title || 'New Doom Chat',
+    meta: fmtTime(c.updatedAt || c.createdAt), at: c.updatedAt || c.createdAt || 0, chatId: c.id
+  }));
+  doomState.chats.forEach(c => (c.messages || []).forEach(m => {
+    if (m.browserJob) items.push({
+      kind: 'browser', icon: 'B', title: 'Browser job' + (m.browserJob.url ? ' — ' + m.browserJob.url : ''),
+      meta: fmtTime(m.timestamp), at: m.timestamp || 0, chatId: c.id
+    });
+  }));
+  loadActivity().forEach(a => items.push({
+    kind: a.kind, icon: a.kind === 'gmail' ? 'G' : (a.kind === 'browser' ? 'B' : 'D'),
+    title: a.title, meta: (a.detail ? a.detail + ' · ' : '') + fmtTime(a.at), at: a.at || 0
+  }));
+  items.sort((a, b) => (b.at || 0) - (a.at || 0));
+  const top = items.slice(0, 8);
+  const queued = loadOutbox().length;
+  const offline = !isOnline();
+  wrap.innerHTML = '';
+  if (!top.length && !queued && !offline) { wrap.classList.add('hidden'); return; }
+  wrap.classList.remove('hidden');
+  const head = document.createElement('div');
+  head.className = 'act-head';
+  head.textContent = 'Recent activity';
+  wrap.appendChild(head);
+  if (offline || queued) {
+    const net = document.createElement('div');
+    net.className = 'act-net';
+    net.textContent = offline
+      ? (queued ? 'Offline — ' + queued + ' queued, will send when online.' : 'Offline — new messages will queue until you are back online.')
+      : queued + ' queued — sending…';
+    wrap.appendChild(net);
+  }
+  top.forEach(it => {
+    const row = document.createElement('button');
+    row.className = 'act-item';
+    row.type = 'button';
+    const ic = document.createElement('span');
+    ic.className = 'act-kind';
+    ic.textContent = it.icon || 'D';
+    const ti = document.createElement('span');
+    ti.className = 'act-title';
+    ti.textContent = it.title;
+    const me = document.createElement('span');
+    me.className = 'act-meta';
+    me.textContent = it.meta || '';
+    row.appendChild(ic);
+    row.appendChild(ti);
+    row.appendChild(me);
+    row.addEventListener('click', () => {
+      if (it.kind === 'gmail') { switchView('gmail'); return; }
+      if (it.kind === 'browser' && !it.chatId) { switchView('browser'); return; }
+      if (it.chatId) selectDoomChat(it.chatId);
+    });
+    wrap.appendChild(row);
+  });
+}
+
+/* Shared send path: history + agent call + login-card handling + reply.
+   Used by the live send and by the outbox flush, so a queued message
+   gets exactly the same handling as one sent while online. */
+async function deliverDoomAgent(chat, text, userMsg) {
+  const idx = userMsg ? chat.messages.indexOf(userMsg) : -1;
+  const before = idx >= 0 ? chat.messages.slice(0, idx) : chat.messages.slice(0, -1);
+  const history = [];
+  before.forEach(m => {
+    if (m.role === 'user') history.push({ role: 'user', content: m.content });
+    else if (m.role === 'doom' && m.finalAnswer) history.push({ role: 'assistant', content: m.finalAnswer });
+  });
+  const data = await doomFetch('agent', { message: text, history: history.slice(-10) });
+
+  // Inline login card: the agent returns needsLogin when a task
+  // needs a login that isn't saved. Same site + same command right
+  // after a save means the login failed — the card is shown once
+  // more with an error line; after that second failure the card
+  // stops appearing and the failure is stated plainly in chat.
+  let needsLogin = null;
+  let extraNote = '';
+  if (data.needsLogin && data.needsLogin.site) {
+    const site = String(data.needsLogin.site);
+    if (loginFlow.site === site && loginFlow.command === text) {
+      loginFlow.attempts += 1;
+    } else {
+      loginFlow.site = site;
+      loginFlow.command = text;
+      loginFlow.attempts = 1;
+    }
+    if (loginFlow.attempts > 2) {
+      const am = isAmharicText(text);
+      extraNote = am
+        ? '\n\nLogin አልተሳካም — email እና password አረጋግጠህ ቆይተህ እንደገና ሞክር።'
+        : '\n\nLogin didn\'t work — check your email and password and try again later.';
+      loginFlow.site = null; loginFlow.command = ''; loginFlow.attempts = 0;
+    } else {
+      needsLogin = { site, failed: loginFlow.attempts > 1 };
+    }
+  } else {
+    loginFlow.site = null; loginFlow.command = ''; loginFlow.attempts = 0;
+  }
+
+  const doomMsg = {
+    role: 'doom',
+    agent: true,
+    finalAnswer: (data.answer || '') + extraNote,
+    browserJob: data.browserJob || null,
+    toolCalls: data.toolCalls || [],
+    needsLogin: needsLogin,
+    loginCommand: needsLogin ? text : '',
+    timestamp: Date.now()
+  };
+
+  // Insert the reply right after its own user message, so queued
+  // replies land in order even when several messages were queued.
+  const at = idx >= 0 ? idx + 1 : chat.messages.length;
+  chat.messages.splice(at, 0, doomMsg);
+  chat.updatedAt = Date.now();
+  saveDoomHistory();
+  return doomMsg;
+}
+
+async function deliverQueuedDoom(item) {
+  const chat = doomState.chats.find(c => c.id === item.chatId);
+  if (!chat) throw new Error('Chat no longer exists');
+  const userMsg = (chat.messages || []).find(m => m.id === item.userMsgId);
+  if (!userMsg) throw new Error('Message no longer exists');
+  const doomMsg = await deliverDoomAgent(chat, item.text, userMsg);
+  userMsg.queued = false;
+  saveDoomHistory();
+  if (state.view === 'doom' && doomState.currentChatId === chat.id) renderDoomMessages();
+  renderDoomSidebar();
+  renderActivityList();
+  return doomMsg;
+}
+
+async function flushOutbox() {
+  if (outboxFlushing) return;
+  if (!isOnline()) return;
+  if (!doomKey()) return; // not unlocked yet — keep everything queued
+  if (!loadOutbox().length) return;
+  outboxFlushing = true;
+  try {
+    for (;;) {
+      const next = loadOutbox()[0];
+      if (!next) break;
+      if (!isOnline()) break;
+      try {
+        if (next.kind === 'doom-chat') await deliverQueuedDoom(next);
+        else if (next.kind === 'gmail-send') await doomFetch('gmail-send', { to: next.to, subject: next.subject, body: next.body, confirm: true });
+        else throw new Error('Unknown queued item');
+        dequeueOutbox(next.id); // only after success — exactly-once
+        if (next.kind === 'gmail-send') logActivity('gmail', 'Sent email to ' + next.to, 'queued while offline');
+      } catch (err) {
+        if (isNetworkError(err) || /Wrong owner key|COUNCIL_KEY/.test(String((err && err.message) || ''))) break; // stay queued, retry later
+        dequeueOutbox(next.id); // real failure (e.g. bad address): drop it, don't retry forever
+        toast('Queued item failed: ' + (err.message || 'error'), true);
+      }
+    }
+  } finally {
+    outboxFlushing = false;
+    updateNetStatus();
+    updateDoomLiveStatus();
+  }
+}
+
 async function sendDoomMessage(rawText) {
   if (doomState.sending) return;
   const text = (rawText || '').trim();
@@ -2517,7 +2848,8 @@ async function sendDoomMessage(rawText) {
   autoGrow();
   updateSendBtn();
 
-  chat.messages.push({ role: 'user', content: text });
+  const userMsg = { id: uid(), role: 'user', content: text };
+  chat.messages.push(userMsg);
   if (chat.messages.filter(m => m.role === 'user').length === 1) {
     const t = text.replace(/\s+/g, ' ').trim();
     chat.title = t.length > 44 ? t.slice(0, 44) + '…' : t;
@@ -2529,7 +2861,23 @@ async function sendDoomMessage(rawText) {
   const welcome = $('messages').querySelector('.welcome');
   if (welcome) $('messages').innerHTML = '';
 
-  $('messages').appendChild(buildUserNode(text));
+  const userNode = buildUserNode(text);
+  $('messages').appendChild(userNode);
+
+  // Offline: queue it — nothing is lost, the UI stays usable, and the
+  // message is sent automatically when the connection comes back.
+  // (The AI work itself needs the network; only the message is queued.)
+  if (!isOnline()) {
+    userMsg.queued = true;
+    saveDoomHistory();
+    enqueueOutbox({ id: 'q-' + userMsg.id, kind: 'doom-chat', chatId: chat.id, userMsgId: userMsg.id, text: text, createdAt: Date.now() });
+    appendQueuedBadge(userNode);
+    toast('Offline — queued, will send when online');
+    renderActivityList();
+    updateDoomLiveStatus();
+    return;
+  }
+
   showTyping();
 
   doomState.sending = true;
@@ -2537,89 +2885,46 @@ async function sendDoomMessage(rawText) {
   updateDoomLiveStatus();
 
   try {
-    const history = [];
-    chat.messages.slice(0, -1).forEach(m => {
-      if (m.role === 'user') history.push({ role: 'user', content: m.content });
-      else if (m.role === 'doom' && m.finalAnswer) history.push({ role: 'assistant', content: m.finalAnswer });
-    });
-    const data = await doomFetch('agent', { message: text, history: history.slice(-10) });
-
+    const doomMsg = await deliverDoomAgent(chat, text, userMsg);
     hideTyping();
-
-    // Inline login card: the agent returns needsLogin when a task
-    // needs a login that isn't saved. Same site + same command right
-    // after a save means the login failed — the card is shown once
-    // more with an error line; after that second failure the card
-    // stops appearing and the failure is stated plainly in chat.
-    let needsLogin = null;
-    let extraNote = '';
-    if (data.needsLogin && data.needsLogin.site) {
-      const site = String(data.needsLogin.site);
-      if (loginFlow.site === site && loginFlow.command === text) {
-        loginFlow.attempts += 1;
-      } else {
-        loginFlow.site = site;
-        loginFlow.command = text;
-        loginFlow.attempts = 1;
-      }
-      if (loginFlow.attempts > 2) {
-        const am = isAmharicText(text);
-        extraNote = am
-          ? '\n\nLogin አልተሳካም — email እና password አረጋግጠህ ቆይተህ እንደገና ሞክር።'
-          : '\n\nLogin didn\'t work — check your email and password and try again later.';
-        loginFlow.site = null; loginFlow.command = ''; loginFlow.attempts = 0;
-      } else {
-        needsLogin = { site, failed: loginFlow.attempts > 1 };
-      }
-    } else {
-      loginFlow.site = null; loginFlow.command = ''; loginFlow.attempts = 0;
-    }
-
-    const doomMsg = {
-      role: 'doom',
-      agent: true,
-      finalAnswer: (data.answer || '') + extraNote,
-      browserJob: data.browserJob || null,
-      toolCalls: data.toolCalls || [],
-      needsLogin: needsLogin,
-      loginCommand: needsLogin ? text : '',
-      timestamp: Date.now()
-    };
-
-    chat.messages.push(doomMsg);
-    chat.updatedAt = Date.now();
-    saveDoomHistory();
-
     $('messages').appendChild(buildAgentNode(doomMsg));
     requestAnimationFrame(() => scrollChatToBottom(true));
-
   } catch (err) {
     hideTyping();
     console.error('Doom send error:', err);
-    toast(err.message || 'Doom failed. Please retry.', true);
-
-    const failMsg = {
-      role: 'doom',
-      agent: true,
-      finalAnswer: '⚠️ **Doom failed:** ' + (err.message || 'unknown error'),
-      browserJob: null,
-      toolCalls: [],
-      needsLogin: null,
-      loginCommand: '',
-      timestamp: Date.now()
-    };
-    chat.messages.push(failMsg);
-    saveDoomHistory();
-    $('messages').appendChild(buildAgentNode(failMsg));
-    requestAnimationFrame(() => scrollChatToBottom(true));
+    if (isNetworkError(err)) {
+      // The connection dropped mid-send — queue instead of failing.
+      userMsg.queued = true;
+      saveDoomHistory();
+      enqueueOutbox({ id: 'q-' + userMsg.id, kind: 'doom-chat', chatId: chat.id, userMsgId: userMsg.id, text: text, createdAt: Date.now() });
+      appendQueuedBadge(userNode);
+      toast('Connection lost — queued, will send when online', true);
+    } else {
+      toast(err.message || 'Doom failed. Please retry.', true);
+      const failMsg = {
+        role: 'doom',
+        agent: true,
+        finalAnswer: '⚠️ **Doom failed:** ' + (err.message || 'unknown error'),
+        browserJob: null,
+        toolCalls: [],
+        needsLogin: null,
+        loginCommand: '',
+        timestamp: Date.now()
+      };
+      const at = chat.messages.indexOf(userMsg);
+      chat.messages.splice(at >= 0 ? at + 1 : chat.messages.length, 0, failMsg);
+      saveDoomHistory();
+      $('messages').appendChild(buildAgentNode(failMsg));
+      requestAnimationFrame(() => scrollChatToBottom(true));
+    }
   } finally {
     doomState.sending = false;
     updateSendBtn();
     renderDoomSidebar();
     updateDoomLiveStatus();
+    renderActivityList();
   }
 }
-
 /* ── Panels ── */
 /* ── Approval card (Muse-style Allow / Deny) ──
    askApproval({ title, lines: [{label, text}] }) -> Promise<boolean>.
@@ -2738,6 +3043,15 @@ async function sendGmail() {
     ]
   });
   if (!ok) return;
+  if (!isOnline()) {
+    enqueueOutbox({ id: uid(), kind: 'gmail-send', to: to, subject: subject, body: body, createdAt: Date.now() });
+    setStatus($('gmailStatus'), 'Offline — queued, will send when online.', 'ok');
+    $('gmailTo').value = '';
+    $('gmailSubject').value = '';
+    $('gmailBody').value = '';
+    logActivity('gmail', 'Email to ' + to + ' queued', 'will send when online');
+    return;
+  }
   setStatus($('gmailStatus'), 'Sending…');
   try {
     await doomFetch('gmail-send', { to, subject, body, confirm: true });
@@ -2745,7 +3059,19 @@ async function sendGmail() {
     $('gmailTo').value = '';
     $('gmailSubject').value = '';
     $('gmailBody').value = '';
-  } catch (e) { setStatus($('gmailStatus'), e.message, 'err'); }
+    logActivity('gmail', 'Sent email to ' + to, subject);
+  } catch (e) {
+    if (isNetworkError(e)) {
+      enqueueOutbox({ id: uid(), kind: 'gmail-send', to: to, subject: subject, body: body, createdAt: Date.now() });
+      setStatus($('gmailStatus'), 'Connection lost — queued, will send when online.', 'ok');
+      $('gmailTo').value = '';
+      $('gmailSubject').value = '';
+      $('gmailBody').value = '';
+      logActivity('gmail', 'Email to ' + to + ' queued', 'will send when online');
+    } else {
+      setStatus($('gmailStatus'), e.message, 'err');
+    }
+  }
 }
 
 /* Live browser run: start an async job, then poll for steps + screenshots.
@@ -2839,6 +3165,7 @@ async function runBrowser() {
     if (liveBrowser.url) $('browserOpenBtn').disabled = false;
     liveBrowser.timer = setInterval(pollBrowserStatus, 2000);
     pollBrowserStatus();
+    logActivity('browser', 'Browser: ' + (instruction || url || 'run').slice(0, 60), '');
   } catch (e) {
     liveCardStop('Failed', false);
     setStatus($('browserStatus'), e.message, 'err');
@@ -2925,6 +3252,7 @@ async function refreshLoginList() {
 
 function wireDoomPanels() {
   document.querySelectorAll('.nav-btn').forEach(b => b.addEventListener('click', () => switchView(b.dataset.view)));
+  $('homeOrb').addEventListener('click', () => switchView('doom'));
   $('gmailUnreadBtn').addEventListener('click', loadGmailUnread);
   $('gmailRefreshBtn').addEventListener('click', loadGmailUnread);
   $('gmailSearchBtn').addEventListener('click', searchGmail);
@@ -3015,9 +3343,17 @@ function boot() {
   loadHistory();
   wireEvents();
   doomBoot();
-  switchView('doom');
+  switchView('home');
   autoGrow();
   updateSendBtn();
+  updateNetStatus();
+  wireCapacitorNetwork();
+  // Offline outbox: flush when the connection comes back, and re-check
+  // every 30s in case an 'online' event was missed.
+  window.addEventListener('online', () => { updateNetStatus(); flushOutbox(); });
+  window.addEventListener('offline', () => { updateNetStatus(); toast('Offline — messages will queue'); });
+  setInterval(() => { if (isOnline() && loadOutbox().length) flushOutbox(); }, 30000);
+  flushOutbox();
 }
 
 if (document.readyState === 'loading') {
