@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<meta name="theme-color" content="#000000" />
+<meta name="theme-color" content="#050505" />
 <title>Doom — Anu Council Agent</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -15,8 +15,8 @@
 
 <style>
 :root{
-  --obsidian:#000000; --surface:#111111; --surface-2:#1C1C1E;
-  --field:#111111; --line:#262626;
+  --obsidian:#050505; --surface:#1F1F1F; --surface-2:#1C1C1E;
+  --field:#1F1F1F; --line:#262626;
   --accent:#E5484D;
   --crystal:#F5F5F5; --muted:#9CA3AF; --dim:#8E8E93; --dim2:#6E6E73;
   --danger:#E5484D;
@@ -46,7 +46,7 @@ input,textarea{ font-family:inherit; }
 /* Sidebar */
 #sidebar{
   width:280px; flex:0 0 280px;
-  background:#000000;
+  background:#050505;
   border-right:1px solid #262626;
   display:flex; flex-direction:column;
   z-index:60;
@@ -73,7 +73,7 @@ input,textarea{ font-family:inherit; }
    mobile media query shows it only while the drawer is open). */
 #scrim{ display:none; }
 /* Sidebar close (X) — hidden on desktop, shown on mobile inside the drawer. */
-.side-close{ display:none; width:34px; height:34px; margin-left:auto; flex:0 0 34px;
+.side-close{ display:none; width:44px; height:44px; margin-left:auto; flex:0 0 44px;
   place-items:center; border-radius:10px; border:1px solid #2A2A2A; background:#1C1C1E;
   color:#9CA3AF; cursor:pointer; }
 .side-close:active{ background:#262626; color:#F3F4F6; }
@@ -96,7 +96,7 @@ input,textarea{ font-family:inherit; }
 .new-btn{
   display:flex; align-items:center; gap:10px;
   width:calc(100% - 28px); margin:14px 14px 10px;
-  padding:11px 14px; border-radius:13px; cursor:pointer;
+  padding:12px 14px; border-radius:13px; cursor:pointer;
   background:#1C1C1E;
   border:1px solid #2A2A2A;
   color:#F5F5F5; font-weight:600; font-size:13.5px;
@@ -112,7 +112,7 @@ input,textarea{ font-family:inherit; }
 }
 .hist-item{
   display:flex; align-items:center; gap:9px;
-  padding:10px 12px; border-radius:11px; cursor:pointer;
+  padding:12px 12px; border-radius:11px; cursor:pointer;
   font-size:13px; color:#B7BDC9; margin-bottom:2px;
   border:1px solid transparent;
   transition:all .18s ease;
@@ -150,16 +150,16 @@ input,textarea{ font-family:inherit; }
 
 /* Header */
 #header{
-  height:62px; flex:0 0 62px;
+  height:56px; flex:0 0 56px;
   display:flex; align-items:center; gap:12px;
-  padding:0 16px;
+  padding:0 12px;
   border-bottom:1px solid #262626;
-  background:#000000;
+  background:#050505;
   position:relative; z-index:40;
 }
 .icon-btn{
   display:grid; place-items:center;
-  width:36px; height:36px; border-radius:11px;
+  width:44px; height:44px; border-radius:11px;
   background:transparent; border:1px solid transparent;
   color:var(--muted); cursor:pointer;
   transition:all .2s ease;
@@ -167,7 +167,7 @@ input,textarea{ font-family:inherit; }
 .icon-btn:hover{ background:#1C1C1E; color:var(--crystal); border-color:#262626; }
 .council-badge{
   display:flex; align-items:center; gap:8px;
-  padding:7px 12px;
+  padding:6px 12px;
   background:#111111;
   border:1px solid #2A2A2A;
   border-radius:11px;
@@ -194,10 +194,10 @@ input,textarea{ font-family:inherit; }
   flex:0 0 auto; display:flex; align-items:center; gap:10px;
   padding:8px 16px;
   border-bottom:1px solid #262626;
-  background:#000000;
+  background:#050505;
 }
 #doomHeader .doom-header__avatar{
-  width:38px; height:38px; border-radius:50%;
+  width:44px; height:44px; border-radius:50%;
   object-fit:cover; display:block; flex:0 0 auto;
   border:1px solid #262626; background:#000000;
 }
@@ -218,7 +218,7 @@ input,textarea{ font-family:inherit; }
 }
 #messages{
   max-width:880px; margin:0 auto;
-  padding:28px 20px 20px;
+  padding:20px 16px 20px;
 }
 
 /* Welcome */
@@ -232,7 +232,7 @@ input,textarea{ font-family:inherit; }
   to  { opacity:1; transform:translateY(0); }
 }
 .welcome-orb{
-  width:92px; height:92px; margin:0 auto 20px;
+  width:64px; height:64px; margin:0 auto 20px;
   border-radius:50%;
   display:grid; place-items:center;
   background:#000000;
@@ -442,10 +442,10 @@ input,textarea{ font-family:inherit; }
 
 /* Final answer */
 .final-answer{
-  padding:18px 20px;
-  border-radius:16px;
-  background:#111111;
-  border:1px solid #262626;
+  padding:16px;
+  border-radius:14px;
+  background:#191919;
+  border:1px solid #191919;
   position:relative;
   overflow:hidden;
 }
@@ -464,6 +464,11 @@ input,textarea{ font-family:inherit; }
   color:#F5F5F5;
 }
 .final-answer__head svg{ width:14px; height:14px; }
+
+/* Doom Chat answers are plain Muse-style bubbles: no red top bar, no DOOM
+   head. Council-view answers keep the head and the bar. */
+.msg-doom-agent .final-answer::before{ display:none; }
+.msg-doom-agent .final-answer__head{ display:none; }
 
 /* Typing indicator */
 .typing{
@@ -506,12 +511,12 @@ input,textarea{ font-family:inherit; }
 
 /* Prose */
 .prose{
-  font-size:14.8px; line-height:1.78;
+  font-size:15px; line-height:1.6;
   color:#E7E9EE; word-break:break-word;
 }
 /* ── Live browser card (Doom opens a real browser — show it working) ── */
-.live-card{ border:1px solid #262626; border-radius:14px; background:#0A0A0A;
-  padding:12px; margin:12px 0; }
+.live-card{ border:1px solid #262626; border-radius:14px; background:#28292B;
+  padding:14px; margin:12px 0; }
 .live-card.hidden{ display:none; }
 .live-head{ display:flex; align-items:center; gap:8px; font-weight:600;
   color:#F5F5F5; font-size:14px; }
@@ -522,14 +527,15 @@ input,textarea{ font-family:inherit; }
 @keyframes livePulse{ 0%,100%{ opacity:1; } 50%{ opacity:.35; } }
 .live-status{ margin-left:auto; font-weight:400; font-size:12px; color:#9CA3AF; }
 .live-shot{ margin-top:10px; border:1px solid #262626; border-radius:10px;
-  overflow:hidden; background:#000; min-height:120px; display:grid;
+  overflow:hidden; background:#000; min-height:100px; display:grid;
   place-items:center; color:#8E8E93; font-size:13px; text-align:center;
   padding:12px; }
 .live-shot img{ width:100%; display:block; }
 .live-steps{ list-style:none; margin:10px 0 0; padding:0; color:#9CA3AF;
   font-size:13px; line-height:1.7; }
 .live-steps li::before{ content:'· '; color:#525252; }
-.live-open{ margin-top:10px; }
+.live-open{ margin-top:10px; display:flex; flex-direction:column; gap:8px; }
+.live-open .btn-ghost{ width:100%; padding:9px 16px; }
 .prose > *:first-child{ margin-top:0 !important; }
 .prose > *:last-child{ margin-bottom:0 !important; }
 .prose p{ margin:0 0 13px; }
@@ -652,67 +658,126 @@ input,textarea{ font-family:inherit; }
 /* Composer */
 #composer-wrap{
   flex:0 0 auto;
-  padding:8px 20px 14px;
-  background:#000000;
+  padding:8px 16px 10px;
+  background:#050505;
   position:relative; z-index:30;
 }
 #composer{
   max-width:880px; margin:0 auto;
-  background:#111111;
-  border:1px solid var(--line);
-  border-radius:22px;
-  padding:11px 12px 9px;
-  transition:border-color .25s, box-shadow .25s;
-  box-shadow:0 24px 60px -30px rgba(0,0,0,.95);
+  background:#1F1F1F;
+  border:1px solid #1F1F1F;
+  border-radius:14px;
+  padding:6px;
+  display:flex; align-items:flex-end; gap:4px;
+  transition:border-color .25s;
 }
 #composer:focus-within{
   border-color:#525252;
-  box-shadow:0 24px 70px -30px rgba(0,0,0,.95);
 }
 #input{
-  width:100%; resize:none;
+  flex:1; min-width:0; resize:none;
   border:none; outline:none;
   background:transparent;
   color:var(--crystal);
-  font-size:14.8px; line-height:1.62;
+  font-size:16px; line-height:1.5;
   max-height:200px;
-  padding:6px 6px 4px;
+  padding:8px 6px;
   overflow-y:auto;
 }
 #input::placeholder{ color:var(--dim2); }
-.composer-row{
-  display:flex; align-items:center; gap:8px;
-  margin-top:6px;
+.composer-main{ flex:1; min-width:0; display:flex; flex-direction:column; }
+#attachBtn{
+  flex:0 0 auto; width:44px; height:44px; border:none;
+  background:transparent; color:#F5F5F5; cursor:pointer;
+  display:grid; place-items:center; border-radius:50%;
+  -webkit-tap-highlight-color:transparent;
 }
-.composer-row.no-hint{ justify-content:flex-end; margin-top:2px; }
-.composer-hint{
-  flex:1;
-  font-size:11px;
-  color:var(--dim2);
-  letter-spacing:.02em;
+#attachBtn:active{ opacity:.6; }
+#attachBtn svg{ width:15px; height:15px; }
+#attachPreview{ display:flex; align-items:center; gap:8px; padding:6px 6px 0; }
+#attachThumb{ width:56px; height:56px; border-radius:10px; object-fit:cover; display:block; }
+#attachRemove{
+  width:22px; height:22px; border-radius:50%; border:none;
+  background:#1C1C1E; color:#F5F5F5; font-size:14px; line-height:1;
+  display:grid; place-items:center; cursor:pointer; flex:0 0 auto;
 }
+/* Image inside a user bubble (240px max). The image is shown locally only —
+   it is never sent to the server; the agent answers the message text. */
+.user-bubble img.user-img{ max-width:240px; width:100%; border-radius:14px; display:block; margin-bottom:8px; }
+.user-bubble img.user-img:only-child{ margin-bottom:0; }
 .send-btn{
   display:grid; place-items:center;
-  width:38px; height:38px;
-  border-radius:12px;
+  width:32px; height:32px;
+  border-radius:50%;
   border:none;
   color:#FFFFFF;
-  background:var(--accent);
-  transition:all .2s ease;
+  background:#4D0103;
+  margin:6px 0 6px 6px;
+  flex:0 0 auto;
+  transition:opacity .2s ease;
 }
-.send-btn:hover:not(:disabled){
-  transform:translateY(-1px) scale(1.04);
-  background:#C93A3F;
-}
+.send-btn svg{ width:13px; height:16px; }
+.send-btn:active:not(:disabled){ opacity:.75; }
 .send-btn:disabled{
   opacity:.32; cursor:not-allowed;
   box-shadow:none;
 }
-#composer-wrap .disclaimer{
-  max-width:880px; margin:9px auto 0;
-  text-align:center;
-  font-size:11px; color:var(--dim2);
+/* Bottom nav — Muse-style: 5 icons under the composer (chat views only).
+   Doom Chat / Council / Gmail / Browser / More (opens the sidebar drawer). */
+#bottomNav{
+  flex:0 0 auto;
+  display:flex;
+  background:#050505;
+  border-top:1px solid #262626;
+  padding:4px 8px calc(6px + env(safe-area-inset-bottom));
 }
+.bottom-nav-btn{
+  flex:1; height:44px; min-width:0;
+  display:grid; place-items:center;
+  background:transparent; border:none; cursor:pointer;
+  color:#8E8E93;
+  -webkit-tap-highlight-color:transparent;
+}
+.bottom-nav-btn svg{ width:20px; height:20px; }
+.bottom-nav-btn.active{ color:#F5F5F5; }
+.bottom-nav-btn:active{ opacity:.6; }
+
+/* Notifications — bell in the header + in-dashboard list. Minimal black,
+   Muse-sized tap targets; works offline and with no plugin installed. */
+.notif-btn{ position:relative; }
+.notif-badge{
+  position:absolute; top:1px; right:1px;
+  min-width:16px; height:16px; padding:0 4px; border-radius:8px;
+  background:#007FF6; color:#FFFFFF;
+  font-size:10px; font-weight:700; line-height:16px; text-align:center;
+}
+#notifPanel{
+  position:absolute; top:64px; right:12px; z-index:70;
+  width:min(340px, calc(100vw - 24px)); max-height:60vh; overflow-y:auto;
+  background:#1F1F1F; border:1px solid #2A2A2A; border-radius:14px;
+  box-shadow:0 24px 60px -20px rgba(0,0,0,.9);
+}
+.notif-head{
+  display:flex; align-items:center; justify-content:space-between;
+  padding:12px 14px; font-size:14px; font-weight:700; color:#F5F5F5;
+  border-bottom:1px solid #262626; position:sticky; top:0; background:#1F1F1F;
+}
+.notif-head button{
+  background:transparent; border:none; color:#9CA3AF;
+  font-size:12px; font-weight:600; cursor:pointer;
+}
+.notif-item{
+  display:block; width:100%; text-align:left;
+  background:transparent; border:none; border-bottom:1px solid #262626;
+  padding:12px 14px; cursor:pointer; font-family:inherit;
+}
+.notif-item:last-child{ border-bottom:none; }
+.notif-item:active{ background:#262626; }
+.notif-item.read{ opacity:.65; }
+.notif-title{ font-size:14px; font-weight:600; color:#F5F5F5; }
+.notif-body{ font-size:12.5px; color:#9CA3AF; line-height:1.5; margin-top:2px; word-break:break-word; }
+.notif-time{ font-size:11px; color:#6E6E73; margin-top:4px; }
+.notif-empty{ padding:20px 14px; text-align:center; font-size:13px; color:#8E8E93; }
 
 /* Toast */
 .toast{
@@ -736,13 +801,13 @@ input,textarea{ font-family:inherit; }
 /* Mobile */
 @media(max-width:520px){
   .welcome h1{ font-size:26px; }
-  .welcome-orb{ width:76px; height:76px; font-size:34px; }
-  #messages{ padding:20px 14px 14px; }
-  #composer-wrap{ padding:8px 12px 12px; }
+  .welcome-orb{ width:64px; height:64px; font-size:34px; }
+  #messages{ padding:20px 16px 14px; }
+  #composer-wrap{ padding:8px 16px 10px; }
   .council-grid{ grid-template-columns:1fr 1fr; }
   .sugg-grid{ grid-template-columns:1fr; }
   /* ── Mobile polish (Dec 2026): compact bubbles, no iOS input zoom ── */
-  #header{ height:56px; flex:0 0 56px; padding:0 10px; }
+  #header{ height:56px; flex:0 0 56px; padding:0 12px; }
   .msg{ margin-bottom:18px; }
   .user-bubble{ max-width:88%; padding:10px 14px; font-size:14px; line-height:1.6; }
   .final-answer{ padding:14px; }
@@ -752,11 +817,13 @@ input,textarea{ font-family:inherit; }
   .welcome p{ margin-bottom:22px; }
   /* Inputs at 16px so iOS does not auto-zoom on focus. */
   #input, .field{ font-size:16px; }
-  #panels{ padding:20px 14px 32px; }
+  #panels{ padding:20px 16px 32px; }
   .field-row{ flex-wrap:wrap; }
   .live-card{ margin:10px 0; }
   .live-shot{ min-height:100px; }
   .login-card{ padding:14px; }
+  /* History delete must be visible + tappable on phones (no hover). */
+  .hist-item .del{ opacity:1; padding:10px; }
 }
 
 /* ─── Doom dashboard: nav, panels, key gate ─── */
@@ -767,7 +834,7 @@ input,textarea{ font-family:inherit; }
 }
 .nav-btn{
   display:flex; align-items:center; gap:10px;
-  padding:9px 12px; border-radius:11px;
+  padding:12px 12px; border-radius:11px;
   background:transparent; border:1px solid transparent;
   color:#B7BDC9; font-size:13px; font-weight:600;
   text-align:left; transition:all .18s ease;
@@ -803,7 +870,7 @@ input,textarea{ font-family:inherit; }
 
 #panels{
   flex:1; overflow-y:auto;
-  padding:24px 20px 40px;
+  padding:20px 16px 40px;
 }
 .panel{ max-width:760px; margin:0 auto; animation:fadeUp .4s ease both; }
 .panel h2{
@@ -825,7 +892,7 @@ input,textarea{ font-family:inherit; }
 .field-row{ display:flex; gap:8px; margin:8px 0; }
 .field-row .field{ flex:1; }
 .field{
-  width:100%; padding:11px 13px; margin:6px 0;
+  width:100%; padding:12px 13px; margin:6px 0;
   border-radius:12px;
   background:var(--field);
   border:1px solid var(--line);
@@ -836,7 +903,7 @@ input,textarea{ font-family:inherit; }
 .field:focus{ border-color:#525252; }
 .field::placeholder{ color:var(--dim2); }
 .btn-primary{
-  padding:10px 18px; border-radius:12px; border:1px solid #3A3A3A;
+  padding:9px 18px; border-radius:12px; border:1px solid #3A3A3A;
   background:#262626;
   color:#FFFFFF; font-weight:700; font-size:13.5px;
   transition:all .2s ease;
@@ -844,7 +911,7 @@ input,textarea{ font-family:inherit; }
 .btn-primary:hover:not(:disabled){ transform:translateY(-1px); background:#333333; }
 .btn-primary:disabled{ opacity:.4; cursor:not-allowed; }
 .btn-ghost{
-  padding:10px 16px; border-radius:12px;
+  padding:9px 16px; border-radius:12px;
   background:var(--surface-2); border:1px solid var(--line);
   color:var(--muted); font-weight:600; font-size:13.5px;
 }
@@ -858,7 +925,7 @@ input,textarea{ font-family:inherit; }
 .result-list{ display:flex; flex-direction:column; gap:8px; margin:12px 0; }
 .mail-item, .login-row{
   padding:12px 14px; border-radius:12px;
-  background:#111111;
+  background:#1F1F1F;
   border:1px solid #262626;
   font-size:13px; line-height:1.6;
 }
@@ -891,7 +958,7 @@ input,textarea{ font-family:inherit; }
   border:1px solid #3A3A3A;
   color:#FFFFFF;
   padding:8px 16px; border-radius:10px;
-  display:inline-block; margin:6px 0;
+  display:inline-block; margin:6px 0; cursor:pointer;
 }
 
 /* Owner key gate */
@@ -939,7 +1006,7 @@ input,textarea{ font-family:inherit; }
 }
 .approval-card{
   width:100%; max-width:420px;
-  background:#111111;
+  background:#1F1F1F;
   border:1px solid #2A2A2A;
   border-radius:16px;
   padding:22px;
@@ -948,6 +1015,12 @@ input,textarea{ font-family:inherit; }
 .approval-card h2{
   font-size:17px; font-weight:700; color:#F5F5F5;
   margin-bottom:12px; line-height:1.4;
+}
+.approval-icon{
+  display:inline-flex; align-items:center; justify-content:center;
+  width:29px; height:29px; border-radius:8px;
+  background:#353638; color:#F5F5F5;
+  font-size:15px; font-weight:700; margin-bottom:10px;
 }
 .approval-lines{
   display:flex; flex-direction:column; gap:10px;
@@ -959,14 +1032,14 @@ input,textarea{ font-family:inherit; }
   display:block; font-size:11px; font-weight:700;
   text-transform:uppercase; letter-spacing:.1em; color:#8E8E93;
 }
-.approval-actions{ display:flex; gap:10px; }
+.approval-actions{ display:flex; flex-direction:column; gap:8px; }
 .btn-allow{
-  flex:1; padding:11px 18px; border-radius:12px; border:none;
-  background:#FFFFFF; color:#000000; font-weight:700; font-size:14px; cursor:pointer;
+  flex:none; width:100%; padding:9px 18px; border-radius:12px; border:none;
+  background:#007FF6; color:#FFFFFF; font-weight:700; font-size:14px; cursor:pointer;
 }
-.btn-allow:hover{ background:#E5E5E5; }
+.btn-allow:hover{ background:#0069D1; }
 .btn-deny{
-  flex:1; padding:11px 18px; border-radius:12px;
+  flex:none; width:100%; padding:9px 18px; border-radius:12px;
   background:transparent; border:1px solid #3A3A3A;
   color:#F5F5F5; font-weight:600; font-size:14px; cursor:pointer;
 }
@@ -975,7 +1048,7 @@ input,textarea{ font-family:inherit; }
 /* Inline login card — shown in Doom Chat when the agent needs a login.
    Same minimal-black look as the approval card; one red accent. */
 .login-card{
-  border:1px solid #262626; border-radius:14px; background:#0A0A0A;
+  border:1px solid #262626; border-radius:14px; background:#222222;
   padding:16px; margin-bottom:12px;
 }
 .login-card h3{
@@ -1002,32 +1075,35 @@ input,textarea{ font-family:inherit; }
   *{ animation-duration:.001ms !important; transition-duration:.001ms !important; }
 }
 
-/* ── Doom v2: Muse-style home + activity list + offline outbox ── */
+/* ── Doom v3: Muse-style home + activity list + offline outbox ── */
 #homeView{
   position:absolute; inset:0; z-index:45;
-  background:#000000;
+  background:#050505;
   display:flex; flex-direction:column; align-items:center; justify-content:center;
-  gap:18px; padding:24px;
+  gap:8px; padding:24px;
 }
 .home-orb{
-  width:132px; height:132px; border-radius:50%;
+  width:64px; height:64px; border-radius:50%;
   border:1px solid #262626; background:#111111;
   display:flex; align-items:center; justify-content:center;
   padding:0; overflow:hidden;
-  box-shadow:0 0 0 8px rgba(255,255,255,0.02), 0 12px 40px rgba(0,0,0,0.6);
+  box-shadow:0 0 0 6px rgba(255,255,255,0.02), 0 8px 24px rgba(0,0,0,0.6);
   transition:transform .15s ease;
   -webkit-tap-highlight-color:transparent;
 }
 .home-orb:active{ transform:scale(.94); }
 .home-orb img{ width:100%; height:100%; object-fit:cover; display:block; }
+.home-name{ font-size:18px; font-weight:800; color:#F5F5F5; letter-spacing:-.02em; }
+.home-status-line{ font-size:14px; color:#8E8E93; }
+#homeView .home-status{ margin-top:10px; }
 .home-status{
   font-size:12px; color:#8E8E93; text-align:center; line-height:1.6;
   max-width:280px;
 }
-#activityWrap{ max-width:880px; margin:0 auto; padding:14px 20px 4px; }
+#activityWrap{ max-width:880px; margin:0 auto; padding:14px 16px 4px; }
 .act-head{
-  font-size:11px; letter-spacing:.08em; text-transform:uppercase;
-  color:#6E6E73; margin:2px 2px 8px;
+  font-size:13px; font-weight:600; letter-spacing:0; text-transform:none;
+  color:#F5F5F5; margin:2px 2px 8px;
 }
 .act-net{
   font-size:12px; color:#F5F5F5; background:#1C1C1E;
@@ -1037,22 +1113,22 @@ input,textarea{ font-family:inherit; }
 .act-item{
   display:flex; align-items:baseline; gap:10px; width:100%;
   text-align:left; background:transparent; border:none; border-bottom:1px solid #1C1C1E;
-  padding:10px 2px; color:#F5F5F5;
+  padding:17px 2px; color:#F5F5F5;
   font-family:inherit; cursor:pointer;
 }
 .act-item:active{ opacity:.6; }
 .act-kind{
-  flex:0 0 auto; width:26px; height:26px; border-radius:8px;
-  background:#1C1C1E; border:1px solid #262626; color:#9CA3AF;
+  flex:0 0 auto; width:32px; height:32px; border-radius:50%;
+  background:#ACB3D0; border:1px solid #262626; color:#1C1C1E;
   font-size:12px; font-weight:700;
   display:inline-flex; align-items:center; justify-content:center;
   transform:translateY(4px);
 }
 .act-title{
-  flex:1; min-width:0; font-size:14px; line-height:1.4;
+  flex:1; min-width:0; font-size:15px; font-weight:600; line-height:1.4;
   overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
 }
-.act-meta{ flex:0 0 auto; font-size:11px; color:#6E6E73; }
+.act-meta{ flex:0 0 auto; font-size:12px; color:#6E6E73; }
 .queued-badge{
   flex:0 0 100%;
   font-size:11px; color:#8E8E93; text-align:right;
@@ -1109,12 +1185,14 @@ input,textarea{ font-family:inherit; }
 
   <!-- Main -->
   <div id="main">
-    <!-- DOOM_DASHBOARD_V2 -->
-    <!-- Doom v2 home: the doom icon, centered alone — like the Muse app home. Tap it to open Doom. -->
+    <!-- DOOM_DASHBOARD_V3 -->
+    <!-- Doom v3 home: the doom icon, centered alone — like the Muse app home. Tap it to open Doom. -->
     <div id="homeView">
       <button class="home-orb" id="homeOrb" type="button" title="Open Doom" aria-label="Open Doom">
         <img data-avatar alt="doom" />
       </button>
+      <div class="home-name">doom</div>
+      <div class="home-status-line">is working</div>
       <div class="home-status hidden" id="homeStatus"></div>
     </div>
 
@@ -1135,10 +1213,21 @@ input,textarea{ font-family:inherit; }
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
       </button>
 
+      <button class="icon-btn notif-btn" id="notifBtn" title="Notifications" aria-label="Notifications">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+        <span class="notif-badge hidden" id="notifBadge">0</span>
+      </button>
+
       <button class="icon-btn" id="clearBtn" title="Clear history">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
       </button>
     </header>
+
+    <!-- Notification center: bell list, newest first, works offline. -->
+    <div id="notifPanel" class="hidden" role="dialog" aria-label="Notifications">
+      <div class="notif-head"><span>Notifications</span><button id="notifMarkRead" type="button">Mark all read</button></div>
+      <div id="notifList"></div>
+    </div>
 
     <!-- Doom Chat header: avatar, name, live status — like the Muse app. -->
     <div id="doomHeader" class="hidden">
@@ -1156,16 +1245,41 @@ input,textarea{ font-family:inherit; }
 
     <div id="composer-wrap">
       <div id="composer">
-        <textarea id="input" rows="1" placeholder="Ask anything — 4 AIs will answer together..." autocomplete="off" spellcheck="true"></textarea>
-        <div class="composer-row">
-          <span class="composer-hint" id="hint">⏎ to send · Shift+⏎ for new line</span>
-          <button class="send-btn" id="sendBtn" title="Send" disabled>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
-          </button>
+        <button id="attachBtn" type="button" title="Attach image" aria-label="Attach image">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+        <div class="composer-main">
+          <div id="attachPreview" class="hidden">
+            <img id="attachThumb" alt="Attached image preview" />
+            <button id="attachRemove" type="button" title="Remove image" aria-label="Remove image">×</button>
+          </div>
+          <textarea id="input" rows="1" placeholder="Ask anything — 4 AIs will answer together..." autocomplete="off" spellcheck="true"></textarea>
         </div>
+        <button class="send-btn" id="sendBtn" title="Send" disabled>
+          <svg width="13" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+        </button>
       </div>
-      <p class="disclaimer">Doom · Anu Council · 4 AI models · Synthesis via Doom</p>
+      <input type="file" id="imageInput" accept="image/*" hidden />
     </div>
+
+    <!-- Bottom nav — Muse-style: Doom Chat / Council / Gmail / Browser / More (drawer). -->
+    <nav id="bottomNav" class="hidden" aria-label="Doom navigation">
+      <button class="bottom-nav-btn active" type="button" data-nav="doom" aria-label="Doom Chat" title="Doom Chat">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+      </button>
+      <button class="bottom-nav-btn" type="button" data-nav="council" aria-label="Council Chat" title="Council Chat">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+      </button>
+      <button class="bottom-nav-btn" type="button" data-nav="gmail" aria-label="Gmail" title="Gmail">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+      </button>
+      <button class="bottom-nav-btn" type="button" data-nav="browser" aria-label="Browser" title="Browser">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+      </button>
+      <button class="bottom-nav-btn" type="button" data-nav="more" aria-label="More" title="More">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+      </button>
+    </nav>
 
     <!-- Doom panels: Gmail / Browser / Logins -->
     <div id="panels" class="hidden">
@@ -1250,9 +1364,10 @@ input,textarea{ font-family:inherit; }
         <div class="mail-item" id="settingsHealth">Checking Doom…</div>
         <h3>Account</h3>
         <div class="mail-item">
-          <div class="mail-item__from">Doom · Anu Council · v2.1</div>
+          <div class="mail-item__from">Doom · Anu Council · v3.0</div>
           <div class="mail-item__meta">Owner: ananid668@gmail.com</div>
           <div class="mail-item__snip">Worker: https://anu-browser-worker--ananid668.replit.app</div>
+          <div class="mail-item__snip">4 AI models · Synthesis via Doom</div>
         </div>
         <h3>Session</h3>
         <div class="panel-row">
@@ -1284,6 +1399,7 @@ input,textarea{ font-family:inherit; }
 <!-- Approval card (Muse-style Allow / Deny) -->
 <div id="approvalOverlay" class="hidden">
   <div class="approval-card" role="dialog" aria-modal="true">
+    <span class="approval-icon" id="approvalIcon">D</span>
     <h2 id="approvalTitle"></h2>
     <div class="approval-lines" id="approvalLines"></div>
     <div class="approval-actions">
@@ -1366,6 +1482,28 @@ function toast(msg, isErr) {
     el.className = 'toast' + (isErr ? ' err' : '');
   }, 2800);
 }
+function copyText(text) {
+  const done = () => toast('Copied ✓');
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(String(text)).then(done, () => fallbackCopy(text, done));
+      return;
+    }
+  } catch (e) {}
+  fallbackCopy(text, done);
+}
+function fallbackCopy(text, done) {
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = String(text);
+    ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+    done();
+  } catch (e) { toast('Copy failed — long-press the code', true); }
+}
 
 /* ═══════════════════════════════════════════════════════
    STORAGE
@@ -1379,10 +1517,29 @@ function loadHistory() {
   state.currentChatId = state.chats.length ? state.chats[0].id : null;
 }
 
+/* Store JSON, dropping the image field of the oldest image-bearing
+   messages first if localStorage is full (images are data URLs and
+   would otherwise evict the whole history). Text is never dropped. */
+function storeJson(key, obj) {
+  try { localStorage.setItem(key, JSON.stringify(obj)); return true; }
+  catch (e) {
+    if (!Array.isArray(obj)) return false;
+    for (;;) {
+      let stripped = false;
+      for (let ci = obj.length - 1; ci >= 0 && !stripped; ci--) {
+        const msgs = (obj[ci] && obj[ci].messages) || [];
+        for (let mi = 0; mi < msgs.length; mi++) {
+          if (msgs[mi] && msgs[mi].image) { delete msgs[mi].image; stripped = true; break; }
+        }
+      }
+      if (!stripped) return false;
+      try { localStorage.setItem(key, JSON.stringify(obj)); return true; } catch (e2) {}
+    }
+  }
+}
+
 function saveHistory() {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state.chats));
-  } catch (e) {}
+  storeJson(STORAGE_KEY, state.chats);
 }
 
 function getCurrentChat() {
@@ -1564,6 +1721,7 @@ function renderMarkdown(el, text) {
    RENDER
    ═══════════════════════════════════════════════════════ */
 function renderMessages() {
+  if (approvalInlineNode) resolveApproval(false);
   if (state.view === 'doom') { renderDoomMessages(); return; }
   const messagesEl = $('messages');
   messagesEl.innerHTML = '';
@@ -1576,7 +1734,7 @@ function renderMessages() {
 
   chat.messages.forEach(msg => {
     if (msg.role === 'user') {
-      messagesEl.appendChild(buildUserNode(msg.content));
+      messagesEl.appendChild(buildUserNode(msg.content, msg.image));
     } else if (msg.role === 'council') {
       messagesEl.appendChild(buildCouncilNode(msg));
     }
@@ -1637,12 +1795,19 @@ function renderWelcome() {
   $('messages').appendChild(wrap);
 }
 
-function buildUserNode(text) {
+function buildUserNode(text, image) {
   const wrap = document.createElement('div');
   wrap.className = 'msg msg-user';
   const bubble = document.createElement('div');
   bubble.className = 'user-bubble';
-  bubble.textContent = text;
+  if (image) {
+    const img = document.createElement('img');
+    img.className = 'user-img';
+    img.src = image;
+    img.alt = 'Attached image';
+    bubble.appendChild(img);
+  }
+  if (text) bubble.appendChild(document.createTextNode(text));
   wrap.appendChild(bubble);
   return wrap;
 }
@@ -1827,7 +1992,9 @@ async function sendMessage(rawText) {
   if (state.sending || doomState.sending) return;
   if (state.view === 'doom') return sendDoomMessage(rawText);
   const text = (rawText || '').trim();
-  if (!text) return;
+  const image = pendingAttachment ? pendingAttachment.dataUrl : null;
+  if (!text && !image) return;
+  clearAttachment();
 
   let chat = getCurrentChat();
   if (!chat) chat = createChat();
@@ -1839,9 +2006,9 @@ async function sendMessage(rawText) {
   updateSendBtn();
 
   // Save user message
-  chat.messages.push({ role: 'user', content: text });
+  chat.messages.push({ role: 'user', content: text, image: image || undefined });
   if (chat.messages.filter(m => m.role === 'user').length === 1) {
-    const t = text.replace(/\s+/g, ' ').trim();
+    const t = text.replace(/\s+/g, ' ').trim() || 'Image';
     chat.title = t.length > 44 ? t.slice(0, 44) + '…' : t;
   }
   chat.updatedAt = Date.now();
@@ -1852,7 +2019,7 @@ async function sendMessage(rawText) {
   const welcome = $('messages').querySelector('.welcome');
   if (welcome) $('messages').innerHTML = '';
 
-  $('messages').appendChild(buildUserNode(text));
+  $('messages').appendChild(buildUserNode(text, image));
   showTyping();
 
   state.sending = true;
@@ -1917,10 +2084,56 @@ function autoGrow() {
   el.style.height = Math.min(el.scrollHeight, 200) + 'px';
 }
 
+let pendingAttachment = null; // {dataUrl, name} — client-side only, NEVER sent to the server
 function updateSendBtn() {
   const el = $('input');
   const btn = $('sendBtn');
-  btn.disabled = state.sending || doomState.sending || el.value.trim().length === 0;
+  btn.disabled = state.sending || doomState.sending || (el.value.trim().length === 0 && !pendingAttachment);
+}
+function clearAttachment() {
+  pendingAttachment = null;
+  const inp = $('imageInput');
+  if (inp) inp.value = '';
+  const prev = $('attachPreview');
+  if (prev) prev.classList.add('hidden');
+  const th = $('attachThumb');
+  if (th) th.removeAttribute('src');
+  updateSendBtn();
+}
+function handleImageFile(file) {
+  if (!file || !/^image\//.test(file.type || '')) {
+    toast('That file is not an image', true);
+    const inp = $('imageInput');
+    if (inp) inp.value = '';
+    return;
+  }
+  const reader = new FileReader();
+  reader.onerror = () => toast('Could not read that image', true);
+  reader.onload = () => {
+    const img = new Image();
+    img.onerror = () => toast('Could not read that image', true);
+    img.onload = () => {
+      try {
+        const maxSide = 1024;
+        const w = img.naturalWidth || img.width || 0;
+        const h = img.naturalHeight || img.height || 0;
+        const scale = Math.min(1, maxSide / Math.max(w, h, 1));
+        const cw = Math.max(1, Math.round(w * scale));
+        const ch = Math.max(1, Math.round(h * scale));
+        const cv = document.createElement('canvas');
+        cv.width = cw; cv.height = ch;
+        cv.getContext('2d').drawImage(img, 0, 0, cw, ch);
+        pendingAttachment = { dataUrl: cv.toDataURL('image/jpeg', 0.82), name: file.name || 'image.jpg' };
+        const th = $('attachThumb');
+        if (th) th.src = pendingAttachment.dataUrl;
+        const prev = $('attachPreview');
+        if (prev) prev.classList.remove('hidden');
+        updateSendBtn();
+      } catch (e) { toast('Could not read that image', true); }
+    };
+    img.src = String(reader.result || '');
+  };
+  reader.readAsDataURL(file);
 }
 
 /* ═══════════════════════════════════════════════════════
@@ -1944,6 +2157,13 @@ function wireEvents() {
   $('sendBtn').addEventListener('click', () => {
     if (!state.sending) sendMessage(input.value);
   });
+
+  $('attachBtn').addEventListener('click', () => { $('imageInput').click(); });
+  $('imageInput').addEventListener('change', () => {
+    const f = $('imageInput').files && $('imageInput').files[0];
+    if (f) handleImageFile(f);
+  });
+  $('attachRemove').addEventListener('click', () => { clearAttachment(); });
 
   $('newChatBtn').addEventListener('click', () => {
     if (state.sending || doomState.sending) { toast('Please wait for the current response.', true); return; }
@@ -2128,7 +2348,11 @@ async function checkDoomHealth() {
     el.innerHTML = 'Doom ● Gmail ' + mark(data.gmail) + ' · Vault ' + mark(data.vault) + ' · Browser ' + mark(data.browserWorker);
     renderSettingsHealth();
   } catch (e) {
-    el.innerHTML = 'Doom: <span class="bad">health check failed</span>';
+    if (!isOnline()) {
+      el.innerHTML = 'Doom: <span class="bad">offline — will check when online</span>';
+    } else {
+      el.innerHTML = 'Doom: <span class="bad">health check failed</span>';
+    }
     renderSettingsHealth();
   }
 }
@@ -2141,8 +2365,11 @@ function renderSettingsHealth() {
 }
 
 function switchView(v) {
+  if (approvalInlineNode) resolveApproval(false);
+  closeNotifPanel();
   state.view = v;
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === v));
+  document.querySelectorAll('.bottom-nav-btn').forEach(b => b.classList.toggle('active', b.dataset.nav === v));
   const isChat = v === 'council' || v === 'doom';
   const isHome = v === 'home';
   $('homeView').classList.toggle('hidden', !isHome);
@@ -2150,20 +2377,19 @@ function switchView(v) {
   $('scroll').classList.toggle('hidden', !isChat);
   $('doomHeader').classList.toggle('hidden', v !== 'doom');
   $('composer-wrap').classList.toggle('hidden', !isChat);
+  $('bottomNav').classList.toggle('hidden', !isChat);
   $('panels').classList.toggle('hidden', isChat || isHome);
   ['gmail', 'browser', 'logins', 'settings'].forEach(p => $('panel-' + p).classList.toggle('hidden', v !== p));
   const meta = VIEW_META[v] || VIEW_META.doom;
   $('headerBadgeText').textContent = meta.badge;
   $('headerBadgeCount').textContent = meta.count;
-  $('hint').textContent = v === 'doom' ? '' : '⏎ to send · Shift+⏎ for new line';
-  $('hint').classList.toggle('hidden', v === 'doom');
-  $('hint').parentElement.classList.toggle('no-hint', v === 'doom');
   $('input').placeholder = v === 'doom'
     ? 'Ask Doom…'
     : 'Ask anything — 4 AIs will answer together...';
   if (isHome) { updateNetStatus(); }
   else if (v === 'doom') { renderDoomSidebar(); renderDoomMessages(); updateDoomLiveStatus(); renderActivityList(); }
   else if (v === 'council') { renderSidebar(); renderMessages(); }
+  else if (v === 'browser') { resetBrowserPanel(); }
   else if (v === 'logins') { refreshLoginList(); }
   else if (v === 'settings') { renderSettingsHealth(); }
   closeSidebar();
@@ -2180,7 +2406,7 @@ function loadDoomHistory() {
   doomState.currentChatId = doomState.chats.length ? doomState.chats[0].id : null;
 }
 function saveDoomHistory() {
-  try { localStorage.setItem(DOOM_STORAGE_KEY, JSON.stringify(doomState.chats)); } catch (e) {}
+  storeJson(DOOM_STORAGE_KEY, doomState.chats);
 }
 function getDoomChat() {
   return doomState.chats.find(c => c.id === doomState.currentChatId) || null;
@@ -2248,6 +2474,7 @@ function renderDoomSidebar() {
 }
 
 function renderDoomMessages() {
+  if (approvalInlineNode) resolveApproval(false);
   const messagesEl = $('messages');
   messagesEl.innerHTML = '';
   const chat = getDoomChat();
@@ -2257,7 +2484,7 @@ function renderDoomMessages() {
   }
   chat.messages.forEach(msg => {
     if (msg.role === 'user') {
-      const un = buildUserNode(msg.content);
+      const un = buildUserNode(msg.content, msg.image);
       if (msg.queued) appendQueuedBadge(un);
       messagesEl.appendChild(un);
     } else if (msg.role === 'doom') {
@@ -2314,12 +2541,35 @@ function renderDoomWelcome() {
    chat message stream (same .live-card styles as the Browser panel,
    but with per-job ids so several cards can live side by side).
    Polling continues in the background while the user keeps chatting;
-   re-rendering a stored message re-attaches to the same poll state. */
+   re-rendering a stored message re-attaches to the same poll state.
+   v3: a stored job is NEVER re-rendered as 'Failed' from a fetch
+   error — one status fetch on re-attach, 3-strike retry while live,
+   stale failures render as 'Ended', and the last known status is
+   persisted on the stored message. */
 const inlineBrowserState = {}; // jobId -> {timer, seenSeq, done, url, steps, screenshot, status, card}
 
+function browserStatusLabel(status) {
+  if (status === 'done') return 'Done';
+  if (status === 'failed') return 'Failed';
+  if (status === 'ended') return 'Ended';
+  return 'Working…';
+}
+function persistBrowserJobStatus(id, status) {
+  try {
+    for (const c of doomState.chats) {
+      for (const m of (c.messages || [])) {
+        if (m && m.browserJob && String(m.browserJob.jobId) === String(id)) {
+          m.browserJob.status = status;
+          saveDoomHistory();
+          return;
+        }
+      }
+    }
+  } catch (e) {}
+}
 function renderInlineBrowserCard(card, st) {
   const q = sel => card.querySelector('[data-el="' + sel + '"]');
-  q('status').textContent = st.status === 'running' ? 'Working…' : st.status === 'done' ? 'Done' : 'Failed';
+  q('status').textContent = browserStatusLabel(st.status);
   q('dot').classList.toggle('live', st.status === 'running');
   const stepsEl = q('steps');
   stepsEl.innerHTML = '';
@@ -2338,6 +2588,14 @@ function renderInlineBrowserCard(card, st) {
     card.dataset.url = st.url;
     q('open').disabled = false;
   }
+  const retry = q('retry');
+  if (retry) retry.classList.toggle('hidden', st.status !== 'failed');
+  // Persist the last known status so a reload renders the true state
+  // instead of assuming 'running'.
+  if (st.status && st.status !== st._savedStatus) {
+    st._savedStatus = st.status;
+    persistBrowserJobStatus(card.dataset.job, st.status);
+  }
 }
 
 async function pollInlineBrowser(id) {
@@ -2345,6 +2603,7 @@ async function pollInlineBrowser(id) {
   if (!st || st.done) return;
   try {
     const data = await doomFetch('browser-status', { job: id, since: String(st.seenSeq) });
+    st.pollErrors = 0;
     if (data.url) st.url = data.url;
     if (Array.isArray(data.steps)) st.steps = data.steps.map(s => s.text);
     if (data.screenshot && data.screenshotSeq !== st.seenSeq) {
@@ -2355,9 +2614,14 @@ async function pollInlineBrowser(id) {
     if (st.status === 'done' || st.status === 'failed') {
       st.done = true;
       if (st.timer) { clearInterval(st.timer); st.timer = null; }
+      if (st.status === 'done') notifyBrowserDone(id, st.url);
     }
     if (st.card) renderInlineBrowserCard(st.card, st);
   } catch (e) {
+    // A transient poll error (network drop) must never produce 'Failed':
+    // keep polling; only the 3rd consecutive error fails the job.
+    st.pollErrors = (st.pollErrors || 0) + 1;
+    if (st.pollErrors < 3) { updateDoomLiveStatus(); return; }
     st.done = true;
     st.status = 'failed';
     if (st.timer) { clearInterval(st.timer); st.timer = null; }
@@ -2366,7 +2630,47 @@ async function pollInlineBrowser(id) {
   updateDoomLiveStatus();
 }
 
-function buildInlineBrowserCard(job) {
+/* One status fetch for a stored job being re-attached after a reload.
+   Never renders 'Failed' for a fetch error: retry once after 5s, then
+   render 'Ended' and stop. A stored failure is shown as 'Failed' only
+   if the job is fresh (finished within 10 minutes); otherwise 'Ended'. */
+async function probeInlineBrowser(id) {
+  const st = inlineBrowserState[id];
+  if (!st || st.done) return;
+  try {
+    const data = await doomFetch('browser-status', { job: id });
+    if (data.url) st.url = data.url;
+    if (Array.isArray(data.steps)) st.steps = data.steps.map(s => s.text);
+    if (data.screenshot) st.screenshot = data.screenshot;
+    const s = data.status || '';
+    if (s === 'done') { st.status = 'done'; st.done = true; }
+    else if (s === 'failed') {
+      const fresh = st.startedAt && (Date.now() - st.startedAt < 10 * 60 * 1000);
+      st.status = fresh ? 'failed' : 'ended';
+      st.done = true;
+    }
+    else if (s === 'running') {
+      st.status = 'running';
+      st.timer = setInterval(() => pollInlineBrowser(id), 2000);
+      pollInlineBrowser(id);
+    }
+    else { st.status = 'ended'; st.done = true; }
+  } catch (e) {
+    if (!st.probeRetried) {
+      st.probeRetried = true;
+      setTimeout(() => probeInlineBrowser(id), 5000);
+      if (st.card) renderInlineBrowserCard(st.card, st);
+      updateDoomLiveStatus();
+      return;
+    }
+    st.status = 'ended';
+    st.done = true;
+  }
+  if (st.card) renderInlineBrowserCard(st.card, st);
+  updateDoomLiveStatus();
+}
+
+function buildInlineBrowserCard(job, msgTs) {
   const id = String(job.jobId);
   const card = document.createElement('div');
   card.className = 'live-card';
@@ -2385,15 +2689,65 @@ function buildInlineBrowserCard(job) {
     '<ul class="live-steps" data-el="steps"></ul>' +
     '<div class="live-open">' +
     '<button class="btn-ghost" type="button" data-el="open" disabled>Open browser</button>' +
+    '<button class="btn-ghost hidden" type="button" data-el="retry">Retry</button>' +
     '</div>';
   card.querySelector('[data-el="open"]').addEventListener('click', () => {
     const target = card.dataset.url || job.url;
     if (target) window.open(target, '_blank', 'noopener');
   });
+  card.querySelector('[data-el="retry"]').addEventListener('click', async () => {
+    const btn = card.querySelector('[data-el="retry"]');
+    btn.disabled = true;
+    btn.textContent = 'Retrying…';
+    try {
+      const cur = inlineBrowserState[card.dataset.job] || inlineBrowserState[id];
+      const started = await doomFetch('browser-start', { url: (cur && cur.url) || job.url || '', instruction: job.instruction || '' });
+      if (!started || !started.jobId) throw new Error('Browser did not start');
+      const oldId = card.dataset.job;
+      const newId = String(started.jobId);
+      if (cur && cur.timer) clearInterval(cur.timer);
+      delete inlineBrowserState[oldId];
+      const nst = { timer: null, seenSeq: 0, done: false, url: (cur && cur.url) || job.url || '', steps: [], screenshot: null, status: 'running', card: card, pollErrors: 0, startedAt: Date.now() };
+      inlineBrowserState[newId] = nst;
+      card.dataset.job = newId;
+      try {
+        for (const c of doomState.chats) {
+          for (const m of (c.messages || [])) {
+            if (m && m.browserJob && String(m.browserJob.jobId) === String(oldId)) {
+              m.browserJob.jobId = newId;
+              m.browserJob.status = 'running';
+              saveDoomHistory();
+            }
+          }
+        }
+      } catch (e) {}
+      nst.timer = setInterval(() => pollInlineBrowser(newId), 2000);
+      pollInlineBrowser(newId);
+      renderInlineBrowserCard(card, nst);
+    } catch (e) {
+      btn.disabled = false;
+      btn.textContent = 'Retry';
+      toast(e.message || 'Retry failed', true);
+    }
+  });
   let st = inlineBrowserState[id];
   if (!st) {
-    st = { timer: null, seenSeq: 0, done: false, url: job.url || '', steps: [], screenshot: null, status: 'running', card: null };
+    const persisted = job.status || '';
+    if (persisted === 'done') {
+      st = { timer: null, seenSeq: 0, done: true, url: job.url || '', steps: [], screenshot: null, status: 'done', card: null, startedAt: msgTs || 0 };
+    } else if (persisted === 'failed') {
+      const fresh = msgTs && (Date.now() - msgTs < 10 * 60 * 1000);
+      st = { timer: null, seenSeq: 0, done: true, url: job.url || '', steps: [], screenshot: null, status: fresh ? 'failed' : 'ended', card: null, startedAt: msgTs || 0 };
+    } else if (persisted === 'ended') {
+      st = { timer: null, seenSeq: 0, done: true, url: job.url || '', steps: [], screenshot: null, status: 'ended', card: null, startedAt: msgTs || 0 };
+    } else {
+      st = { timer: null, seenSeq: 0, done: false, url: job.url || '', steps: [], screenshot: null, status: 'running', card: null, pollErrors: 0, probeRetried: false, startedAt: msgTs || 0 };
+    }
     inlineBrowserState[id] = st;
+    // Re-attaching to a stored job: exactly ONE status fetch (probe),
+    // never an unconditional 2s poll from 'running'.
+    if (!st.done) probeInlineBrowser(id);
+  } else if (!st.done && st.status === 'running' && !st.timer) {
     st.timer = setInterval(() => pollInlineBrowser(id), 2000);
     pollInlineBrowser(id);
   }
@@ -2407,9 +2761,9 @@ function buildInlineBrowserCard(job) {
    Old council messages (msg.responses) keep using buildCouncilNode. */
 function buildAgentNode(msg) {
   const wrap = document.createElement('div');
-  wrap.className = 'msg';
+  wrap.className = 'msg msg-doom-agent';
   if (msg.browserJob && msg.browserJob.jobId) {
-    wrap.appendChild(buildInlineBrowserCard(msg.browserJob));
+    wrap.appendChild(buildInlineBrowserCard(msg.browserJob, msg.timestamp));
   }
   const finalEl = document.createElement('div');
   finalEl.className = 'final-answer';
@@ -2566,6 +2920,159 @@ function buildLoginCard(msg, needsLogin) {
   return card;
 }
 
+/* ── Notifications (v3 addition) ──
+   Local notifications ONLY. If the Capacitor shell has
+   @capacitor/local-notifications installed, a system notification is
+   scheduled; in a plain browser (or without the plugin) the call
+   degrades to a no-op and only the in-dashboard list is updated.
+   No FCM, no push, no server involvement. Every event is deduped by
+   eventId — one notification per event, never spam repeats.
+   Plugin API used (Capacitor LocalNotifications):
+     requestPermissions() -> Promise<{display: 'granted'|'denied'}>
+     schedule({ notifications: [{ id: <number>, title, body }] }) */
+const DOOM_NOTIF_KEY = 'doom_notifications_v1';
+const DOOM_NOTIFIED_KEY = 'doom_notified_v1';
+let notifPermAsked = false;
+function loadNotifications() {
+  try {
+    const a = JSON.parse(localStorage.getItem(DOOM_NOTIF_KEY) || '[]');
+    return Array.isArray(a) ? a : [];
+  } catch (e) { return []; }
+}
+function saveNotifications(items) {
+  try { localStorage.setItem(DOOM_NOTIF_KEY, JSON.stringify(items.slice(0, 30))); } catch (e) {}
+}
+function loadNotifiedIds() {
+  try { return new Set(JSON.parse(localStorage.getItem(DOOM_NOTIFIED_KEY) || '[]')); }
+  catch (e) { return new Set(); }
+}
+function markNotified(id) {
+  try {
+    const a = loadNotifiedIds();
+    a.add(id);
+    localStorage.setItem(DOOM_NOTIFIED_KEY, JSON.stringify([...a].slice(-200)));
+  } catch (e) {}
+}
+function notifNumericId(s) {
+  let h = 0;
+  s = String(s || '');
+  for (let i = 0; i < s.length; i++) { h = ((h << 5) - h + s.charCodeAt(i)) | 0; }
+  return Math.abs(h) % 2147483647;
+}
+function plainSnippet(s) {
+  const t = String(s || '').replace(/[*#`_>\[\]()]/g, '').replace(/\s+/g, ' ').trim();
+  return t.length > 90 ? t.slice(0, 90) + '…' : t;
+}
+async function notify(title, body, eventId, opts) {
+  opts = opts || {};
+  if (eventId) {
+    if (loadNotifiedIds().has(eventId)) return; // dedupe: one per event
+    markNotified(eventId);
+  }
+  addNotification(title, body, opts, eventId);
+  try {
+    const ln = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.LocalNotifications;
+    if (!ln) return; // plain browser: in-dashboard list only, no prompt, no error
+    if (!notifPermAsked) {
+      notifPermAsked = true;
+      try { if (ln.requestPermissions) await ln.requestPermissions(); } catch (e) {}
+    }
+    if (ln.schedule) {
+      await ln.schedule({ notifications: [{ id: notifNumericId(eventId || (title + (body || ''))), title: title, body: body || '' }] });
+    }
+  } catch (e) {}
+}
+function notifyBrowserDone(jobId, url) {
+  notify('Browser job done',
+    url ? ('Browser finished: ' + String(url).slice(0, 80)) : 'The browser finished its work.',
+    'browser-done-' + jobId, { view: 'browser' });
+}
+function addNotification(title, body, opts, eventId) {
+  opts = opts || {};
+  const items = loadNotifications();
+  items.unshift({
+    id: eventId || ('n-' + Date.now()),
+    title: title, body: body || '', at: Date.now(),
+    view: opts.view || 'doom', chatId: opts.chatId || null, read: false
+  });
+  saveNotifications(items);
+  updateNotifBadge();
+  renderNotifList();
+}
+function notifUnreadCount() {
+  return loadNotifications().filter(n => !n.read).length;
+}
+function updateNotifBadge() {
+  const b = $('notifBadge');
+  if (!b) return;
+  const c = notifUnreadCount();
+  b.textContent = c > 99 ? '99+' : String(c);
+  b.classList.toggle('hidden', c === 0);
+}
+function markAllNotifRead() {
+  saveNotifications(loadNotifications().map(n => ({ ...n, read: true })));
+  updateNotifBadge();
+  renderNotifList();
+}
+function renderNotifList() {
+  const box = $('notifList');
+  if (!box) return;
+  const items = loadNotifications();
+  box.innerHTML = '';
+  if (!items.length) {
+    box.innerHTML = '<div class="notif-empty">No notifications yet.</div>';
+    return;
+  }
+  items.forEach(n => {
+    const row = document.createElement('button');
+    row.className = 'notif-item' + (n.read ? ' read' : '');
+    row.type = 'button';
+    const t = document.createElement('div');
+    t.className = 'notif-title';
+    t.textContent = n.title;
+    const bd = document.createElement('div');
+    bd.className = 'notif-body';
+    bd.textContent = n.body || '';
+    const tm = document.createElement('div');
+    tm.className = 'notif-time';
+    tm.textContent = fmtTime(n.at);
+    row.appendChild(t);
+    row.appendChild(bd);
+    row.appendChild(tm);
+    row.addEventListener('click', () => {
+      saveNotifications(loadNotifications().map(x => x.id === n.id ? ({ ...x, read: true }) : x));
+      updateNotifBadge();
+      renderNotifList();
+      closeNotifPanel();
+      if (n.chatId) {
+        if (state.view !== 'doom') switchView('doom');
+        selectDoomChat(n.chatId);
+      } else if (n.view) {
+        switchView(n.view);
+      }
+    });
+    box.appendChild(row);
+  });
+}
+function openNotifPanel() {
+  const p = $('notifPanel');
+  if (!p) return;
+  p.classList.remove('hidden');
+  renderNotifList();
+}
+function closeNotifPanel() {
+  const p = $('notifPanel');
+  if (!p) return;
+  p.classList.add('hidden');
+}
+function toggleNotifPanel() {
+  const p = $('notifPanel');
+  if (!p) return;
+  if (p.classList.contains('hidden')) openNotifPanel();
+  else closeNotifPanel();
+}
+
+
 /* ── Doom v2: activity list + offline outbox ──
    Activity: the main view lists recent Doom work at the top — Doom
    Chat sessions, browser jobs and Gmail sends — built only from data
@@ -2597,7 +3104,7 @@ function wireCapacitorNetwork() {
     net.addListener('networkStatusChange', st => {
       capacitorOnline = st.connected !== false;
       updateNetStatus();
-      if (capacitorOnline) flushOutbox();
+      if (capacitorOnline) { checkDoomHealth(); flushOutbox(); }
     });
   } catch (e) {}
 }
@@ -2667,6 +3174,11 @@ function fmtTime(ts) {
     return new Date(ts).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   } catch (e) { return ''; }
 }
+function fmtDay(ts) {
+  try {
+    return new Date(ts).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
+  } catch (e) { return ''; }
+}
 function renderActivityList() {
   const wrap = $('activityWrap');
   if (!wrap) return;
@@ -2692,10 +3204,15 @@ function renderActivityList() {
   wrap.innerHTML = '';
   if (!top.length && !queued && !offline) { wrap.classList.add('hidden'); return; }
   wrap.classList.remove('hidden');
-  const head = document.createElement('div');
-  head.className = 'act-head';
-  head.textContent = 'Recent activity';
-  wrap.appendChild(head);
+  const startOfToday = (() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); })();
+  const todayItems = top.filter(it => (it.at || 0) >= startOfToday);
+  const olderItems = top.filter(it => (it.at || 0) < startOfToday);
+  const appendActHead = (text) => {
+    const h = document.createElement('div');
+    h.className = 'act-head';
+    h.textContent = text;
+    wrap.appendChild(h);
+  };
   if (offline || queued) {
     const net = document.createElement('div');
     net.className = 'act-net';
@@ -2704,29 +3221,33 @@ function renderActivityList() {
       : queued + ' queued — sending…';
     wrap.appendChild(net);
   }
-  top.forEach(it => {
-    const row = document.createElement('button');
-    row.className = 'act-item';
-    row.type = 'button';
-    const ic = document.createElement('span');
-    ic.className = 'act-kind';
-    ic.textContent = it.icon || 'D';
-    const ti = document.createElement('span');
-    ti.className = 'act-title';
-    ti.textContent = it.title;
-    const me = document.createElement('span');
-    me.className = 'act-meta';
-    me.textContent = it.meta || '';
-    row.appendChild(ic);
-    row.appendChild(ti);
-    row.appendChild(me);
-    row.addEventListener('click', () => {
-      if (it.kind === 'gmail') { switchView('gmail'); return; }
-      if (it.kind === 'browser' && !it.chatId) { switchView('browser'); return; }
-      if (it.chatId) selectDoomChat(it.chatId);
+  const appendActRows = (list) => {
+    list.forEach(it => {
+      const row = document.createElement('button');
+      row.className = 'act-item';
+      row.type = 'button';
+      const ic = document.createElement('span');
+      ic.className = 'act-kind';
+      ic.textContent = it.icon || 'D';
+      const ti = document.createElement('span');
+      ti.className = 'act-title';
+      ti.textContent = it.title;
+      const me = document.createElement('span');
+      me.className = 'act-meta';
+      me.textContent = it.meta || '';
+      row.appendChild(ic);
+      row.appendChild(ti);
+      row.appendChild(me);
+      row.addEventListener('click', () => {
+        if (it.kind === 'gmail') { switchView('gmail'); return; }
+        if (it.kind === 'browser' && !it.chatId) { switchView('browser'); return; }
+        if (it.chatId) selectDoomChat(it.chatId);
+      });
+      wrap.appendChild(row);
     });
-    wrap.appendChild(row);
-  });
+  };
+  if (todayItems.length) { appendActHead('Today'); appendActRows(todayItems); }
+  if (olderItems.length) { appendActHead(fmtDay(olderItems[0].at)); appendActRows(olderItems); }
 }
 
 /* Shared send path: history + agent call + login-card handling + reply.
@@ -2811,6 +3332,7 @@ async function flushOutbox() {
   if (!doomKey()) return; // not unlocked yet — keep everything queued
   if (!loadOutbox().length) return;
   outboxFlushing = true;
+  let flushedCount = 0;
   try {
     for (;;) {
       const next = loadOutbox()[0];
@@ -2821,6 +3343,7 @@ async function flushOutbox() {
         else if (next.kind === 'gmail-send') await doomFetch('gmail-send', { to: next.to, subject: next.subject, body: next.body, confirm: true });
         else throw new Error('Unknown queued item');
         dequeueOutbox(next.id); // only after success — exactly-once
+        flushedCount += 1;
         if (next.kind === 'gmail-send') logActivity('gmail', 'Sent email to ' + next.to, 'queued while offline');
       } catch (err) {
         if (isNetworkError(err) || /Wrong owner key|COUNCIL_KEY/.test(String((err && err.message) || ''))) break; // stay queued, retry later
@@ -2832,13 +3355,24 @@ async function flushOutbox() {
     outboxFlushing = false;
     updateNetStatus();
     updateDoomLiveStatus();
+    checkDoomHealth();
+    // One notification per flush that actually delivered >=1 message.
+    if (flushedCount > 0) {
+      notify('Queue sent',
+        flushedCount + (flushedCount === 1 ? ' queued message sent.' : ' queued messages sent.'),
+        'outbox-flush-' + Date.now(), { view: 'doom' });
+    }
   }
 }
 
 async function sendDoomMessage(rawText) {
   if (doomState.sending) return;
   const text = (rawText || '').trim();
-  if (!text) return;
+  // The image is shown locally only — it is NEVER sent to the server
+  // (deliverDoomAgent sends {message, history} text only).
+  const image = pendingAttachment ? pendingAttachment.dataUrl : null;
+  if (!text && !image) return;
+  clearAttachment();
 
   let chat = getDoomChat();
   if (!chat) chat = createDoomChat();
@@ -2848,20 +3382,21 @@ async function sendDoomMessage(rawText) {
   autoGrow();
   updateSendBtn();
 
-  const userMsg = { id: uid(), role: 'user', content: text };
+  const userMsg = { id: uid(), role: 'user', content: text, image: image || undefined };
   chat.messages.push(userMsg);
   if (chat.messages.filter(m => m.role === 'user').length === 1) {
-    const t = text.replace(/\s+/g, ' ').trim();
+    const t = text.replace(/\s+/g, ' ').trim() || 'Image';
     chat.title = t.length > 44 ? t.slice(0, 44) + '…' : t;
   }
   chat.updatedAt = Date.now();
   saveDoomHistory();
+  if (image && !userMsg.image) toast('Image too large to store — sent as text only', true);
   renderDoomSidebar();
 
   const welcome = $('messages').querySelector('.welcome');
   if (welcome) $('messages').innerHTML = '';
 
-  const userNode = buildUserNode(text);
+  const userNode = buildUserNode(text, image);
   $('messages').appendChild(userNode);
 
   // Offline: queue it — nothing is lost, the UI stays usable, and the
@@ -2870,7 +3405,7 @@ async function sendDoomMessage(rawText) {
   if (!isOnline()) {
     userMsg.queued = true;
     saveDoomHistory();
-    enqueueOutbox({ id: 'q-' + userMsg.id, kind: 'doom-chat', chatId: chat.id, userMsgId: userMsg.id, text: text, createdAt: Date.now() });
+    enqueueOutbox({ id: 'q-' + userMsg.id, kind: 'doom-chat', chatId: chat.id, userMsgId: userMsg.id, text: text, image: userMsg.image, createdAt: Date.now() });
     appendQueuedBadge(userNode);
     toast('Offline — queued, will send when online');
     renderActivityList();
@@ -2888,6 +3423,7 @@ async function sendDoomMessage(rawText) {
     const doomMsg = await deliverDoomAgent(chat, text, userMsg);
     hideTyping();
     $('messages').appendChild(buildAgentNode(doomMsg));
+    notify('Doom replied', plainSnippet(doomMsg.finalAnswer), 'doom-reply-' + userMsg.id, { view: 'doom', chatId: chat.id });
     requestAnimationFrame(() => scrollChatToBottom(true));
   } catch (err) {
     hideTyping();
@@ -2896,7 +3432,7 @@ async function sendDoomMessage(rawText) {
       // The connection dropped mid-send — queue instead of failing.
       userMsg.queued = true;
       saveDoomHistory();
-      enqueueOutbox({ id: 'q-' + userMsg.id, kind: 'doom-chat', chatId: chat.id, userMsgId: userMsg.id, text: text, createdAt: Date.now() });
+      enqueueOutbox({ id: 'q-' + userMsg.id, kind: 'doom-chat', chatId: chat.id, userMsgId: userMsg.id, text: text, image: userMsg.image, createdAt: Date.now() });
       appendQueuedBadge(userNode);
       toast('Connection lost — queued, will send when online', true);
     } else {
@@ -2928,37 +3464,117 @@ async function sendDoomMessage(rawText) {
 /* ── Panels ── */
 /* ── Approval card (Muse-style Allow / Deny) ──
    askApproval({ title, lines: [{label, text}] }) -> Promise<boolean>.
-   Allow resolves true; Deny, tap-outside, or Escape resolves false (do nothing). */
+   Allow resolves true; Deny, tap-outside, Escape, navigating away, or a
+   chat re-render resolves false (never auto-allow). Same three wired
+   actions as before (Gmail send, Browser run with login, Save login).
+   v3 Step B: in a chat view the card renders IN the message stream
+   (composer stays usable); panel-triggered approvals keep the modal
+   overlay. Both paths resolve through the same promise. */
 let approvalResolve = null;
-function askApproval(opts) {
-  return new Promise((resolve) => {
-    approvalResolve = resolve;
-    $('approvalTitle').textContent = (opts && opts.title) || 'Allow Doom?';
-    const box = $('approvalLines');
-    box.innerHTML = '';
-    ((opts && opts.lines) || []).forEach(l => {
-      const row = document.createElement('div');
-      if (l.label) {
-        const lab = document.createElement('span');
-        lab.className = 'al-label';
-        lab.textContent = l.label;
-        row.appendChild(lab);
-      }
-      const val = document.createElement('span');
-      val.textContent = l.text || '';
-      row.appendChild(val);
-      box.appendChild(row);
-    });
-    $('approvalOverlay').classList.remove('hidden');
-  });
+let approvalInlineNode = null;
+function approvalIconLetter(opts) {
+  const lines = (opts && opts.lines) || [];
+  for (const l of lines) {
+    if (l && (l.label === 'Site' || l.label === 'Signing in as') && l.text) {
+      return String(l.text).trim().charAt(0).toUpperCase() || 'D';
+    }
+  }
+  if (/email/i.test(String((opts && opts.title) || ''))) return 'G';
+  return 'D';
 }
-function closeApproval(result) {
-  $('approvalOverlay').classList.add('hidden');
+function buildApprovalCard(opts) {
+  const card = document.createElement('div');
+  card.className = 'approval-card';
+  const icon = document.createElement('span');
+  icon.className = 'approval-icon';
+  icon.textContent = approvalIconLetter(opts);
+  const title = document.createElement('h2');
+  title.textContent = (opts && opts.title) || 'Allow Doom?';
+  const lines = document.createElement('div');
+  lines.className = 'approval-lines';
+  ((opts && opts.lines) || []).forEach(l => {
+    const row = document.createElement('div');
+    if (l.label) {
+      const lab = document.createElement('span');
+      lab.className = 'al-label';
+      lab.textContent = l.label;
+      row.appendChild(lab);
+    }
+    const val = document.createElement('span');
+    val.textContent = l.text || '';
+    row.appendChild(val);
+    lines.appendChild(row);
+  });
+  const actions = document.createElement('div');
+  actions.className = 'approval-actions';
+  const allowBtn = document.createElement('button');
+  allowBtn.className = 'btn-allow';
+  allowBtn.type = 'button';
+  allowBtn.textContent = 'Allow';
+  const denyBtn = document.createElement('button');
+  denyBtn.className = 'btn-deny';
+  denyBtn.type = 'button';
+  denyBtn.textContent = 'Deny';
+  actions.appendChild(allowBtn);
+  actions.appendChild(denyBtn);
+  card.appendChild(icon);
+  card.appendChild(title);
+  card.appendChild(lines);
+  card.appendChild(actions);
+  return { card, allowBtn, denyBtn };
+}
+function resolveApproval(result) {
+  if (approvalInlineNode) {
+    try { approvalInlineNode.remove(); } catch (e) {}
+    approvalInlineNode = null;
+  }
+  const ov = $('approvalOverlay');
+  if (ov) ov.classList.add('hidden');
   if (approvalResolve) {
     const r = approvalResolve;
     approvalResolve = null;
     r(result);
   }
+}
+function closeApproval(result) {
+  resolveApproval(result);
+}
+function askApproval(opts) {
+  return new Promise((resolve) => {
+    approvalResolve = resolve;
+    const inChat = state.view === 'doom' || state.view === 'council';
+    if (inChat) {
+      const built = buildApprovalCard(opts);
+      const wrap = document.createElement('div');
+      wrap.className = 'msg approval-msg';
+      wrap.appendChild(built.card);
+      $('messages').appendChild(wrap);
+      approvalInlineNode = wrap;
+      built.allowBtn.addEventListener('click', () => resolveApproval(true));
+      built.denyBtn.addEventListener('click', () => resolveApproval(false));
+      requestAnimationFrame(() => scrollChatToBottom(true));
+    } else {
+      $('approvalTitle').textContent = (opts && opts.title) || 'Allow Doom?';
+      const ic = $('approvalIcon');
+      if (ic) ic.textContent = approvalIconLetter(opts);
+      const box = $('approvalLines');
+      box.innerHTML = '';
+      ((opts && opts.lines) || []).forEach(l => {
+        const row = document.createElement('div');
+        if (l.label) {
+          const lab = document.createElement('span');
+          lab.className = 'al-label';
+          lab.textContent = l.label;
+          row.appendChild(lab);
+        }
+        const val = document.createElement('span');
+        val.textContent = l.text || '';
+        row.appendChild(val);
+        box.appendChild(row);
+      });
+      $('approvalOverlay').classList.remove('hidden');
+    }
+  });
 }
 
 function setStatus(el, msg, kind) {
@@ -3021,6 +3637,12 @@ async function getGmailCode() {
         '<div class="code-pill">' + escapeHtml(data.code) + '</div>' +
         '<div class="mail-item__meta">' + escapeHtml(data.subject || '') + ' · ' + escapeHtml(data.date || '') + '</div>';
       box.appendChild(d);
+      const pillEl = d.querySelector('.code-pill');
+      if (pillEl) {
+        pillEl.title = 'Tap to copy';
+        pillEl.addEventListener('click', () => copyText(data.code));
+      }
+      notify('Gmail code arrived', 'Verification code from ' + (data.from || site || 'Gmail') + ' is ready — tap to view it.', 'gmail-code-' + (site || '') + '-' + data.code, { view: 'gmail' });
       setStatus($('gmailStatus'), 'Code found — it expires soon, use it now.', 'ok');
     } else {
       box.innerHTML = '<div class="mail-item">No code found' + (data.latest ? ' — latest mail: ' + escapeHtml(data.latest) : '') + '.</div>';
@@ -3078,6 +3700,22 @@ async function sendGmail() {
    Uses the new doom actions browser-start / browser-status. */
 let liveBrowser = null; // { jobId, timer, seenSteps, seenSeq, url } or null
 
+/* Panel browser card resets to Idle on entry (no active run) — a stale
+   'Failed' from the last run must not greet the user on return. */
+function resetBrowserPanel() {
+  if (liveBrowser) return; // a run is active — never reset under it
+  $('browserLiveCard').classList.remove('hidden');
+  $('browserLiveSteps').innerHTML = '';
+  $('browserLiveImg').classList.add('hidden');
+  $('browserLiveImg').removeAttribute('src');
+  $('browserLivePlaceholder').style.display = '';
+  $('browserLiveStatus').textContent = 'Idle';
+  $('browserLiveDot').classList.remove('live');
+  $('browserResult').innerHTML = '';
+  $('browserOpenBtn').disabled = true;
+  $('browserRunBtn').disabled = false;
+}
+
 function liveCardShow() {
   $('browserLiveCard').classList.remove('hidden');
   $('browserLiveSteps').innerHTML = '';
@@ -3109,6 +3747,7 @@ async function pollBrowserStatus() {
   const { jobId, seenSeq } = liveBrowser;
   try {
     const data = await doomFetch('browser-status', { job: jobId, since: String(seenSeq) });
+    liveBrowser.pollErrors = 0;
     if (!liveBrowser || liveBrowser.jobId !== jobId) return; // a newer run started
     if (data.url && data.url !== liveBrowser.url) {
       liveBrowser.url = data.url;
@@ -3130,9 +3769,14 @@ async function pollBrowserStatus() {
       const ok = data.status === 'done';
       renderMarkdown($('browserResult'), data.result || '(empty result)');
       liveCardStop(ok ? 'Done' : 'Failed', ok);
-      if (!ok) setStatus($('browserStatus'), data.result || 'Browser failed.', 'err');
+      if (ok) notifyBrowserDone(jobId, liveBrowser.url);
+      else setStatus($('browserStatus'), data.result || 'Browser failed.', 'err');
     }
   } catch (e) {
+    // Transient poll errors must not produce a stale 'Failed': retry
+    // twice more before giving up.
+    liveBrowser.pollErrors = (liveBrowser.pollErrors || 0) + 1;
+    if (liveBrowser.pollErrors < 3) return;
     liveCardStop('Failed', false);
     setStatus($('browserStatus'), e.message, 'err');
   }
@@ -3252,6 +3896,16 @@ async function refreshLoginList() {
 
 function wireDoomPanels() {
   document.querySelectorAll('.nav-btn').forEach(b => b.addEventListener('click', () => switchView(b.dataset.view)));
+  document.querySelectorAll('.bottom-nav-btn').forEach(b => b.addEventListener('click', () => {
+    if (b.dataset.nav === 'more') { openSidebar(); return; }
+    switchView(b.dataset.nav);
+  }));
+  $('notifBtn').addEventListener('click', (e) => { e.stopPropagation(); toggleNotifPanel(); });
+  $('notifMarkRead').addEventListener('click', markAllNotifRead);
+  document.addEventListener('click', (e) => {
+    const p = $('notifPanel');
+    if (p && !p.classList.contains('hidden') && !p.contains(e.target) && !$('notifBtn').contains(e.target)) closeNotifPanel();
+  });
   $('homeOrb').addEventListener('click', () => switchView('doom'));
   $('gmailUnreadBtn').addEventListener('click', loadGmailUnread);
   $('gmailRefreshBtn').addEventListener('click', loadGmailUnread);
@@ -3314,7 +3968,7 @@ function wireDoomPanels() {
     if (e.target === $('approvalOverlay')) closeApproval(false);
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !$('approvalOverlay').classList.contains('hidden')) closeApproval(false);
+    if (e.key === 'Escape' && (!$('approvalOverlay').classList.contains('hidden') || approvalInlineNode)) closeApproval(false);
   });
   $('keySaveBtn').addEventListener('click', saveKeyFromGate);
   $('keyBioBtn').addEventListener('click', () => { doomBioUnlock(); });
@@ -3347,10 +4001,17 @@ function boot() {
   autoGrow();
   updateSendBtn();
   updateNetStatus();
+  updateNotifBadge();
   wireCapacitorNetwork();
+  // Offline entry (v3): a service worker caches council.html (the
+  // document only) so the dashboard opens from cache with no network;
+  // API calls stay network-only and are never cached.
+  try {
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(function () {});
+  } catch (e) {}
   // Offline outbox: flush when the connection comes back, and re-check
   // every 30s in case an 'online' event was missed.
-  window.addEventListener('online', () => { updateNetStatus(); flushOutbox(); });
+  window.addEventListener('online', () => { updateNetStatus(); checkDoomHealth(); flushOutbox(); });
   window.addEventListener('offline', () => { updateNetStatus(); toast('Offline — messages will queue'); });
   setInterval(() => { if (isOnline() && loadOutbox().length) flushOutbox(); }, 30000);
   flushOutbox();
