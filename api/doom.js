@@ -554,7 +554,7 @@ async function pollJobUntilDone(jobId, deadline) {
   }
   if (!last) return null;
   const steps = Array.isArray(last.steps) ? last.steps.map(s => s.text) : [];
-  return { status: last.status || 'running', steps, result: clip(last.result || '', 1500), url: last.url || '' };
+  return { status: last.status || 'running', steps, result: clip(stripSearchChrome(last.result || ''), 1500), url: last.url || '' };
 }
 
 /* Watch Gmail for a verification code for a site. Shared by the
@@ -604,7 +604,7 @@ async function resumeCodeLogin(jobId, site, deadline, am) {
   // the same honesty checks as the deterministic login branch.
   if (!st || st.status === 'done' || st.status === 'failed') {
     const steps = short(st && st.steps);
-    const resultText = (st && typeof st.result === 'string') ? st.result : '';
+    const resultText = stripSearchChrome((st && typeof st.result === 'string') ? st.result : '');
     const signedIn = steps.some(s => String(s || '').trim() === 'Signed in');
     if (st && st.status === 'done' && signedIn && !resultText.startsWith('⚠️')) {
       const stillAsking = /verification code|enter (the |your )?code|6-digit|log ?in to continue/i.test(resultText)
@@ -624,7 +624,7 @@ async function resumeCodeLogin(jobId, site, deadline, am) {
   // the sign-in is in progress — stay pending, the next resume call
   // sees the settled job.
   if (st.status !== 'waiting_code') {
-    return { status: st.status, steps: short(st.steps), result: st.result || '', browserJob: { jobId, url: st.url || '' }, codePending: pending,
+    return { status: st.status, steps: short(st.steps), result: stripSearchChrome(st.result || ''), browserJob: { jobId, url: st.url || '' }, codePending: pending,
       answer: am ? 'Code ላክኩ — ገጹ እየተከፈተ ነው።' : 'Code sent — the page is still loading.' };
   }
   // Still paused on the code screen: poll Gmail for a FRESH code only.
@@ -635,12 +635,12 @@ async function resumeCodeLogin(jobId, site, deadline, am) {
     if (st2 && (st2.status === 'done' || st2.status === 'failed')) {
       return resumeCodeLogin(jobId, site, Date.now(), am);
     }
-    return { status: 'waiting_code', steps: short(st.steps), result: st.result || '', browserJob: { jobId, url: st.url || '' }, codePending: pending,
+    return { status: 'waiting_code', steps: short(st.steps), result: stripSearchChrome(st.result || ''), browserJob: { jobId, url: st.url || '' }, codePending: pending,
       answer: am ? 'Verification code እየጠበቅኩ ነው — code እንደደረሰ login እጨርሳለሁ።' : 'Waiting for the verification code — I’ll finish the login as soon as it arrives.' };
   }
   const sent = await browserWorkerSendCode(jobId, codeOut.code);
   if (!sent.ok) {
-    return { status: 'waiting_code', steps: short(st.steps), result: st.result || '', browserJob: { jobId, url: st.url || '' }, codePending: pending,
+    return { status: 'waiting_code', steps: short(st.steps), result: stripSearchChrome(st.result || ''), browserJob: { jobId, url: st.url || '' }, codePending: pending,
       answer: am ? 'Code መላክ አልተሳካም — እንደገና እሞክራለሁ።' : 'Could not send the code to the browser — I’ll retry.' };
   }
   const final = await pollJobUntilDone(jobId, deadline);
@@ -1171,7 +1171,7 @@ async function agentToolCall(name, args, ctx) {
       // can belong to this login; an older code is already expired.
       if (!ctx.codeSinceMs) ctx.codeSinceMs = Date.now() - 15000;
     }
-    return { jobId, url, status: last.status || 'running', site: loginSite, steps, result: clip(last.result || '', 1500), screenshotSeq: last.screenshotSeq || 0 };
+    return { jobId, url, status: last.status || 'running', site: loginSite, steps, result: clip(stripSearchChrome(last.result || ''), 1500), screenshotSeq: last.screenshotSeq || 0 };
   }
 
   if (name === 'request_login') {
@@ -1305,11 +1305,30 @@ function needsLoginAnswer(site, message) {
   return `I need the login for ${site} — enter your email and password in the card below and tap Login, and I'll finish it.`;
 }
 
+/* Search-nav chrome: Bing (and other engines) render their top nav
+   tabs as one run-on token in the result text the worker reads —
+   "ImagesVideosShoppingMapsNews" (live 3 Dec 2026, leaked into the
+   agent's answer as a raw row above the composer). Strip it at the
+   server choke points (firstLine, pollJobUntilDone, open_browser,
+   resumeCodeLogin, the browser action) so the agent's answer never
+   contains raw search chrome in the first place. The council.html
+   cleanAgentAnswer guard stays as the safety net for already-stored
+   history. Only runs of 2+ nav words count — a lone "Images" or
+   "News" in real text is left alone. */
+const SEARCH_NAV_RUN = /\b(?:All)?(?:Images|Videos|Shopping|Maps|News|Web){2,}/g;
+const SEARCH_NAV_PHRASE = /\b(?:Images|Videos|Shopping|Maps|News|Web)(?:\s+(?:Images|Videos|Shopping|Maps|News|Web)){2,}\b/g;
+function stripSearchChrome(text) {
+  let s = String(text || '');
+  if (!s) return s;
+  s = s.replace(SEARCH_NAV_RUN, '').replace(SEARCH_NAV_PHRASE, '');
+  return s.replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+}
+
 /* First non-empty line of a text, clipped — fallback summary when the
    final model call fails after a browser job. */
 function firstLine(text) {
   const t = String(text || '').split(/\n/).map(s => s.trim()).find(Boolean) || '';
-  return clip(t, 240);
+  return clip(stripSearchChrome(t), 240);
 }
 
 /* Rate-limit (429) retry: Groq's own error says retry in ~0.3 s, but
@@ -1919,7 +1938,7 @@ export default async function handler(req, res) {
       if (!/^https?:\/\//i.test(url)) return res.status(400).json({ error: 'URL must start with http:// or https://' });
       console.log('[Doom] browser:', clip(url, 100));
       const out = await browserWorkerRun(url, instruction || 'Open this page and report what you see.', loginSite, login);
-      return res.status(200).json({ result: out.result || '', screenshotUrl: out.screenshotUrl || null });
+      return res.status(200).json({ result: stripSearchChrome(out.result || ''), screenshotUrl: out.screenshotUrl || null });
     }
 
     /* ── browser-start (live card: async job) ── */
