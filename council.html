@@ -778,6 +778,8 @@ input,textarea{ font-family:inherit; }
 .notif-body{ font-size:12.5px; color:#9CA3AF; line-height:1.5; margin-top:2px; word-break:break-word; }
 .notif-time{ font-size:11px; color:#6E6E73; margin-top:4px; }
 .notif-empty{ padding:20px 14px; text-align:center; font-size:13px; color:#8E8E93; }
+.notif-denied-hint{ padding:10px 14px; font-size:12px; line-height:1.5; color:#9CA3AF; border-bottom:1px solid #262626; }
+.panel-note.notif-denied-hint{ padding:0; border-bottom:none; }
 
 /* Toast */
 .toast{
@@ -1226,6 +1228,7 @@ input,textarea{ font-family:inherit; }
     <!-- Notification center: bell list, newest first, works offline. -->
     <div id="notifPanel" class="hidden" role="dialog" aria-label="Notifications">
       <div class="notif-head"><span>Notifications</span><button id="notifMarkRead" type="button">Mark all read</button></div>
+      <div id="notifDeniedHint" class="notif-denied-hint hidden">Notifications are off — enable them in Settings → Apps → Doom → Notifications. The list below still works.</div>
       <div id="notifList"></div>
     </div>
 
@@ -1362,6 +1365,9 @@ input,textarea{ font-family:inherit; }
         <p class="panel-note">Doom dashboard settings — for Anani only.</p>
         <h3>Doom status</h3>
         <div class="mail-item" id="settingsHealth">Checking Doom…</div>
+        <h3>Notifications</h3>
+        <p class="panel-note">System notifications appear for Doom replies, browser jobs, Gmail codes, and queue flushes. The bell list above always works, even with system notifications off.</p>
+        <div id="settingsNotifDeniedHint" class="panel-note notif-denied-hint hidden">Notifications are off — enable them in Settings → Apps → Doom → Notifications.</div>
         <h3>Account</h3>
         <div class="mail-item">
           <div class="mail-item__from">Doom · Anu Council · v3.0</div>
@@ -1519,20 +1525,37 @@ function loadHistory() {
 
 /* Store JSON, dropping the image field of the oldest image-bearing
    messages first if localStorage is full (images are data URLs and
-   would otherwise evict the whole history). Text is never dropped. */
+   would otherwise evict the whole history). Text is never dropped.
+   PROACTIVE ~4 MB guard (SPEC §10): before saving, estimate the
+   serialised size; if it would exceed ~4 MB, drop the oldest stored
+   images first (never text) until it fits — do not wait for setItem
+   to throw. The reactive loop below stays as a second layer for
+   browsers whose quota is smaller than 4 MB. */
+const STORE_JSON_LIMIT = 4 * 1024 * 1024; // ~4 MB
+function dropOldestImage(obj) {
+  if (!Array.isArray(obj)) return false;
+  for (let ci = obj.length - 1; ci >= 0; ci--) {
+    const msgs = (obj[ci] && obj[ci].messages) || [];
+    for (let mi = 0; mi < msgs.length; mi++) {
+      if (msgs[mi] && msgs[mi].image) { delete msgs[mi].image; return true; }
+    }
+  }
+  return false;
+}
 function storeJson(key, obj) {
+  // Proactive guard: estimate size first, shed oldest images until it fits.
+  if (Array.isArray(obj)) {
+    try {
+      while (JSON.stringify(obj).length > STORE_JSON_LIMIT) {
+        if (!dropOldestImage(obj)) break;
+      }
+    } catch (e) {}
+  }
   try { localStorage.setItem(key, JSON.stringify(obj)); return true; }
   catch (e) {
     if (!Array.isArray(obj)) return false;
     for (;;) {
-      let stripped = false;
-      for (let ci = obj.length - 1; ci >= 0 && !stripped; ci--) {
-        const msgs = (obj[ci] && obj[ci].messages) || [];
-        for (let mi = 0; mi < msgs.length; mi++) {
-          if (msgs[mi] && msgs[mi].image) { delete msgs[mi].image; stripped = true; break; }
-        }
-      }
-      if (!stripped) return false;
+      if (!dropOldestImage(obj)) return false;
       try { localStorage.setItem(key, JSON.stringify(obj)); return true; } catch (e2) {}
     }
   }
@@ -2925,14 +2948,48 @@ function buildLoginCard(msg, needsLogin) {
    @capacitor/local-notifications installed, a system notification is
    scheduled; in a plain browser (or without the plugin) the call
    degrades to a no-op and only the in-dashboard list is updated.
-   No FCM, no push, no server involvement. Every event is deduped by
-   eventId — one notification per event, never spam repeats.
+   No FCM, no push, no server involvement.
+   Four trigger kinds ONLY (reply covers work-done — no 5th kind, no
+   double-notify): one STABLE numeric id per kind, so re-scheduling
+   the same id replaces the pending notification (that is the dedupe
+   mechanism for the system tray):
+     1 = Doom reply / work done, 2 = browser job done,
+     3 = Gmail code arrived, 4 = offline queue flushed.
+   The persisted doom_notified_v1 set (per-event ids) stays as a
+   second dedupe layer for the in-dashboard list.
+   Permission flow: checkPermissions() first (reads state, never
+   prompts) → if 'prompt', requestPermissions() ONCE → if 'denied',
+   show an in-dashboard hint only and never re-prompt.
    Plugin API used (Capacitor LocalNotifications):
+     checkPermissions() -> Promise<{display: 'granted'|'denied'|'prompt'}>
      requestPermissions() -> Promise<{display: 'granted'|'denied'}>
      schedule({ notifications: [{ id: <number>, title, body }] }) */
 const DOOM_NOTIF_KEY = 'doom_notifications_v1';
 const DOOM_NOTIFIED_KEY = 'doom_notified_v1';
+const NOTIF_KIND_IDS = { reply: 1, browser: 2, gmail: 3, flush: 4 };
 let notifPermAsked = false;
+let notifDeniedHintShown = false;
+function showNotifDeniedHint() {
+  if (notifDeniedHintShown) return;
+  notifDeniedHintShown = true;
+  const a = $('notifDeniedHint'); if (a) a.classList.remove('hidden');
+  const b = $('settingsNotifDeniedHint'); if (b) b.classList.remove('hidden');
+}
+/* Short non-reversible hash (hex) — used for dedup ids where the raw
+   value must never be persisted (e.g. a Gmail verification code). */
+function shortHash(s) {
+  let h1 = 0x811c9dc5, h2 = 0x01000193;
+  s = String(s || '');
+  for (let i = 0; i < s.length; i++) {
+    h1 = (Math.imul(h1 ^ s.charCodeAt(i), 16777619)) | 0;
+    h2 = (Math.imul(h2 + s.charCodeAt(i), 31)) | 0;
+  }
+  return ('0000000' + (h1 >>> 0).toString(16)).slice(-8) + ('0000000' + (h2 >>> 0).toString(16)).slice(-8);
+}
+function plainSnippet(s) {
+  const t = String(s || '').replace(/[*#`_>\[\]()]/g, '').replace(/\s+/g, ' ').trim();
+  return t.length > 90 ? t.slice(0, 90) + '…' : t;
+}
 function loadNotifications() {
   try {
     const a = JSON.parse(localStorage.getItem(DOOM_NOTIF_KEY) || '[]');
@@ -2953,16 +3010,6 @@ function markNotified(id) {
     localStorage.setItem(DOOM_NOTIFIED_KEY, JSON.stringify([...a].slice(-200)));
   } catch (e) {}
 }
-function notifNumericId(s) {
-  let h = 0;
-  s = String(s || '');
-  for (let i = 0; i < s.length; i++) { h = ((h << 5) - h + s.charCodeAt(i)) | 0; }
-  return Math.abs(h) % 2147483647;
-}
-function plainSnippet(s) {
-  const t = String(s || '').replace(/[*#`_>\[\]()]/g, '').replace(/\s+/g, ' ').trim();
-  return t.length > 90 ? t.slice(0, 90) + '…' : t;
-}
 async function notify(title, body, eventId, opts) {
   opts = opts || {};
   if (eventId) {
@@ -2973,19 +3020,39 @@ async function notify(title, body, eventId, opts) {
   try {
     const ln = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.LocalNotifications;
     if (!ln) return; // plain browser: in-dashboard list only, no prompt, no error
-    if (!notifPermAsked) {
+    // Permission flow: check first, request once only if still 'prompt',
+    // denied -> in-dashboard hint only, never re-prompt.
+    let display = 'prompt';
+    try {
+      if (ln.checkPermissions) {
+        const r = await ln.checkPermissions();
+        if (r && r.display) display = r.display;
+      }
+    } catch (e) {}
+    if (display === 'denied') { showNotifDeniedHint(); return; }
+    if (display !== 'granted' && !notifPermAsked) {
       notifPermAsked = true;
-      try { if (ln.requestPermissions) await ln.requestPermissions(); } catch (e) {}
+      try {
+        if (ln.requestPermissions) {
+          const r = await ln.requestPermissions();
+          if (r && r.display) display = r.display;
+        }
+      } catch (e) {}
     }
+    if (display === 'denied') { showNotifDeniedHint(); return; }
+    if (display !== 'granted') return; // prompt dismissed / unknown: do not schedule blind
     if (ln.schedule) {
-      await ln.schedule({ notifications: [{ id: notifNumericId(eventId || (title + (body || ''))), title: title, body: body || '' }] });
+      // Stable numeric id per event KIND (1-4): re-scheduling the same
+      // id replaces the pending notification instead of duplicating it.
+      const scheduleId = NOTIF_KIND_IDS[opts.kind] || 1;
+      await ln.schedule({ notifications: [{ id: scheduleId, title: title, body: body || '' }] });
     }
   } catch (e) {}
 }
 function notifyBrowserDone(jobId, url) {
   notify('Browser job done',
     url ? ('Browser finished: ' + String(url).slice(0, 80)) : 'The browser finished its work.',
-    'browser-done-' + jobId, { view: 'browser' });
+    'browser-done-' + jobId, { view: 'browser', kind: 'browser' });
 }
 function addNotification(title, body, opts, eventId) {
   opts = opts || {};
@@ -3360,7 +3427,7 @@ async function flushOutbox() {
     if (flushedCount > 0) {
       notify('Queue sent',
         flushedCount + (flushedCount === 1 ? ' queued message sent.' : ' queued messages sent.'),
-        'outbox-flush-' + Date.now(), { view: 'doom' });
+        'outbox-flush-' + Date.now(), { view: 'doom', kind: 'flush' });
     }
   }
 }
@@ -3423,7 +3490,7 @@ async function sendDoomMessage(rawText) {
     const doomMsg = await deliverDoomAgent(chat, text, userMsg);
     hideTyping();
     $('messages').appendChild(buildAgentNode(doomMsg));
-    notify('Doom replied', plainSnippet(doomMsg.finalAnswer), 'doom-reply-' + userMsg.id, { view: 'doom', chatId: chat.id });
+    notify('Doom replied', plainSnippet(doomMsg.finalAnswer), 'doom-reply-' + userMsg.id, { view: 'doom', chatId: chat.id, kind: 'reply' });
     requestAnimationFrame(() => scrollChatToBottom(true));
   } catch (err) {
     hideTyping();
@@ -3642,7 +3709,9 @@ async function getGmailCode() {
         pillEl.title = 'Tap to copy';
         pillEl.addEventListener('click', () => copyText(data.code));
       }
-      notify('Gmail code arrived', 'Verification code from ' + (data.from || site || 'Gmail') + ' is ready — tap to view it.', 'gmail-code-' + (site || '') + '-' + data.code, { view: 'gmail' });
+      // D8: the raw code is NEVER persisted — the dedup id is a short
+      // hash of (site + code), and the notification body is code-free.
+      notify('Gmail code arrived', 'Verification code from ' + (data.from || site || 'Gmail') + ' is ready — tap to view it.', 'gmail-code-' + shortHash((site || '') + '|' + data.code), { view: 'gmail', kind: 'gmail' });
       setStatus($('gmailStatus'), 'Code found — it expires soon, use it now.', 'ok');
     } else {
       box.innerHTML = '<div class="mail-item">No code found' + (data.latest ? ' — latest mail: ' + escapeHtml(data.latest) : '') + '.</div>';

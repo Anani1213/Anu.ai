@@ -51,11 +51,18 @@ self.addEventListener('fetch', (event) => {
   // cache fallback (offline entry) when the network fails.
   event.respondWith(
     fetch(req).then((res) => {
-      const copy = res.clone();
-      caches.open(CACHE_NAME)
-        .then((cache) => cache.put(SHELL_URL, copy))
-        .catch(() => {});
-      return res;
+      // D9: only cache a GOOD response — a 500/404 body must never be
+      // cached and served offline as if it were the dashboard.
+      if (res.ok) {
+        const copy = res.clone();
+        caches.open(CACHE_NAME)
+          .then((cache) => cache.put(SHELL_URL, copy))
+          .catch(() => {});
+        return res;
+      }
+      // !ok: serve the cached copy if there is one, else let the
+      // network error stand (return the real error response).
+      return caches.match(SHELL_URL).then((cached) => cached || res);
     }).catch(() => caches.match(SHELL_URL))
   );
 });
