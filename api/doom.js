@@ -25,6 +25,13 @@
      browser-start owner — same body as browser → {jobId} (async job)
      browser-status owner — ?job=<id>&since=<seq> → live job state
                    (steps + latest screenshot, for the dashboard card)
+     browser-code  owner — {jobId, site} → resume a login paused on a
+                   verification-code screen: polls Gmail for a FRESH
+                   code, sends it to the worker, returns the final
+                   job state (or codePending while still waiting).
+                   The dashboard re-calls it while codePending.
+                   agent with body.resumeCodeJob {jobId, site} runs
+                   the same resume through the chat endpoint.
      vault-save    owner — {site, email, password} AES-GCM encrypted
      vault-list    owner — saved sites + emails only, never passwords
      vault-forget  owner — {site}
@@ -414,13 +421,23 @@ async function gmailSearch(query, maxResults = 5) {
 function lightMail(it) {
   return { id: it.id, from: it.from, subject: it.subject, date: it.date, snippet: it.snippet };
 }
-async function gmailReadCode(site) {
+async function gmailReadCode(site, sinceMs) {
   const items = await gmailSearch(site ? `from:${site}` : '', 5);
   if (!items.length && site) {
     const any = await gmailSearch(String(site), 5);
     items.push(...any);
   }
   for (const it of items) {
+    // Freshness: when sinceMs is set, only a code emailed after it
+    // counts. A code from an earlier login is already expired at the
+    // site — sending it fails the login outright (live risk: a poll
+    // run seconds before the new Vercel email lands would otherwise
+    // return the previous login's code). An unparsable date never
+    // counts as fresh.
+    if (sinceMs) {
+      const t = Date.parse(String(it.date || ''));
+      if (!Number.isFinite(t) || t < sinceMs) continue;
+    }
     const code = extractCode(`${it.subject} ${it.snippet} ${it.body}`);
     if (code) return { code, subject: it.subject, from: it.from, date: it.date };
   }
@@ -544,13 +561,16 @@ async function pollJobUntilDone(jobId, deadline) {
    wait_gmail_code tool and the deterministic login branch (code
    logins, any site). Polls gmailReadCode every ~5 s until a code
    arrives or the window ends. The window is capped by maxMs and
-   always leaves 8 s of the turn budget. Returns {code} or {code:null}. */
-async function pollGmailCode(site, deadline, maxMs) {
+   always leaves 8 s of the turn budget. Returns {code} or {code:null}.
+   sinceMs (optional): only codes emailed after it count — without
+   it a poll run before the new email lands returns the previous
+   login's (expired) code. */
+async function pollGmailCode(site, deadline, maxMs, sinceMs) {
   const hardEnd = Date.now() + (maxMs || 30000);
   const end = deadline ? Math.min(hardEnd, deadline - 8000) : hardEnd;
   while (Date.now() < end) {
     try {
-      const out = await gmailReadCode(site);
+      const out = await gmailReadCode(site, sinceMs || null);
       if (out && out.code) return { code: out.code, subject: out.subject || '', from: out.from || '' };
     } catch (_e) { /* keep polling */ }
     if (Date.now() + 5000 >= end) break;
@@ -558,6 +578,98 @@ async function pollGmailCode(site, deadline, maxMs) {
   }
   return { code: null };
 }
+/* ── Code-login resume (cross-turn) ──
+   A Vercel turn lasts ~44 s, but a code screen often appears near
+   the end of it and the code email can take a minute or more — so a
+   login MUST NOT end when the code hasn't arrived yet (live 3 Dec
+   2026: the Vercel code arrived at 21:15:31 EAT, the turn had no
+   budget left to fetch it, the worker job expired on its 120 s code
+   wait and the card showed "Ended" with the code sitting unread in
+   Gmail). Instead the agent returns codePending {jobId, site} and
+   the dashboard re-invokes this resume (action=browser-code, or
+   agent with body.resumeCodeJob) every ~12 s. The worker holds the
+   paused job for 120 s (hard cap 180 s from job start), so the
+   resume has ~2 min to catch the code. Freshness: only a code
+   emailed in the last 3 min counts — an older code belongs to an
+   earlier login and the site has already expired it. The code is
+   sent at most once per resume call and never appears in any answer.
+   Returns {status, steps, result, browserJob, codePending, answer}.
+   codePending is null once the job has settled (done/failed). */
+async function resumeCodeLogin(jobId, site, deadline, am) {
+  const pending = { jobId, site: normSite(site) };
+  const browserJob = { jobId, url: '' };
+  const short = (steps) => (Array.isArray(steps) ? steps.map(s => (s && s.text) || s) : []);
+  const st = await browserWorkerStatus(jobId, '0');
+  // The job already settled (or is gone): report what it shows, with
+  // the same honesty checks as the deterministic login branch.
+  if (!st || st.status === 'done' || st.status === 'failed') {
+    const steps = short(st && st.steps);
+    const resultText = (st && typeof st.result === 'string') ? st.result : '';
+    const signedIn = steps.some(s => String(s || '').trim() === 'Signed in');
+    if (st && st.status === 'done' && signedIn && !resultText.startsWith('⚠️')) {
+      const stillAsking = /verification code|enter (the |your )?code|6-digit|log ?in to continue/i.test(resultText)
+        || /\/login|\/signin|\/auth/i.test(String(st.url || ''));
+      if (!stillAsking) {
+        return { status: 'done', steps, result: resultText, browserJob: { jobId, url: st.url || '' }, codePending: null,
+          answer: am ? `ገብተሃል — ${site} ተከፍቷል።` : `Logged in — ${site} is open.` };
+      }
+      return { status: 'done', steps, result: resultText, browserJob: { jobId, url: st.url || '' }, codePending: null,
+        answer: am ? `Login አልተጠናቀቀም — ${site} ገና sign-in እየጠየቀ ነው።` : `Login didn't complete — ${site} is still asking for sign-in.` };
+    }
+    return { status: st ? st.status : 'failed', steps, result: resultText, browserJob: { jobId, url: (st && st.url) || '' }, codePending: null,
+      answer: resultText.startsWith('⚠️') ? loginFailAnswer(resultText, site, am ? 'ገባ' : 'log in')
+        : (am ? `Login አልተሳካም — ${site} ላይ sign-in አልተጠናቀቀም።` : `Login failed — sign-in on ${site} didn't complete.`) };
+  }
+  // Running but not waiting for a code: a code was already sent and
+  // the sign-in is in progress — stay pending, the next resume call
+  // sees the settled job.
+  if (st.status !== 'waiting_code') {
+    return { status: st.status, steps: short(st.steps), result: st.result || '', browserJob: { jobId, url: st.url || '' }, codePending: pending,
+      answer: am ? 'Code ላክኩ — ገጹ እየተከፈተ ነው።' : 'Code sent — the page is still loading.' };
+  }
+  // Still paused on the code screen: poll Gmail for a FRESH code only.
+  const codeOut = await pollGmailCode(site, deadline, 40000, Date.now() - 180000);
+  if (!codeOut || !codeOut.code) {
+    // No code yet — but the job may have settled while polling.
+    const st2 = await browserWorkerStatus(jobId, '0');
+    if (st2 && (st2.status === 'done' || st2.status === 'failed')) {
+      return resumeCodeLogin(jobId, site, Date.now(), am);
+    }
+    return { status: 'waiting_code', steps: short(st.steps), result: st.result || '', browserJob: { jobId, url: st.url || '' }, codePending: pending,
+      answer: am ? 'Verification code እየጠበቅኩ ነው — code እንደደረሰ login እጨርሳለሁ።' : 'Waiting for the verification code — I’ll finish the login as soon as it arrives.' };
+  }
+  const sent = await browserWorkerSendCode(jobId, codeOut.code);
+  if (!sent.ok) {
+    return { status: 'waiting_code', steps: short(st.steps), result: st.result || '', browserJob: { jobId, url: st.url || '' }, codePending: pending,
+      answer: am ? 'Code መላክ አልተሳካም — እንደገና እሞክራለሁ።' : 'Could not send the code to the browser — I’ll retry.' };
+  }
+  const final = await pollJobUntilDone(jobId, deadline);
+  if (!final || (final.status !== 'done' && final.status !== 'failed')) {
+    return { status: final ? final.status : 'running', steps: final ? final.steps : [], result: final ? final.result : '', browserJob: { jobId, url: (final && final.url) || '' }, codePending: pending,
+      answer: am ? 'Code ላክኩ — ገጹ እየተከፈተ ነው።' : 'Code sent — the page is still loading.' };
+  }
+  // Settled after the code — same honesty checks as the login branch.
+  const steps = final.steps || [];
+  const resultText = final.result || '';
+  const signedIn = steps.some(s => String(s || '').trim() === 'Signed in');
+  if (resultText.startsWith('⚠️')) {
+    return { status: final.status, steps, result: resultText, browserJob: { jobId, url: final.url || '' }, codePending: null,
+      answer: loginFailAnswer(resultText, site, am ? 'ገባ' : 'log in') };
+  }
+  if (!signedIn) {
+    return { status: final.status, steps, result: resultText, browserJob: { jobId, url: final.url || '' }, codePending: null,
+      answer: am ? `Login አልተሳካም — ${site} code አልተቀበለም። እንደገና ሞክር።` : `Login failed — ${site} did not accept the code. Try again.` };
+  }
+  const stillAsking = /verification code|enter (the |your )?code|6-digit|log ?in to continue/i.test(resultText)
+    || /\/login|\/signin|\/auth/i.test(String(final.url || ''));
+  if (stillAsking) {
+    return { status: final.status, steps, result: resultText, browserJob: { jobId, url: final.url || '' }, codePending: null,
+      answer: am ? `Login አልተጠናቀቀም — ${site} ገና sign-in እየጠየቀ ነው።` : `Login didn't complete — ${site} is still asking for sign-in.` };
+  }
+  return { status: final.status, steps, result: resultText, browserJob: { jobId, url: final.url || '' }, codePending: null,
+    answer: am ? `ገብተሃል — ${site} ተከፍቷል።` : `Logged in — ${site} is open.` };
+}
+
 function parseBrowserBody(body) {
   let url = String(body.url || '').trim();
   const instruction = String(body.instruction || '').trim();
@@ -730,7 +842,8 @@ HOW TO ORCHESTRATE:
   wait_gmail_code for that site, then send_verification_code with the
   jobId and the code — the browser types the code and continues the
   login. NEVER put the code itself in your answer (it is a login
-  secret). If no code arrives, say plainly the code did not come.
+  secret). If no code has arrived YET, the login stays pending — say
+  the code is still on its way, never that the login failed.
 - Match his language turn by turn (Amharic → Amharic, English → English).
 
 ANSWER LENGTH — SHORT, LIKE DOOM. This is the most important rule:
@@ -768,7 +881,9 @@ TOOLS — use them when he asks for an ACTION, not for plain questions:
   in Gmail (up to ~30 seconds in this turn). Call it when a browser
   job reports status waiting_code. Then send the code with
   send_verification_code — never show the code in your answer.
-  If no code comes, say so.
+  If no code comes YET, say the code is still on its way — the login
+  stays pending and is finished when the code arrives. NEVER say the
+  login failed while the browser is still waiting for the code.
 - send_verification_code: send a code from wait_gmail_code to a
   browser job paused on a code screen (jobId + code). It types the
   code, continues the login, and returns the final result.
@@ -863,7 +978,7 @@ const AGENT_TOOLS = [
     type: 'function',
     function: {
       name: 'wait_gmail_code',
-      description: 'Wait for a verification code for a site to arrive in Gmail. Polls Gmail for up to ~30 seconds in this turn and returns the code when it arrives. Call it when a browser job reports status waiting_code. Then send the code to the browser with send_verification_code — never put the code in your answer. If no code arrives it returns code null — say so plainly and do not keep waiting.',
+      description: 'Wait for a verification code for a site to arrive in Gmail. Polls Gmail for up to ~30 seconds in this turn and returns the code when it arrives. Call it when a browser job reports status waiting_code. Then send the code to the browser with send_verification_code — never put the code in your answer. If no code arrives yet it returns code null — the login stays pending (the dashboard resumes it when the code lands); say the code is still on its way, never that the login failed.',
       parameters: {
         type: 'object',
         properties: {
@@ -1049,7 +1164,14 @@ async function agentToolCall(name, args, ctx) {
     }
     if (!last) return { jobId, url, status: 'running', steps: [] };
     const steps = Array.isArray(last.steps) ? last.steps.map(s => s.text) : [];
-    return { jobId, url, status: last.status || 'running', steps, result: clip(last.result || '', 1500), screenshotSeq: last.screenshotSeq || 0 };
+    if (last.status === 'waiting_code') {
+      // First sighting of the code screen — the code email was sent
+      // just before it appeared. Freshness floor for Gmail polls:
+      // only a code emailed after this moment (minus a small margin)
+      // can belong to this login; an older code is already expired.
+      if (!ctx.codeSinceMs) ctx.codeSinceMs = Date.now() - 15000;
+    }
+    return { jobId, url, status: last.status || 'running', site: loginSite, steps, result: clip(last.result || '', 1500), screenshotSeq: last.screenshotSeq || 0 };
   }
 
   if (name === 'request_login') {
@@ -1091,12 +1213,17 @@ async function agentToolCall(name, args, ctx) {
      capped at ~30 s and always leaves 8 s of the turn budget, so
      the agent still has time to answer. The code then goes to the
      browser with send_verification_code — never into the answer.
-     Returns {code} or {code: null} — never a raw error. */
+     Only codes emailed after the code screen appeared count
+     (ctx.codeSinceMs) — an older code belongs to an earlier login.
+     Returns {code} or {code: null} — never a raw error. A null here
+     does NOT mean the login failed: the job stays paused on the
+     code screen and the dashboard resumes it (codePending) when the
+     code lands. */
   if (name === 'wait_gmail_code') {
     const site = String((args && args.site) || '').trim();
     if (!site) return { error: 'site_required' };
     if (!gmailConfigured()) return { error: 'gmail_not_configured' };
-    return await pollGmailCode(site, ctx.deadline, 30000);
+    return await pollGmailCode(site, ctx.deadline, 30000, ctx.codeSinceMs || null);
   }
 
   /* ── send_verification_code: deliver a code to a browser job paused
@@ -1406,9 +1533,18 @@ function loginFailAnswer(failedText, site, message) {
    the API answer directly and never enters the model loop. A Groq
    429 is retried once after 1.5 s (callAgentRetry); a raw provider
    error is never the answer. */
-async function runAgent(message, history) {
+async function runAgent(message, history, resumeCodeJob) {
   const start = Date.now();
   const deadline = start + 44000;
+  // RESUME a paused code login: the dashboard re-invokes the agent
+  // with body.resumeCodeJob {jobId, site} while a code is pending.
+  // No model call, no new browser job — just Gmail + the worker.
+  if (resumeCodeJob && resumeCodeJob.jobId) {
+    const rSite = String(resumeCodeJob.site || '').trim();
+    if (!rSite) return { answer: agentFailAnswer(message), toolCalls: [], browserJob: null, needsLogin: null };
+    const r = await resumeCodeLogin(String(resumeCodeJob.jobId), rSite, deadline, /[\u1200-\u137F]/.test(message));
+    return { answer: r.answer, toolCalls: ['browser-code-resume'], browserJob: r.browserJob || { jobId: String(resumeCodeJob.jobId) }, needsLogin: null, codePending: r.codePending || null, status: r.status, steps: r.steps || [], result: r.result || '' };
+  }
   const hist = (Array.isArray(history) ? history : []).slice(-10).map(m => ({
     role: m.role === 'user' ? 'user' : 'assistant',
     content: clip(String(m.content || ''), 1500)
@@ -1422,6 +1558,22 @@ async function runAgent(message, history) {
   let browserJob = null;
   let needsLogin = null;
   let lastBrowserResult = '';
+  // A code login still waiting on its code: the turn must NOT end in
+  // failure — the dashboard resumes this job (action=browser-code)
+  // and the code is sent the moment it lands in Gmail.
+  let pendingCode = null;
+  function codePendingAnswer() {
+    const am = /[\u1200-\u137F]/.test(message);
+    let pSite = (pendingCode && pendingCode.site) || '';
+    if (!pSite && browserJob && browserJob.url) {
+      try { pSite = siteFromHost(new URL(browserJob.url).hostname) || ''; } catch (_e) {}
+    }
+    return {
+      answer: am ? 'Verification code እየጠበቅኩ ነው — code እንደደረሰ login እጨርሳለሁ።' : 'Waiting for the verification code — I’ll finish the login as soon as it arrives.',
+      toolCalls, browserJob, needsLogin: null,
+      codePending: { jobId: pendingCode ? pendingCode.jobId : (browserJob ? browserJob.jobId : ''), site: normSite(pSite) }
+    };
+  }
 
   // DETERMINISTIC Gemini routing — before the model loop. A message
   // mentioning Gemini (English or Amharic ጄሚኒ/ጄሚናይ) never reaches
@@ -1498,12 +1650,16 @@ async function runAgent(message, history) {
     if (lresult && lresult.status === 'waiting_code' && browserJob) {
       wentThroughCode = true;
       toolCalls.push('wait_gmail_code');
-      const codeOut = await pollGmailCode(site, deadline, 90000);
+      const codeOut = await pollGmailCode(site, deadline, 90000, lctx.codeSinceMs || null);
       if (!codeOut || !codeOut.code) {
-        // Free the worker now instead of leaving the job paused for
-        // the full 120 s code wait — the next order can run at once.
-        await browserWorkerCancel(browserJob.jobId);
-        return { answer: am ? 'Verification code አልደረሰም — እንደገና ሞክር።' : 'No verification code arrived — try again.', toolCalls, browserJob, needsLogin: null };
+        // The code has NOT arrived yet — but the worker job is still
+        // paused on the code screen (120 s wait), so NEVER cancel it
+        // and NEVER report failure here. Return codePending: the
+        // dashboard re-invokes the agent (action=browser-code) and
+        // the code is sent the moment it lands in Gmail. (Cancelling
+        // here used to kill the job outright — the code often lands
+        // seconds after the turn's budget runs out.)
+        return { answer: am ? 'Verification code እየጠበቅኩ ነው — code እንደደረሰ login እጨርሳለሁ።' : 'Waiting for the verification code — I’ll finish the login as soon as it arrives.', toolCalls, browserJob, needsLogin: null, codePending: { jobId: browserJob.jobId, site: normSite(site) } };
       }
       toolCalls.push('send_verification_code');
       const sent = await browserWorkerSendCode(browserJob.jobId, codeOut.code);
@@ -1561,6 +1717,7 @@ async function runAgent(message, history) {
     if (Date.now() > start + 42000) break;
     const out = await callAgentRetry(messages, AGENT_TOOLS, 15000);
     if (!out.ok) {
+      if (pendingCode) return codePendingAnswer();
       if (browserJob) {
         // A browser job already ran — report what it found instead
         // of a failure line.
@@ -1571,6 +1728,7 @@ async function runAgent(message, history) {
     const msg = out.message;
     const calls = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
     if (!calls.length) {
+      if (pendingCode) return codePendingAnswer();
       return { answer: msg.content || '', toolCalls, browserJob, needsLogin: null };
     }
     messages.push({ role: 'assistant', content: msg.content || '', tool_calls: calls });
@@ -1582,6 +1740,12 @@ async function runAgent(message, history) {
       const ctx = { history: hist, deadline, browserJob };
       const result = await agentToolCall(toolName, fnArgs, ctx);
       if (ctx.browserJob) browserJob = ctx.browserJob;
+      if (toolName === 'open_browser' && result && result.status === 'waiting_code' && result.jobId) {
+        pendingCode = { jobId: result.jobId, site: normSite(String(result.site || fnArgs.loginSite || '')) || null };
+      }
+      if (toolName === 'send_verification_code' && result && (result.status === 'done' || result.status === 'failed')) {
+        pendingCode = null;
+      }
       if (toolName === 'open_browser' && result && typeof result.result === 'string' && result.result) {
         lastBrowserResult = result.result;
       }
@@ -1594,7 +1758,9 @@ async function runAgent(message, history) {
   }
 
   // Fell out of the loop (3 tool rounds, or out of time) — one last
-  // plain answer from everything the tools found.
+  // plain answer from everything the tools found. A code login still
+  // waiting on its code never ends here: it stays pending for resume.
+  if (pendingCode) return codePendingAnswer();
   if (Date.now() < start + 48000) {
     const final = await callAgentRetry(messages, null, 10000);
     if (final.ok && final.message.content) {
@@ -1664,7 +1830,7 @@ export default async function handler(req, res) {
       const message = String(body.message || '').trim().slice(0, 4000);
       if (!message) return res.status(400).json({ error: 'message is required' });
       console.log('[Doom] agent:', clip(message, 80));
-      const out = await runAgent(message, body.history);
+      const out = await runAgent(message, body.history, body.resumeCodeJob || null);
       return res.status(200).json(out);
     }
 
@@ -1745,6 +1911,20 @@ export default async function handler(req, res) {
       const since = String((req.query && req.query.since) || (body && body.since) || '').trim();
       if (!jobId) return res.status(400).json({ error: 'job is required (?job=<jobId>)' });
       const out = await browserWorkerStatus(jobId, since);
+      return res.status(200).json(out);
+    }
+
+    /* ── browser-code: resume a login paused on a verification-code
+       screen. The dashboard re-calls this while the agent's answer
+       carries codePending {jobId, site} — it polls Gmail for a
+       FRESH code, sends it to the worker, and returns the final job
+       state (or codePending again while still waiting). No model
+       call, so the whole turn budget goes to the Gmail wait. */
+    if (action === 'browser-code') {
+      const jobId = String(body.jobId || '').trim();
+      const site = String(body.site || '').trim();
+      if (!jobId || !site) return res.status(400).json({ error: 'jobId and site are required' });
+      const out = await resumeCodeLogin(jobId, site, Date.now() + 44000, /[\u1200-\u137F]/.test(String(body.message || '')));
       return res.status(200).json(out);
     }
 
