@@ -636,12 +636,10 @@ TOOLS — use them when he asks for an ACTION, not for plain questions:
 - open_browser: open a real browser (Chromium via a worker). Searches use
   Bing (Google blocks the worker's IP). "open chrome" / "chrome ክፈት" with
   nothing else → open the browser home page. "Ask/tell Gemini X" (say to
-  gemini / ask gemini / Gemini ላይ ጠይቅ…) is NOT a web search: FIRST call
-  check_login 'gemini'; if a login is saved, open https://gemini.google.com
-  with loginSite 'gemini' and the question as the instruction; if not,
-  call request_login 'gemini' — a login card appears right in the chat.
-  NEVER use a Bing search URL for a Gemini request, and NEVER set
-  loginSite on a search URL. To log into a site, FIRST call check_login
+  gemini / ask gemini / Gemini ላይ ጠይቅ…) is NEVER a browser job — Gemini
+  questions are answered directly via the Gemini API, no login and no
+  browser needed. NEVER open a browser or a Bing search URL for a Gemini
+  request, and NEVER set loginSite on a search URL. To log into a site, FIRST call check_login
   for that site: if a login is saved, open the site with loginSite set;
   if not, call request_login for that site — a login card appears right
   in the chat where he enters his email and password, and the task
@@ -670,7 +668,7 @@ const AGENT_TOOLS = [
     type: 'function',
     function: {
       name: 'open_browser',
-      description: 'Open a real browser (Chromium) and do something there: open a page, search the web, or log into a site with a saved login. To ask Gemini something, open https://gemini.google.com with loginSite "gemini" (after check_login) — never a search URL for Gemini. Searches use Bing. Returns a jobId plus live steps and the result text; the final answer must summarise that result in 1–3 short lines. The dashboard also shows the live browser.',
+      description: 'Open a real browser (Chromium) and do something there: open a page, search the web, or log into a site with a saved login. Gemini requests are NOT a browser job — they are answered directly via the Gemini API, never open a browser for them. Searches use Bing. Returns a jobId plus live steps and the result text; the final answer must summarise that result in 1–3 short lines. The dashboard also shows the live browser.',
       parameters: {
         type: 'object',
         properties: {
@@ -973,27 +971,103 @@ function agentFailAnswer(message) {
   return 'Try again in a moment, ወንድሜ.';
 }
 
-/* Short diagnostic for a failed deterministic Gemini job — the real
-   sign-in / Gemini failure reason in his language, 1–2 lines.
-   Never a raw provider error, never a hallucinated "logged in". */
-function geminiFailAnswer(gresult, message) {
-  const am = /[\u1200-\u137F]/.test(String(message || ''));
-  const res = String((gresult && gresult.result) || '');
-  const steps = Array.isArray(gresult && gresult.steps) ? gresult.steps.map(s => String(s)).join(' ') : '';
-  const err = String((gresult && gresult.error) || '');
-  if (err === 'browser_busy') return am ? 'Browser ሌላ ስራ ላይ ነው — ትንሽ ቆይተህ ሞክር።' : 'The browser is busy — try again in a minute.';
-  if (/did not answer/i.test(steps)) return am ? 'Gemini መልስ አልሰጠም — እንደገና ሞክር።' : 'Gemini did not answer — try again.';
-  if (/verification/i.test(res) || /verification/i.test(steps)) return am ? 'Google verification ጠይቋል — ስልክህ ላይ approve አርገህ እንደገና ሞክር።' : 'Google asked for verification — approve it on your phone, then try again.';
-  if (/sign-in blocked/i.test(res)) return am ? 'Google sign-in ተዘግቷል — ቆይተህ እንደገና ሞክር።' : 'Google sign-in was blocked — try again later.';
-  if (/sign-in failed/i.test(res)) {
-    if (/wrong password/i.test(res)) return am ? 'Gemini login አልተሳካም — password ትክክል አይደለም።' : 'Gemini sign-in failed — wrong password.';
-    return am ? 'Gemini login አልተሳካም — email እና password አረጋግጥ።' : 'Gemini sign-in failed — check the saved email and password.';
+/* "Ask Gemini" via the Gemini API — NOT the Gemini website. Google
+   blocks the worker's headless browser ("This browser or app may not
+   be secure", live job e1b8105e, 3 Dec 2026), so the website route is
+   dead. Same key pool Anu uses (business_bot.js): GEMINI_API_KEYS is
+   a comma-separated list, one key per Google Cloud project; round-
+   robin rotation, a 429/503 rests that key 60 s, an invalid-auth key
+   is disabled for good until redeploy. */
+const GEMINI_KEYS = [
+  ...(process.env.GEMINI_API_KEYS || '').split(',').map(s => s.trim()).filter(Boolean),
+  ...((process.env.GEMINI_API_KEY || '').trim() ? [process.env.GEMINI_API_KEY.trim()] : [])
+].filter((k, i, a) => a.indexOf(k) === i);
+const GEMINI_MODEL = (process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim() || 'gemini-2.5-flash';
+const GEMINI_COOLDOWN_MS = 60 * 1000;
+let geminiNextKey = 0;
+const geminiCooldownUntil = new Map(); // key -> timestamp
+const geminiInvalidKeys = new Set(); // keys that answered invalid auth — disabled until redeploy
+function geminiKeysReady() {
+  const now = Date.now();
+  return GEMINI_KEYS.filter(k => !geminiInvalidKeys.has(k) && (geminiCooldownUntil.get(k) || 0) <= now);
+}
+function pickGeminiKey() {
+  const ready = geminiKeysReady();
+  if (!ready.length) return null;
+  const key = ready[geminiNextKey % ready.length];
+  geminiNextKey = (geminiNextKey + 1) % Math.max(1, GEMINI_KEYS.length);
+  return key;
+}
+
+/* Pull the question out of "say to gemini what is a computer" —
+   same stripping the browser worker used (extractGeminiQuestion). */
+function extractGeminiQuestion(message) {
+  let q = String(message || '');
+  q = q.replace(/^(say|ask|tell)\s+(to\s+)?(gemini|it|him|her)\s+/i, '');
+  q = q.replace(/\b(gemini|gemini ai)\b/gi, '');
+  q = q.replace(/^(to\s+)?gemini\s+/i, '');
+  return q.replace(/\s+/g, ' ').trim();
+}
+
+/* One Gemini API call with one key. Returns the reply text, or null
+   when the key tired / was invalid (caller tries the next key). */
+async function geminiApiCall(question, key) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(key)}`;
+  const r = await httpRequest(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ contents: [{ parts: [{ text: question }] }] })
+  }, 15000);
+  if (r.ok) {
+    const parts = r.body && r.body.candidates && r.body.candidates[0] && r.body.candidates[0].content && r.body.candidates[0].content.parts;
+    const text = Array.isArray(parts) ? parts.map(p => p.text || '').join('').trim() : '';
+    return text || null;
   }
-  if (/timed out/i.test(res)) return am ? 'Browser ጊዜው አልፎ ተቋርጧል — እንደገና ሞክር።' : 'The browser timed out — try again.';
-  if (/no readable text/i.test(res)) return am ? 'Gemini ገጹን ማንበብ አልተቻለም — እንደገና ሞክር።' : 'The page had no readable text — try again.';
-  const line = firstLine(res.replace(/^⚠️\s*/, ''));
-  if (line) return line;
-  return am ? 'Gemini አልተሳካም — እንደገና ሞክር።' : 'Gemini failed — try again.';
+  if (r.status === 429 || r.status === 503) {
+    geminiCooldownUntil.set(key, Date.now() + GEMINI_COOLDOWN_MS);
+    logErr('gemini', `key tired (HTTP ${r.status}) — resting ${GEMINI_COOLDOWN_MS / 1000}s`);
+    return null;
+  }
+  if (r.status === 400 && /invalid (api key|auth key)/i.test(r.raw || '')) {
+    geminiInvalidKeys.add(key);
+    logErr('gemini', 'key invalid — disabled for good until redeploy');
+    return null;
+  }
+  logErr('gemini', `HTTP ${r.status}`);
+  return null;
+}
+
+/* Ask Gemini via the API, rotating through the key pool. A full sweep
+   that finds only tired keys is retried once after ~1.5 s. Returns the
+   reply text, or null when Gemini is busy / no key is usable. */
+async function askGeminiApi(question) {
+  for (let pass = 0; pass < 2; pass++) {
+    const rounds = Math.max(1, GEMINI_KEYS.length);
+    for (let k = 0; k < rounds; k++) {
+      const key = pickGeminiKey();
+      if (!key) break;
+      const text = await geminiApiCall(question, key).catch(e => { logErr('gemini', e); return null; });
+      if (text) return text;
+    }
+    if (pass === 0) await new Promise(r => setTimeout(r, 1500));
+  }
+  return null;
+}
+
+/* Trim a Gemini reply to a short chat answer: first ~600 chars, cut
+   only at a line break so no line is left half-finished. */
+function shortGeminiReply(text) {
+  const t = String(text || '').trim();
+  if (t.length <= 600) return t;
+  const cut = t.slice(0, 600);
+  const lastBreak = cut.lastIndexOf('\n');
+  return (lastBreak > 200 ? cut.slice(0, lastBreak) : cut).trim();
+}
+
+/* Gemini is busy — friendly line, never a raw provider error. */
+function geminiBusyAnswer(message) {
+  if (/[\u1200-\u137F]/.test(String(message || ''))) return 'Gemini አሁን በጣም ተጠምዷል — ትንሽ ቆይተህ እንደገና ሞክር።';
+  return 'Gemini is busy — try again in a moment, ወንድሜ.';
 }
 
 /* The agent loop: at most 3 tool rounds, then a final answer.
@@ -1003,12 +1077,12 @@ function geminiFailAnswer(gresult, message) {
    once and returns {needsLogin: {site}} — the dashboard renders
    an inline login card in the chat for that site.
    Gemini requests are routed DETERMINISTICALLY in code before the
-   loop (the prompt rule alone does not work — Groq sent Gemini
-   requests to Bing twice). The Gemini branch is TERMINAL: it
-   returns after the deterministic job and never enters the model
-   loop — a second browser turn overwrote browserJob with a Bing
-   job and hallucinated "already logged in". A Groq 429 is retried once after 1.5 s
-   (callAgentRetry); a raw provider error is never the answer. */
+   loop and answered by the Gemini API directly — never a browser
+   (Google blocks the worker's headless browser, so the Gemini
+   website route is dead). The Gemini branch is TERMINAL: it returns
+   the API answer directly and never enters the model loop. A Groq
+   429 is retried once after 1.5 s (callAgentRetry); a raw provider
+   error is never the answer. */
 async function runAgent(message, history) {
   const start = Date.now();
   const deadline = start + 44000;
@@ -1028,62 +1102,35 @@ async function runAgent(message, history) {
 
   // DETERMINISTIC Gemini routing — before the model loop. A message
   // mentioning Gemini (English or Amharic ጄሚኒ/ጄሚናይ) never reaches
-  // the model undecided: check the saved login first, then open
-  // gemini.google.com with it — never a Bing search URL. The branch
-  // is TERMINAL: after the deterministic job it returns directly —
-  // failure with the real diagnostic, success with one final
-  // no-tools summary — and never enters the model loop.
+  // the model undecided, and NEVER opens a browser: "ask Gemini" is
+  // answered by the Gemini API directly (gemini-2.5-flash, same key
+  // pool Anu uses). The Gemini WEBSITE route is dead — Google blocks
+  // the worker's headless browser ("This browser or app may not be
+  // secure", live job e1b8105e, 3 Dec 2026). The branch is TERMINAL:
+  // it returns directly and never enters the model loop.
   if (/gemini|ጄሚኒ|ጄሚናይ/i.test(message)) {
-    const geminiLogin = await getLogin('gemini');
-    toolCalls.push('check_login');
-    if (!geminiLogin) {
-      toolCalls.push('request_login');
-      return { answer: needsLoginAnswer('gemini', message), toolCalls, browserJob: null, needsLogin: { site: 'gemini' } };
-    }
-    const gctx = { history: hist, deadline, browserJob: null };
-    toolCalls.push('open_browser');
-    const gresult = await agentToolCall('open_browser', { instruction: message, url: 'https://gemini.google.com', loginSite: 'gemini' }, gctx);
-    if (gctx.browserJob) browserJob = gctx.browserJob;
-    if (gctx.needsLogin || (gresult && gresult.needsLogin)) {
-      return { answer: needsLoginAnswer('gemini', message), toolCalls, browserJob, needsLogin: { site: 'gemini' } };
-    }
-    if (gresult && typeof gresult.result === 'string' && gresult.result) lastBrowserResult = gresult.result;
-    // TERMINAL: the deterministic job is the ONLY browser turn for a
-    // Gemini message — the model never gets a second turn. A second
-    // open_browser overwrote browserJob with a Bing job and answered
-    // from Bing homepage chrome ("ImagesVideosShoppingMapsNews"),
-    // and a re-open without loginSite hallucinated "already logged
-    // in". So: failure → the real diagnostic, no model call at all;
-    // success → ONE final no-tools call summarises Gemini's answer.
-    const gSteps = Array.isArray(gresult && gresult.steps) ? gresult.steps.map(s => String(s)) : [];
-    const gFailed =
-      !gresult ||
-      Boolean(gresult.error) ||
-      gresult.status !== 'done' ||
-      (typeof gresult.result === 'string' && gresult.result.trim().startsWith('⚠️')) ||
-      gSteps.some(s => /did not answer/i.test(s));
-    if (gFailed) {
-      return { answer: geminiFailAnswer(gresult, message), toolCalls, browserJob, needsLogin: null };
-    }
-    // Login-only command ("Gemini login አርግ"): the worker never types
-    // a question, so there is no answer to summarise — the sign-in
-    // itself is the result.
+    // Login-only command ("Gemini login አርግ"): no browser anymore.
+    // The API needs no login; a saved login only means the vault has
+    // one for other uses.
     if (/log ?in|sign ?in/i.test(message)) {
-      return { answer: /[\u1200-\u137F]/.test(message) ? 'ገብተሃል — Gemini ተከፍቷል።' : 'Logged in — Gemini is open.', toolCalls, browserJob, needsLogin: null };
-    }
-    // Success: ONE final no-tools call summarises Gemini's answer in
-    // 1–3 short lines. browserJob stays the deterministic job.
-    const gCallId = 'call_gemini_' + Date.now().toString(36);
-    messages.push({ role: 'assistant', content: '', tool_calls: [{ id: gCallId, type: 'function', function: { name: 'open_browser', arguments: JSON.stringify({ instruction: message, url: 'https://gemini.google.com', loginSite: 'gemini' }) } }] });
-    messages.push({ role: 'tool', tool_call_id: gCallId, content: JSON.stringify(gresult) });
-    messages.push({ role: 'user', content: 'Summarise the Gemini result above in 1–3 short lines, in the same language as my message.' });
-    if (Date.now() < start + 48000) {
-      const final = await callAgentRetry(messages, null, 10000);
-      if (final.ok && final.message.content) {
-        return { answer: final.message.content, toolCalls, browserJob, needsLogin: null };
+      const geminiLogin = await getLogin('gemini');
+      toolCalls.push('check_login');
+      if (!geminiLogin) {
+        toolCalls.push('request_login');
+        return { answer: needsLoginAnswer('gemini', message), toolCalls, browserJob: null, needsLogin: { site: 'gemini' } };
       }
+      return { answer: /[\u1200-\u137F]/.test(message) ? 'ገብተሃል — ለGemini ማንኛውንም ነገር ጠይቀኝ።' : 'Logged in — ask me anything for Gemini.', toolCalls, browserJob: null, needsLogin: null };
     }
-    return { answer: firstLine(lastBrowserResult) || 'Browser opened — no result text came back.', toolCalls, browserJob, needsLogin: null };
+    // Ask Gemini — direct API call, no login, no browser.
+    const question = extractGeminiQuestion(message);
+    if (!question) {
+      return { answer: /[\u1200-\u137F]/.test(message) ? 'Gemini ምን ልጠይቅ?' : 'What should I ask Gemini?', toolCalls, browserJob: null, needsLogin: null };
+    }
+    const reply = await askGeminiApi(question);
+    if (!reply) {
+      return { answer: geminiBusyAnswer(message), toolCalls, browserJob: null, needsLogin: null };
+    }
+    return { answer: shortGeminiReply(reply), toolCalls, browserJob: null, needsLogin: null };
   }
 
   for (let round = 0; round < 3; round++) {
