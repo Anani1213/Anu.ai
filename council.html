@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="theme-color" content="#050505" />
-<title>Doom — Anu Council Agent</title>
+<title>Doom</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -228,7 +228,7 @@ input,textarea{ font-family:inherit; }
 }
 
 /* v3.1 — Muse top bar: three compact pieces. The centered pill (avatar +
-   name + status, or the council badge) is absolutely centered so the side
+   name + status, or the view badge) is absolutely centered so the side
    controls never push it off-centre, and it never stretches: it is only
    as wide as its content, with empty space on both sides. */
 #doomPill, #headerBadge{
@@ -541,7 +541,7 @@ input,textarea{ font-family:inherit; }
 .final-answer__head svg{ width:14px; height:14px; }
 
 /* Doom Chat answers are plain Muse-style bubbles: no DOOM head.
-   Council-view answers keep the head. */
+   Reasoning-toggle answers keep the head. */
 .msg-doom-agent .final-answer__head{ display:none; }
 
 /* Typing indicator */
@@ -796,8 +796,8 @@ input,textarea{ font-family:inherit; }
   opacity:.32; cursor:not-allowed;
   box-shadow:none;
 }
-/* Bottom nav — Muse-style: 5 icons under the composer (chat views only).
-   Doom Chat / Council / Gmail / Browser / More (opens the sidebar drawer). */
+/* Bottom nav — Muse-style: 4 icons under the composer (chat views only).
+   Doom Chat / Gmail / Browser / More (opens the sidebar drawer). */
 #bottomNav{
   flex:0 0 auto;
   display:flex;
@@ -1188,7 +1188,7 @@ input,textarea{ font-family:inherit; }
   <!-- Sidebar -->
   <!-- Sidebar — v3.1b: Muse sidebar structure. Doom Chat IS the Main
        chat; Doom's chat sessions are the SIDE CHATS list. Gmail /
-       Browser / Council live on the bottom nav, not here. Feed, Ideas,
+       Browser / Gmail live on the bottom nav, not here. Feed, Ideas,
        Goals, Library and Spaces have no Doom equivalent: they render
        exactly as Muse shows them but are visibly inert (muted) and
        tapping one only says so — no fake feature is ever opened. -->
@@ -1258,8 +1258,8 @@ input,textarea{ font-family:inherit; }
 
       <div class="council-badge hidden" id="headerBadge">
         <span class="pulse"></span>
-        <span id="headerBadgeText">Anu Council</span>
-        <span class="count" id="headerBadgeCount">4 AI</span>
+        <span id="headerBadgeText">Doom</span>
+        <span class="count" id="headerBadgeCount"></span>
       </div>
 
       <div class="header-right">
@@ -1307,7 +1307,7 @@ input,textarea{ font-family:inherit; }
             <img id="attachThumb" alt="Attached image preview" />
             <button id="attachRemove" type="button" title="Remove image" aria-label="Remove image">×</button>
           </div>
-          <textarea id="input" rows="1" placeholder="Ask anything — 4 AIs will answer together..." autocomplete="off" spellcheck="true"></textarea>
+          <textarea id="input" rows="1" placeholder="Ask Doom…" autocomplete="off" spellcheck="true"></textarea>
         </div>
         <button class="send-btn" id="sendBtn" title="Send" disabled>
           <svg width="13" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
@@ -1316,13 +1316,10 @@ input,textarea{ font-family:inherit; }
       <input type="file" id="imageInput" accept="image/*" hidden />
     </div>
 
-    <!-- Bottom nav — Muse-style: Doom Chat / Council / Gmail / Browser / More (drawer). -->
+    <!-- Bottom nav — Muse-style: Doom Chat / Gmail / Browser / More (drawer). -->
     <nav id="bottomNav" class="hidden" aria-label="Doom navigation">
       <button class="bottom-nav-btn active" type="button" data-nav="doom" aria-label="Doom Chat" title="Doom Chat">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-      </button>
-      <button class="bottom-nav-btn" type="button" data-nav="council" aria-label="Council Chat" title="Council Chat">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
       </button>
       <button class="bottom-nav-btn" type="button" data-nav="gmail" aria-label="Gmail" title="Gmail">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
@@ -1421,10 +1418,10 @@ input,textarea{ font-family:inherit; }
         <div id="settingsNotifDeniedHint" class="panel-note notif-denied-hint hidden">Notifications are off — enable them in Settings → Apps → Doom → Notifications.</div>
         <h3>Account</h3>
         <div class="mail-item">
-          <div class="mail-item__from">Doom · Anu Council · v3.0</div>
+          <div class="mail-item__from">Doom · v3.1c</div>
           <div class="mail-item__meta">Owner: ananid668@gmail.com</div>
           <div class="mail-item__snip">Worker: https://anu-browser-worker--ananid668.replit.app</div>
-          <div class="mail-item__snip">4 AI models · Synthesis via Doom</div>
+          <div class="mail-item__snip">Powered by Doom</div>
         </div>
         <div class="panel-row">
           <button class="btn-ghost" id="settingsLoginsBtn" type="button">Saved logins — encrypted vault</button>
@@ -1477,11 +1474,9 @@ const DOOM_AVATAR = 'data:image/webp;base64,UklGRozGAQBXRUJQVlA4WAoAAAAEAAAAPwYA
 /* ═══════════════════════════════════════════════════════
    CONFIG
    ═══════════════════════════════════════════════════════ */
-const API_ENDPOINT = '/api/multi-ai';
 const DOOM_ENDPOINT = '/api/doom';
 const DOOM_KEY_STORE = 'doom_council_key'; // sessionStorage only — never localStorage
 const DOOM_STORAGE_KEY = 'doom_history_v1';
-const STORAGE_KEY = 'anu_council_history_v1';
 
 const COUNCIL_INFO = [
   { icon: 'M', name: 'Master Reasoning', role: 'Deep logical analysis' },
@@ -1490,24 +1485,16 @@ const COUNCIL_INFO = [
   { icon: 'V', name: 'Vision Scout',      role: 'Broad knowledge' }
 ];
 
-const SUGGESTIONS = [
-  { t: 'Analyze a decision',  d: 'Should I switch careers to AI engineering?',  p: 'I am considering switching my career to AI engineering. Please analyze this decision considering risks, opportunities, time investment, and long-term outlook.' },
-  { t: 'Write production code', d: 'Debounced React hook with TypeScript', p: 'Write a production-ready TypeScript React hook that debounces a value. Include full JSDoc comments and usage examples.' },
-  { t: 'Explain a concept',   d: 'Quantum entanglement in simple terms',   p: 'Explain quantum entanglement in simple, intuitive terms with a real-world analogy. Then explain how it is used in quantum computing.' },
-  { t: 'Plan a project',      d: '90-day plan to launch a SaaS',           p: 'Create a detailed 90-day plan to launch a B2B SaaS product targeting small businesses. Include weekly milestones, key metrics, and risk mitigation.' }
-];
 
 /* ═══════════════════════════════════════════════════════
    STATE
    ═══════════════════════════════════════════════════════ */
 const state = {
-  chats: [],
-  currentChatId: null,
-  sending: false,
-  view: 'home' // home | council | doom | gmail | browser | logins | settings
+  sending: false, // legacy guard — doomState.sending is the live one
+  view: 'home' // home | doom | gmail | browser | logins | settings
 };
 
-/* Doom chat state (separate history from Council) */
+/* Doom chat state */
 const doomState = {
   chats: [],
   currentChatId: null,
@@ -1568,14 +1555,6 @@ function fallbackCopy(text, done) {
 /* ═══════════════════════════════════════════════════════
    STORAGE
    ═══════════════════════════════════════════════════════ */
-function loadHistory() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    state.chats = raw ? JSON.parse(raw) : [];
-    if (!Array.isArray(state.chats)) state.chats = [];
-  } catch (e) { state.chats = []; }
-  state.currentChatId = state.chats.length ? state.chats[0].id : null;
-}
 
 /* Store JSON, dropping the image field of the oldest image-bearing
    messages first if localStorage is full (images are data URLs and
@@ -1615,102 +1594,10 @@ function storeJson(key, obj) {
   }
 }
 
-function saveHistory() {
-  storeJson(STORAGE_KEY, state.chats);
-}
-
-function getCurrentChat() {
-  return state.chats.find(c => c.id === state.currentChatId) || null;
-}
-
-function createChat() {
-  const chat = {
-    id: uid(),
-    title: 'New Chat',
-    createdAt: Date.now(),
-    updatedAt: Date.now(),
-    messages: [] // { role: 'user'|'council', content?, responses?, finalAnswer?, timing? }
-  };
-  state.chats.unshift(chat);
-  state.currentChatId = chat.id;
-  saveHistory();
-  renderSidebar();
-  renderMessages();
-  return chat;
-}
-
-function deleteChat(id) {
-  state.chats = state.chats.filter(c => c.id !== id);
-  if (state.currentChatId === id) {
-    state.currentChatId = state.chats.length ? state.chats[0].id : null;
-  }
-  saveHistory();
-  renderSidebar();
-  renderMessages();
-}
-
-function selectChat(id) {
-  if (state.sending) return;
-  state.currentChatId = id;
-  renderSidebar();
-  renderMessages();
-  closeSidebar();
-}
 
 /* ═══════════════════════════════════════════════════════
    SIDEBAR
    ═══════════════════════════════════════════════════════ */
-function renderSidebar() {
-  if (state.view === 'doom') { renderDoomSidebar(); return; }
-  const list = $('historyList');
-  list.innerHTML = '';
-
-  if (!state.chats.length) {
-    const empty = document.createElement('div');
-    empty.style.cssText = 'padding:26px 12px;text-align:center;font-size:12px;color:var(--dim2);line-height:1.6;';
-    empty.textContent = 'No conversations yet. Ask anything!';
-    list.appendChild(empty);
-    return;
-  }
-
-  state.chats.forEach(chat => {
-    const item = document.createElement('div');
-    item.className = 'hist-item' + (chat.id === state.currentChatId ? ' active' : '');
-
-    const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    icon.setAttribute('width', '14');
-    icon.setAttribute('height', '14');
-    icon.setAttribute('viewBox', '0 0 24 24');
-    icon.setAttribute('fill', 'none');
-    icon.setAttribute('stroke', 'currentColor');
-    icon.setAttribute('stroke-width', '1.9');
-    icon.setAttribute('stroke-linecap', 'round');
-    icon.setAttribute('stroke-linejoin', 'round');
-    icon.style.flex = '0 0 auto';
-    icon.innerHTML = '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>';
-
-    const txt = document.createElement('span');
-    txt.className = 'txt';
-    txt.textContent = chat.title || 'New Chat';
-
-    const del = document.createElement('button');
-    del.className = 'del';
-    del.title = 'Delete';
-    del.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>';
-    del.addEventListener('click', e => {
-      e.stopPropagation();
-      deleteChat(chat.id);
-      toast('Deleted');
-    });
-
-    item.appendChild(icon);
-    item.appendChild(txt);
-    item.appendChild(del);
-    item.addEventListener('click', () => selectChat(chat.id));
-    list.appendChild(item);
-  });
-}
-
 // v3.1b: last scrim touchstart (ms) — guards the synthetic click that
 // follows a touchstart so one tap closes the drawer exactly once.
 // Module scope (not inside wireEvents) so openSidebar can reset it: a
@@ -1812,7 +1699,11 @@ function sanitize(root) {
    problem: no "::" join exists anywhere in council.html or api/doom.js
    (verified by grep) — it arrives inside the model/worker text. It is
    collapsed here to one clean ": " separator, outside code spans. */
-const SEARCH_CHROME_LABELS = ['shopping', 'settings', 'flights', 'finance', 'images', 'videos', 'signin', 'search', 'books', 'tools', 'maps', 'news', 'more', 'all'];
+// v3.1c: 'ai', 'mode', 'web', 'copilot' added to mirror the server NAV_WORD
+// set (api/doom.js) — Bing glues them into the nav line ("AllAI ModeWeb
+// ModeImagesVideosMapsNews"). Longest-first so a short label never eats
+// the start of a longer word ('all' in 'allow', 'ai' in 'aim').
+const SEARCH_CHROME_LABELS = ['shopping', 'settings', 'copilot', 'flights', 'finance', 'images', 'videos', 'signin', 'search', 'books', 'tools', 'maps', 'mode', 'news', 'more', 'web', 'all', 'ai'];
 function chromeRunLength(token) {
   // How many search-nav labels the (spaceless) token is made of, if the
   // whole token is exactly those labels; 0 otherwise. Longest-first so a
@@ -1876,81 +1767,6 @@ function renderMarkdown(el, text) {
 /* ═══════════════════════════════════════════════════════
    RENDER
    ═══════════════════════════════════════════════════════ */
-function renderMessages() {
-  if (approvalInlineNode) resolveApproval(false);
-  if (state.view === 'doom') { renderDoomMessages(); return; }
-  const messagesEl = $('messages');
-  messagesEl.innerHTML = '';
-  const chat = getCurrentChat();
-
-  if (!chat || !chat.messages.length) {
-    renderWelcome();
-    return;
-  }
-
-  chat.messages.forEach(msg => {
-    if (msg.role === 'user') {
-      messagesEl.appendChild(buildUserNode(msg.content, msg.image));
-    } else if (msg.role === 'council') {
-      messagesEl.appendChild(buildCouncilNode(msg));
-    }
-  });
-
-  requestAnimationFrame(() => scrollChatToBottom(true));
-}
-
-function renderWelcome() {
-  const wrap = document.createElement('div');
-  wrap.className = 'welcome';
-
-  const orb = document.createElement('div');
-  orb.className = 'welcome-orb';
-  orb.textContent = '✦';
-
-  const h1 = document.createElement('h1');
-  h1.innerHTML = 'Anu <span class="grad">Council</span>';
-
-  const p = document.createElement('p');
-  p.textContent = 'Four AI minds. One unified answer. Every response is debated, cross-checked, and synthesized by our coordinator for maximum quality.';
-
-  const grid = document.createElement('div');
-  grid.className = 'council-grid';
-  COUNCIL_INFO.forEach(m => {
-    const card = document.createElement('div');
-    card.className = 'council-card';
-    card.innerHTML =
-      '<div class="council-card__icon">' + m.icon + '</div>' +
-      '<div class="council-card__name">' + escapeHtml(m.name) + '</div>' +
-      '<div class="council-card__role">' + escapeHtml(m.role) + '</div>';
-    grid.appendChild(card);
-  });
-
-  const suggGrid = document.createElement('div');
-  suggGrid.className = 'sugg-grid';
-  SUGGESTIONS.forEach(s => {
-    const btn = document.createElement('button');
-    btn.className = 'sugg';
-    btn.type = 'button';
-    btn.innerHTML = '<div class="st">' + escapeHtml(s.t) + '</div><div class="sd">' + escapeHtml(s.d) + '</div>';
-    btn.addEventListener('click', () => {
-      const input = $('input');
-      input.value = s.p;
-      autoGrow();
-      updateSendBtn();
-      input.focus();
-    });
-    suggGrid.appendChild(btn);
-  });
-
-  wrap.appendChild(orb);
-  wrap.appendChild(h1);
-  wrap.appendChild(p);
-  wrap.appendChild(grid);
-  wrap.appendChild(suggGrid);
-
-  $('messages').appendChild(wrap);
-}
-
 function buildUserNode(text, image) {
   const wrap = document.createElement('div');
   wrap.className = 'msg msg-user';
@@ -1988,7 +1804,7 @@ function buildCouncilNode(msg, opts) {
 
   const title = document.createElement('div');
   title.className = 'council-toggle__title';
-  title.textContent = opts.title || 'Council Reasoning';
+  title.textContent = opts.title || 'Doom Reasoning';
 
   const status = document.createElement('div');
   status.className = 'council-toggle__status';
@@ -2111,8 +1927,11 @@ function hideTyping() {
 /* ── Chat auto-scroll + Doom live status ──
    New messages always land on the newest message instantly
    (no smooth-scroll lag, no manual scrolling). The Doom header
-   status line shows one short label: Ready / Working… /
-   Working in browser… */
+   status line shows one short label for what Doom is doing RIGHT
+   NOW (see updateDoomLiveStatus): Ready when idle, Working while
+   the agent works, and a step label (Opening browser, Signing in,
+   Waiting for code, …) while a browser job runs. The label is
+   always derived from live state — never stored, never stale. */
 function scrollChatToBottom(force) {
   const sc = $('scroll');
   if (!sc) return;
@@ -2124,111 +1943,60 @@ function scrollChatToBottom(force) {
   catch (e) { sc.scrollTop = sc.scrollHeight; }
 }
 
+/* v3.1c: the pill shows what Doom is doing RIGHT NOW, Muse-style —
+   one short, truthful label, derived from live state on every call:
+   - a browser job waiting for its verification code → 'Waiting for code'
+   - a running browser job → a step label from its latest step, only
+     when the step is present-tense ('Signing in…', 'Opening …');
+     a finished step ('homepage opened') says nothing about the
+     current step, so it falls back to 'Working in browser'. Raw step
+     text never reaches the pill, so a stray worker step (e.g. a
+     'Checking …' line) can never show here.
+   - the agent working (no browser job) → 'Working'
+   - nothing happening → 'Ready'
+   Callers refresh it on every transition (send start/finish, every
+   browser poll tick, code-wait start/stop), so it can never linger
+   after the step finished. */
 function updateDoomLiveStatus() {
   const el = $('doomLiveStatus');
   if (!el) return;
-  const anyBrowser = typeof inlineBrowserState !== 'undefined' &&
-    Object.values(inlineBrowserState).some(st => st && !st.done && st.status === 'running');
-  let text = 'Ready', busy = false;
-  if (anyBrowser) { text = 'Working in browser…'; busy = true; }
-  else if (doomState.sending) { text = 'Working…'; busy = true; }
-  if (!isOnline()) { text = 'Offline — messages queue'; busy = false; }
-  else {
-    const q = loadOutbox().length;
-    if (q) text += ' · ' + q + ' queued';
+  let text = 'Ready';
+  if (typeof inlineBrowserState !== 'undefined') {
+    const running = Object.entries(inlineBrowserState).filter(([, st]) => st && !st.done && st.status === 'running');
+    if (running.length) {
+      // Live wait only: the code-wait loop is actually running for this
+      // job right now. (waitingForCode is a sticky flag — it also marks
+      // jobs that already ENDED while waiting, so it must never drive
+      // the pill, or the label would linger after the wait resolved.)
+      const waiting = running.some(([id, st]) => st.codePending || codePendingLoopActive(id));
+      if (waiting) {
+        text = 'Waiting for code';
+      } else {
+        running.sort((a, b) => ((b[1].startedAt || 0) - (a[1].startedAt || 0)));
+        const last = String(((running[0][1].steps) || []).slice(-1)[0] || '');
+        if (/waiting for (a |the )?verification code/i.test(last)) text = 'Waiting for code';
+        else if (/signing in/i.test(last)) text = 'Signing in';
+        else if (/opening/i.test(last)) text = 'Opening browser';
+        else if (/navigating/i.test(last)) text = 'Opening browser';
+        else if (/searching/i.test(last)) text = 'Searching';
+        else if (/loading/i.test(last)) text = 'Loading page';
+        else text = 'Working in browser';
+      }
+    }
   }
+  if (text === 'Ready' && doomState.sending) text = 'Working';
   el.textContent = text;
-  el.classList.toggle('busy', busy);
+  el.classList.toggle('busy', text !== 'Ready');
 }
 
 /* ═══════════════════════════════════════════════════════
    SEND
    ═══════════════════════════════════════════════════════ */
+/* ── SEND ──
+   Doom only: every message goes to the Doom agent (sendDoomMessage),
+   which guards on doomState.sending itself. */
 async function sendMessage(rawText) {
-  if (state.sending || doomState.sending) return;
-  if (state.view === 'doom') return sendDoomMessage(rawText);
-  const text = (rawText || '').trim();
-  const image = pendingAttachment ? pendingAttachment.dataUrl : null;
-  if (!text && !image) return;
-  clearAttachment();
-
-  let chat = getCurrentChat();
-  if (!chat) chat = createChat();
-
-  // Clear input
-  const input = $('input');
-  input.value = '';
-  autoGrow();
-  updateSendBtn();
-
-  // Save user message
-  chat.messages.push({ role: 'user', content: text, image: image || undefined });
-  if (chat.messages.filter(m => m.role === 'user').length === 1) {
-    const t = text.replace(/\s+/g, ' ').trim() || 'Image';
-    chat.title = t.length > 44 ? t.slice(0, 44) + '…' : t;
-  }
-  chat.updatedAt = Date.now();
-  saveHistory();
-  renderSidebar();
-
-  // Remove welcome
-  const welcome = $('messages').querySelector('.welcome');
-  if (welcome) $('messages').innerHTML = '';
-
-  $('messages').appendChild(buildUserNode(text, image));
-  showTyping();
-
-  state.sending = true;
-  updateSendBtn();
-
-  try {
-    const res = await fetch(API_ENDPOINT, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ question: text })
-    });
-
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-
-    const data = await res.json();
-
-    hideTyping();
-
-    const councilMsg = {
-      role: 'council',
-      responses: data.responses || [],
-      finalAnswer: data.finalAnswer || '',
-      timing: data.timing || null,
-      timestamp: Date.now()
-    };
-
-    chat.messages.push(councilMsg);
-    chat.updatedAt = Date.now();
-    saveHistory();
-
-    $('messages').appendChild(buildCouncilNode(councilMsg));
-    requestAnimationFrame(() => scrollChatToBottom(true));
-
-  } catch (err) {
-    hideTyping();
-    console.error('Send error:', err);
-    toast('Failed to reach the council. Please retry.', true);
-
-    const failMsg = {
-      role: 'council',
-      responses: COUNCIL_INFO.map(m => ({ ...m, ok: false, error: 'Network error' })),
-      finalAnswer: '⚠️ **Connection failed.** Please check your internet and try again.',
-      timing: null
-    };
-    chat.messages.push(failMsg);
-    saveHistory();
-    $('messages').appendChild(buildCouncilNode(failMsg));
-    requestAnimationFrame(() => scrollChatToBottom(true));
-  } finally {
-    state.sending = false;
-    updateSendBtn();
-    renderSidebar();
-  }
+  return sendDoomMessage(rawText);
 }
 
 /* ═══════════════════════════════════════════════════════
@@ -2324,8 +2092,8 @@ function wireEvents() {
   $('newChatBtn').addEventListener('click', () => {
     if (state.sending || doomState.sending) { toast('Please wait for the current response.', true); return; }
     if (state.view === 'doom') { createDoomChat(); closeSidebar(); input.focus(); return; }
-    if (state.view !== 'council') { switchView('council'); }
-    createChat();
+    switchView('doom');
+    createDoomChat();
     closeSidebar();
     input.focus();
   });
@@ -2367,21 +2135,12 @@ function wireEvents() {
     }
     clearTimeout(btn._disarm);
     btn.classList.remove('armed');
-    if (state.view === 'doom') {
-      doomState.chats = [];
-      doomState.currentChatId = null;
-      saveDoomHistory();
-      renderDoomSidebar();
-      renderDoomMessages();
-      toast('Doom conversations cleared');
-      return;
-    }
-    state.chats = [];
-    state.currentChatId = null;
-    saveHistory();
-    renderSidebar();
-    renderMessages();
-    toast('All conversations cleared');
+    doomState.chats = [];
+    doomState.currentChatId = null;
+    saveDoomHistory();
+    renderDoomSidebar();
+    renderDoomMessages();
+    toast('Doom conversations cleared');
   });
 
   document.addEventListener('keydown', e => {
@@ -2400,7 +2159,6 @@ function wireEvents() {
    ═══════════════════════════════════════════════════════ */
 const VIEW_META = {
   home:    { badge: 'Doom', count: '' },
-  council: { badge: 'Anu Council', count: '4 AI' },
   doom:    { badge: 'Doom', count: '' },
   gmail:   { badge: 'Gmail', count: '' },
   browser: { badge: 'Browser', count: '' },
@@ -2549,7 +2307,7 @@ function switchView(v) {
   state.view = v;
   document.querySelectorAll('.side-tab[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === v));
   document.querySelectorAll('.bottom-nav-btn').forEach(b => b.classList.toggle('active', b.dataset.nav === v));
-  const isChat = v === 'council' || v === 'doom';
+  const isChat = v === 'doom';
   const isHome = v === 'home';
   $('homeView').classList.toggle('hidden', !isHome);
   $('header').classList.toggle('hidden', isHome);
@@ -2563,12 +2321,9 @@ function switchView(v) {
   const meta = VIEW_META[v] || VIEW_META.doom;
   $('headerBadgeText').textContent = meta.badge;
   $('headerBadgeCount').textContent = meta.count;
-  $('input').placeholder = v === 'doom'
-    ? 'Ask Doom…'
-    : 'Ask anything — 4 AIs will answer together...';
+  $('input').placeholder = 'Ask Doom…';
   if (isHome) { updateNetStatus(); }
   else if (v === 'doom') { renderDoomSidebar(); renderDoomMessages(); updateDoomLiveStatus(); renderActivityList(); }
-  else if (v === 'council') { renderSidebar(); renderMessages(); }
   else if (v === 'browser') { resetBrowserPanel(); }
   else if (v === 'logins') { refreshLoginList(); }
   else if (v === 'settings') { renderSettingsHealth(); }
@@ -2576,7 +2331,7 @@ function switchView(v) {
   updateSendBtn();
 }
 
-/* ── Doom chat history (separate from Council) ── */
+/* ── Doom chat history ── */
 function loadDoomHistory() {
   try {
     const raw = localStorage.getItem(DOOM_STORAGE_KEY);
@@ -2761,7 +2516,9 @@ function renderInlineBrowserCard(card, st) {
   const waitingForCode = browserWaitingForCode(st) || !!st.codePending;
   // v3.1b: while a code is pending the card says so — never Working…,
   // never Failed/Ended. The 2s browser-status poll keeps running.
-  q('status').textContent = (st.codePending && st.status === 'running')
+  // v3.1c: while a code is pending the card says so whatever the stored
+  // status is — never a bare Failed/Ended over a live wait.
+  q('status').textContent = st.codePending
     ? 'Waiting for code…'
     : browserStatusLabel(st.status, waitingForCode);
   q('dot').classList.toggle('live', st.status === 'running');
@@ -2886,6 +2643,7 @@ function startCodePendingLoop(jobId, site) {
   if (st && st.done) return; // already terminal — nothing to resume
   if (st) { st.codePending = true; st.waitingForCode = true; if (st.card) renderInlineBrowserCard(st.card, st); }
   codePendingLoops[id] = { timer: setInterval(() => pollCodePending(id), CODE_PENDING_POLL_MS), site: String(site || '') };
+  updateDoomLiveStatus();
 }
 function stopCodePendingLoop(jobId) {
   const id = String(jobId);
@@ -2895,6 +2653,7 @@ function stopCodePendingLoop(jobId) {
   delete codePendingLoops[id];
   const st = inlineBrowserState[id];
   if (st && st.codePending) { st.codePending = false; if (st.card) renderInlineBrowserCard(st.card, st); }
+  updateDoomLiveStatus();
 }
 async function pollCodePending(jobId) {
   const loop = codePendingLoops[String(jobId)];
@@ -2951,6 +2710,7 @@ async function pollCodePending(jobId) {
   } else if (st) {
     st.codePending = false;
     if (st.card) renderInlineBrowserCard(st.card, st);
+    updateDoomLiveStatus();
   }
 }
 
@@ -3092,7 +2852,7 @@ function buildInlineBrowserCard(job, msgTs) {
 }
 
 /* Agent message node: optional inline browser card above the answer.
-   Old council messages (msg.responses) keep using buildCouncilNode. */
+   Old multi-model messages (msg.responses) keep using buildCouncilNode. */
 function buildAgentNode(msg) {
   const wrap = document.createElement('div');
   wrap.className = 'msg msg-doom-agent';
@@ -3116,7 +2876,17 @@ function buildAgentNode(msg) {
   const finalBody = document.createElement('div');
   finalBody.className = 'prose';
   const ans = cleanAgentAnswer(msg.finalAnswer || '');
-  renderMarkdown(finalBody, ans.trim() ? ans : (msg.browserJob ? 'Browser opened — no result text came back.' : ''));
+  let bodyText = ans.trim();
+  if (!bodyText && msg.browserJob) {
+    // v3.1c: no invented result. The browser card above already shows
+    // the job; the answer line says honestly what happened to it.
+    const js = String((msg.browserJob && msg.browserJob.status) || '');
+    if (js === 'done') bodyText = 'Browser job finished — the result is in the card above.';
+    else if (js === 'failed') bodyText = 'The browser job failed — you can retry it from the card above.';
+    else if (js === 'ended') bodyText = 'The browser job ended without a result.';
+    else bodyText = 'Browser job still running — the result will appear in the card above.';
+  }
+  renderMarkdown(finalBody, bodyText);
   finalEl.appendChild(finalHead);
   finalEl.appendChild(finalBody);
   wrap.appendChild(finalEl);
@@ -3945,7 +3715,7 @@ function closeApproval(result) {
 function askApproval(opts) {
   return new Promise((resolve) => {
     approvalResolve = resolve;
-    const inChat = state.view === 'doom' || state.view === 'council';
+    const inChat = state.view === 'doom';
     if (inChat) {
       const built = buildApprovalCard(opts);
       const wrap = document.createElement('div');
@@ -4393,9 +4163,8 @@ function wireDoomPanels() {
     }
     clearTimeout(btn._disarm);
     btn.classList.remove('armed');
-    state.chats = []; state.currentChatId = null; saveHistory();
     doomState.chats = []; doomState.currentChatId = null; saveDoomHistory();
-    renderSidebar(); renderMessages(); renderDoomSidebar(); renderDoomMessages();
+    renderDoomSidebar(); renderDoomMessages();
     setStatus($('settingsStatus'), 'All conversations cleared.', 'ok');
     toast('All conversations cleared');
   });
@@ -4442,7 +4211,6 @@ function boot() {
   if (typeof marked !== 'undefined' && marked.setOptions) {
     marked.setOptions({ breaks: true, gfm: true, headerIds: false, mangle: false });
   }
-  loadHistory();
   wireEvents();
   doomBoot();
   switchView('home');
