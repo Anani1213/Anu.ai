@@ -52,6 +52,16 @@ input,textarea{ font-family:inherit; }
   z-index:60;
   transition:transform .3s cubic-bezier(.4,0,.2,1);
 }
+/* Tap-outside backdrop for the mobile drawer. Hidden by default; the
+   mobile media query below shows it only while the drawer is open.
+   NOTE (v3.1b root-cause fix): this base rule MUST stay above the media
+   query. It used to sit below it, and with equal specificity (#scrim vs
+   #scrim) the later rule won — so the scrim was display:none even after
+   openSidebar() removed .hidden, taps fell through to the chat underneath
+   (which has no close handler), and only the X button could close the
+   drawer. The drawer slide itself always worked; the backdrop never
+   appeared. */
+#scrim{ display:none; }
 @media(max-width:900px){
   #sidebar{
     position:fixed; inset:0 auto 0 0; width:290px;
@@ -59,9 +69,12 @@ input,textarea{ font-family:inherit; }
     box-shadow:30px 0 80px -20px rgba(0,0,0,.9);
   }
   #sidebar.open{ transform:translateX(0); }
-  /* Tap-outside backdrop: only on mobile, only while the drawer is open. */
-  #scrim{ display:block; position:fixed; inset:0; z-index:55;
-    background:rgba(0,0,0,.45); border:0; padding:0; cursor:pointer; }
+  /* Tap-outside backdrop: only on mobile, only while the drawer is open.
+     :not(.hidden) so the visible state can never again be overridden by
+     the base display:none above (higher specificity + later in source). */
+  #scrim:not(.hidden){ display:block; position:fixed; inset:0; z-index:55;
+    background:rgba(0,0,0,.45); border:0; padding:0; cursor:pointer;
+    touch-action:manipulation; -webkit-tap-highlight-color:transparent; }
   #scrim.hidden{ display:none; }
   .side-close{ display:grid !important; }
 }
@@ -69,9 +82,6 @@ input,textarea{ font-family:inherit; }
   padding:16px; display:flex; align-items:center; gap:12px;
   border-bottom:1px solid #262626;
 }
-/* Tap-outside backdrop for the mobile drawer (hidden on desktop; the
-   mobile media query shows it only while the drawer is open). */
-#scrim{ display:none; }
 /* Sidebar close (X) — hidden on desktop, shown on mobile inside the drawer. */
 .side-close{ display:none; width:44px; height:44px; margin-left:auto; flex:0 0 44px;
   place-items:center; border-radius:10px; border:1px solid #2A2A2A; background:#1C1C1E;
@@ -1708,10 +1718,23 @@ function renderSidebar() {
   });
 }
 
+// v3.1b: last scrim touchstart (ms) — guards the synthetic click that
+// follows a touchstart so one tap closes the drawer exactly once.
+// Module scope (not inside wireEvents) so openSidebar can reset it: a
+// fresh open starts a fresh tap, and a touchstart from the previous open
+// must never swallow the next tap's click.
+let scrimTapAt = 0;
 function openSidebar() {
   $('sidebar').classList.add('open');
   const sc = $('scrim');
   if (sc && window.innerWidth <= 900) sc.classList.remove('hidden');
+  scrimTapAt = 0; // fresh open, fresh tap — see above
+  // v3.1b: the ... menu (z-70) and the notif panel (z-70) both sit ABOVE
+  // the scrim (z-55). If either is open when the drawer opens it would
+  // float over the backdrop and taps on it would not dismiss the drawer,
+  // so close both first — the drawer is the only thing open now.
+  const mm = $('moreMenu'); if (mm) mm.classList.add('hidden');
+  closeNotifPanel();
 }
 function closeSidebar() {
   $('sidebar').classList.remove('open');
@@ -2322,7 +2345,23 @@ function wireEvents() {
 
   // Drawer dismiss: X inside the sidebar + tap outside the drawer (scrim).
   $('sideCloseBtn').addEventListener('click', closeSidebar);
-  $('scrim').addEventListener('click', closeSidebar);
+  // v3.1b: the scrim takes both the touch and the click. A real phone tap
+  // fires touchstart first and a synthetic click right after it; the guard
+  // makes the pair close the drawer exactly once (closeSidebar itself is
+  // idempotent — the guard just keeps one tap from double-firing). A
+  // click-only tap (mouse / WebView that synthesises click alone) still
+  // closes, because the guard only swallows a click that closely follows
+  // a touchstart. touchstart is passive: closeSidebar never prevents default.
+  // scrimTapAt lives at module scope and openSidebar resets it, so a
+  // touchstart from an earlier open can never swallow a later tap's click.
+  const closeSidebarFromScrim = () => {
+    const now = Date.now();
+    if (now - scrimTapAt < 600) return;
+    scrimTapAt = now;
+    closeSidebar();
+  };
+  $('scrim').addEventListener('touchstart', closeSidebarFromScrim, { passive: true });
+  $('scrim').addEventListener('click', closeSidebarFromScrim);
 
   $('clearBtn').addEventListener('click', () => {
     const btn = $('clearBtn');
@@ -2719,8 +2758,12 @@ function persistBrowserJobStatus(id, status, waitingForCode) {
 }
 function renderInlineBrowserCard(card, st) {
   const q = sel => card.querySelector('[data-el="' + sel + '"]');
-  const waitingForCode = browserWaitingForCode(st);
-  q('status').textContent = browserStatusLabel(st.status, waitingForCode);
+  const waitingForCode = browserWaitingForCode(st) || !!st.codePending;
+  // v3.1b: while a code is pending the card says so — never Working…,
+  // never Failed/Ended. The 2s browser-status poll keeps running.
+  q('status').textContent = (st.codePending && st.status === 'running')
+    ? 'Waiting for code…'
+    : browserStatusLabel(st.status, waitingForCode);
   q('dot').classList.toggle('live', st.status === 'running');
   const stepsEl = q('steps');
   stepsEl.innerHTML = '';
@@ -2744,7 +2787,10 @@ function renderInlineBrowserCard(card, st) {
   // v3.1: Retry is offered for a genuinely failed job AND for a job that
   // ended while waiting for a code (that is the retryable case in the
   // screenshot — a plain Ended with no Retry was a dead end).
-  if (retry) retry.classList.toggle('hidden', !(st.status === 'failed' || (st.status === 'ended' && waitingForCode)));
+  // v3.1b: no Retry while a code is pending — retrying would start a
+  // second browser job for the same login. Retry returns once the wait
+  // resolves to failed / ended-waiting-for-code.
+  if (retry) retry.classList.toggle('hidden', !!st.codePending || !(st.status === 'failed' || (st.status === 'ended' && waitingForCode)));
   // Persist the last known status so a reload renders the true state
   // instead of assuming 'running'.
   if (st.status && st.status !== st._savedStatus) {
@@ -2772,6 +2818,7 @@ async function pollInlineBrowser(id) {
     st.status = data.status || st.status;
     if (st.status === 'done' || st.status === 'failed') {
       st.done = true;
+      stopCodePendingLoop(id); // v3.1b: the card finished — nothing left to resume
       if (st.timer) { clearInterval(st.timer); st.timer = null; }
       if (st.status === 'done') notifyBrowserDone(id, st.url);
     }
@@ -2783,10 +2830,128 @@ async function pollInlineBrowser(id) {
     if (st.pollErrors < 3) { updateDoomLiveStatus(); return; }
     st.done = true;
     st.status = 'failed';
+    stopCodePendingLoop(id); // v3.1b: the card failed — nothing left to resume
     if (st.timer) { clearInterval(st.timer); st.timer = null; }
     if (st.card) renderInlineBrowserCard(st.card, st);
   }
   updateDoomLiveStatus();
+}
+
+/* ── v3.1b: codePending — a login waiting for its verification code ──
+   The agent (api/doom.js) never ends a login while its code is pending:
+   the agent response carries top-level codePending {jobId, site}, and the
+   dashboard must keep calling POST ?action=browser-code {jobId, site}
+   (~every 12s) until it returns codePending: null (done/failed) or the
+   job is gone. browser-code RESUMES the same job — it never starts a
+   second browser job for the same login. One loop per jobId (starting
+   twice is a no-op); the inline card keeps its normal 2s browser-status
+   poll in parallel and renders "Waiting for code…" while the loop runs
+   (see renderInlineBrowserCard). The owner-key header is doomFetch's,
+   exactly as for the agent calls. */
+const codePendingLoops = {}; // jobId -> {timer, site}
+const CODE_PENDING_POLL_MS = 12000;
+
+function codePendingLoopActive(jobId) {
+  return !!(jobId && codePendingLoops[String(jobId)]);
+}
+function codePendingSiteActive(site) {
+  if (!site) return false;
+  return Object.values(codePendingLoops).some(l => l && String(l.site) === String(site));
+}
+function findStoredDoomMsgByJob(jobId) {
+  try {
+    for (const c of doomState.chats) {
+      for (const m of (c.messages || [])) {
+        if (m && m.browserJob && String(m.browserJob.jobId) === String(jobId)) return m;
+      }
+    }
+  } catch (e) {}
+  return null;
+}
+// v3.1b: the wait is over for this job (gone / terminal) — clear the
+// persisted flag too, or the next re-render would restart the loop for
+// a dead job.
+function clearStoredCodePending(jobId) {
+  const msg = findStoredDoomMsgByJob(jobId);
+  if (msg && msg.codePending) {
+    msg.codePending = null;
+    try { saveDoomHistory(); } catch (e) {}
+  }
+}
+function startCodePendingLoop(jobId, site) {
+  if (!jobId) return;
+  const id = String(jobId);
+  if (codePendingLoops[id]) return; // one loop per job — never a second
+  const st = inlineBrowserState[id];
+  if (st && st.done) return; // already terminal — nothing to resume
+  if (st) { st.codePending = true; st.waitingForCode = true; if (st.card) renderInlineBrowserCard(st.card, st); }
+  codePendingLoops[id] = { timer: setInterval(() => pollCodePending(id), CODE_PENDING_POLL_MS), site: String(site || '') };
+}
+function stopCodePendingLoop(jobId) {
+  const id = String(jobId);
+  const loop = codePendingLoops[id];
+  if (!loop) return;
+  if (loop.timer) { try { clearInterval(loop.timer); } catch (e) {} }
+  delete codePendingLoops[id];
+  const st = inlineBrowserState[id];
+  if (st && st.codePending) { st.codePending = false; if (st.card) renderInlineBrowserCard(st.card, st); }
+}
+async function pollCodePending(jobId) {
+  const loop = codePendingLoops[String(jobId)];
+  if (!loop) return;
+  const st = inlineBrowserState[String(jobId)];
+  // The card already finished via the browser-status poll: nothing to resume.
+  if (st && st.done) { clearStoredCodePending(jobId); stopCodePendingLoop(jobId); return; }
+  let data;
+  try {
+    data = await doomFetch('browser-code', { jobId: String(jobId), site: loop.site });
+  } catch (e) {
+    // Job gone on the server: stop quietly — the card's own status poll
+    // renders the job Ended. Any other error (network drop) just waits
+    // for the next 12s tick; the loop never gives up on a live job.
+    if (/not found|no such job|unknown job/i.test(String((e && e.message) || ''))) {
+      clearStoredCodePending(jobId);
+      stopCodePendingLoop(jobId);
+    }
+    return;
+  }
+  if (!data) return;
+  // Feed anything the resume returned into the card; the 2s status poll
+  // stays the source of truth for the terminal state.
+  if (st) {
+    if (Array.isArray(data.steps)) st.steps = data.steps.map(s => (s && typeof s === 'object' ? s.text : s));
+    if (data.browserJob && data.browserJob.url) st.url = data.browserJob.url;
+    if (st.card) renderInlineBrowserCard(st.card, st);
+  }
+  if (data.codePending && data.codePending.jobId) {
+    // Still waiting — keep the loop on this same job id. (If the server
+    // ever moved the wait, the next tick returns job-not-found and the
+    // loop stops cleanly instead of half-following a new id.)
+    return;
+  }
+  // Resolved: the code arrived (or the job ended without one).
+  stopCodePendingLoop(jobId);
+  const msg = findStoredDoomMsgByJob(jobId);
+  if (msg) {
+    msg.codePending = null;
+    if (data.answer && String(data.answer).trim() && String(data.answer) !== msg.finalAnswer) {
+      msg.finalAnswer = cleanAgentAnswer(String(data.answer));
+    }
+    try { saveDoomHistory(); } catch (e) {}
+    if (state.view === 'doom') renderDoomMessages();
+  }
+  if (st && (data.status === 'done' || data.status === 'failed')) {
+    st.status = data.status;
+    st.done = true;
+    st.codePending = false;
+    if (st.timer) { clearInterval(st.timer); st.timer = null; }
+    if (st.status === 'done') notifyBrowserDone(String(jobId), st.url);
+    if (st.card) renderInlineBrowserCard(st.card, st);
+    updateDoomLiveStatus();
+  } else if (st) {
+    st.codePending = false;
+    if (st.card) renderInlineBrowserCard(st.card, st);
+  }
 }
 
 /* One status fetch for a stored job being re-attached after a reload.
@@ -2825,6 +2990,7 @@ async function probeInlineBrowser(id) {
     st.status = 'ended';
     st.done = true;
   }
+  if (st.done) { stopCodePendingLoop(id); clearStoredCodePending(id); } // v3.1b: stored job is terminal — nothing to resume
   if (st.card) renderInlineBrowserCard(st.card, st);
   updateDoomLiveStatus();
 }
@@ -2856,6 +3022,12 @@ function buildInlineBrowserCard(job, msgTs) {
   });
   card.querySelector('[data-el="retry"]').addEventListener('click', async () => {
     const btn = card.querySelector('[data-el="retry"]');
+    // v3.1b: never start a second browser job for a login whose code is
+    // still pending — the code-wait loop resumes the same job instead.
+    if (codePendingLoopActive(card.dataset.job)) {
+      toast('Still waiting for the verification code — no second job started.', true);
+      return;
+    }
     btn.disabled = true;
     btn.textContent = 'Retrying…';
     try {
@@ -2912,6 +3084,9 @@ function buildInlineBrowserCard(job, msgTs) {
   }
   updateDoomLiveStatus();
   st.card = card;
+  // v3.1b: a code-wait loop may already run for this job (started by
+  // deliverDoomAgent before the card existed) — show "Waiting for code…".
+  if (codePendingLoops[id]) { st.codePending = true; st.waitingForCode = true; }
   renderInlineBrowserCard(card, st);
   return card;
 }
@@ -2923,6 +3098,13 @@ function buildAgentNode(msg) {
   wrap.className = 'msg msg-doom-agent';
   if (msg.browserJob && msg.browserJob.jobId) {
     wrap.appendChild(buildInlineBrowserCard(msg.browserJob, msg.timestamp));
+    // v3.1b: resume the code-wait loop for a message still waiting
+    // (covers reloads and re-renders; starting twice is a no-op). A job
+    // that is already terminal never restarts the loop.
+    if (msg.codePending && msg.codePending.jobId &&
+        !['done', 'failed', 'ended'].includes(String((msg.browserJob && msg.browserJob.status) || ''))) {
+      startCodePendingLoop(msg.codePending.jobId, msg.codePending.site);
+    }
   }
   const finalEl = document.createElement('div');
   finalEl.className = 'final-answer';
@@ -3509,11 +3691,20 @@ async function deliverDoomAgent(chat, text, userMsg) {
     agent: true,
     finalAnswer: cleanAgentAnswer((data.answer || '') + extraNote),
     browserJob: data.browserJob || null,
+    // v3.1b: the agent never ends a login while its code is pending.
+    // Persisted on the message so a reload resumes the wait.
+    codePending: (data.codePending && data.codePending.jobId)
+      ? { jobId: String(data.codePending.jobId), site: String(data.codePending.site || '') }
+      : null,
     toolCalls: data.toolCalls || [],
     needsLogin: needsLogin,
     loginCommand: needsLogin ? text : '',
     timestamp: Date.now()
   };
+
+  // v3.1b: start the 12s browser-code resume loop now; the inline card
+  // (built when the message renders) keeps its own 2s status poll.
+  if (doomMsg.codePending) startCodePendingLoop(doomMsg.codePending.jobId, doomMsg.codePending.site);
 
   // Insert the reply right after its own user message, so queued
   // replies land in order even when several messages were queued.
@@ -4007,6 +4198,13 @@ async function runBrowser() {
   const instruction = $('browserInstruction').value.trim();
   const loginSite = $('browserLoginSite').value.trim();
   if (!url && !instruction) { setStatus($('browserStatus'), 'Give a URL or an instruction.', 'err'); return; }
+  // v3.1b: never start a second browser job for a login whose code is
+  // still pending — the code-wait loop resumes the same job instead.
+  // (Checked before the approval card, so no pointless approval pops.)
+  if (loginSite && codePendingSiteActive(loginSite)) {
+    setStatus($('browserStatus'), 'A login for ' + loginSite + ' is already waiting for its code — no second job started.', 'err');
+    return;
+  }
   if (loginSite) {
     const ok = await askApproval({
       title: 'Allow Doom to sign in and use the browser?',
