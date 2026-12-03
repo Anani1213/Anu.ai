@@ -215,7 +215,8 @@ const LOGIN_SITE_HOSTS = {
   github: 'github.com',
   vercel: 'vercel.com',
   google: 'google.com',
-  gmail: 'mail.google.com'
+  gmail: 'mail.google.com',
+  digitalamhara: 'digitalamhara.et'
 };
 
 function siteEnvKey(site) {
@@ -658,6 +659,9 @@ RULES:
 - A plain question gets a plain answer — no tool.
 - When a browser job ran, report what the browser found in 1–3 short
   lines (see ANSWER LENGTH above) — never just "Done".
+- NEVER say "logged in" / "ገብተሃል" unless the browser job's steps
+  show a sign-in actually happened (a "Signed in" step). If the steps
+  show no sign-in attempt, say plainly the login did not happen.
 - When a login is missing, call request_login — never tell him to open the
   Logins panel first.
 - If a tool fails, say so plainly and what to try next.
@@ -1070,6 +1074,83 @@ function geminiBusyAnswer(message) {
   return 'Gemini is busy — try again in a moment, ወንድሜ.';
 }
 
+/* ── Deterministic login routing (any site) ──
+   The model cannot be trusted to pass loginSite: live 3 Dec 2026,
+   "Open digitalamhara.et/dl/ and log in" opened the page but the
+   model called open_browser WITHOUT loginSite, the worker never
+   attempted sign-in, and the agent still answered "logged in" —
+   FALSE. So login intent + an identified site/URL is handled in
+   code here, never by the model. */
+
+/* Known sites for deterministic login routing: word → vault site + URL. */
+const LOGIN_SITE_WORDS = {
+  digitalamhara: { site: 'digitalamhara', url: 'https://digitalamhara.et/dl/' },
+  udacity: { site: 'udacity', url: 'https://www.udacity.com' },
+  github: { site: 'github', url: 'https://github.com' },
+  vercel: { site: 'vercel', url: 'https://vercel.com' },
+  gmail: { site: 'gmail', url: 'https://mail.google.com' },
+  google: { site: 'google', url: 'https://accounts.google.com' }
+};
+
+/* Vault site key for a host: exact known host first, then a known
+   parent domain, then the generic first label (digitalamhara.et →
+   digitalamhara). Returns null for a bare host with no dot. */
+function siteFromHost(host) {
+  const h = String(host || '').toLowerCase().replace(/^www\./, '');
+  for (const [site, want] of Object.entries(LOGIN_SITE_HOSTS)) {
+    if (h === String(want).toLowerCase()) return site;
+  }
+  for (const [site, want] of Object.entries(LOGIN_SITE_HOSTS)) {
+    if (h.endsWith('.' + String(want).toLowerCase())) return site;
+  }
+  const labels = h.split('.');
+  if (labels.length < 2) return null;
+  return labels[0] || null;
+}
+
+/* Find the login target of a message: { site, url } or null.
+   Requires login intent (log in / sign in / ገባ / ይግቡ). A URL in the
+   message wins — but never the domain inside an email address (a
+   username like motta_sec234_@gmail.com must not route to Gmail).
+   Otherwise a known site word wins. A bare email with no site, or a
+   login request with no identifiable site/URL, returns null and the
+   caller falls through to the model loop unchanged. */
+function parseLoginTarget(message) {
+  const m = String(message || '');
+  if (!/log ?in|sign ?in|ገባ|ይግቡ/i.test(m)) return null;
+  const urlRe = /https?:\/\/[^\s"'<>]+|\b(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s"'<>]*)?/gi;
+  let um;
+  while ((um = urlRe.exec(m)) !== null) {
+    if (um.index > 0 && m[um.index - 1] === '@') continue; // email domain
+    const raw = um[0];
+    const url = /^https?:\/\//i.test(raw) ? raw : 'https://' + raw;
+    let host = '';
+    try { host = new URL(url).hostname.toLowerCase(); } catch (_e) { continue; }
+    const site = siteFromHost(host);
+    if (site) return { site, url };
+  }
+  // Email addresses stripped first, so a bare username email cannot
+  // fake a site word (…@gmail.com must not route to Gmail).
+  const noEmails = m.toLowerCase().replace(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi, ' ');
+  for (const [word, target] of Object.entries(LOGIN_SITE_WORDS)) {
+    if (noEmails.includes(word)) return { site: target.site, url: target.url };
+  }
+  return null;
+}
+
+/* Short line for a failed browser login — the worker's ⚠️ result
+   already says what failed (blocked / failed / verification); map it
+   to one short line in his language. Never a raw dump. */
+function loginFailAnswer(failedText, site, message) {
+  const am = /[\u1200-\u137F]/.test(String(message || ''));
+  const t = String(failedText || '').replace(/^⚠️\s*/, '').trim();
+  if (/asked for verification/i.test(t)) return am ? 'Google verification ጠይቋል — ስልክህ ላይ approve አርገህ እንደገና ሞክር።' : 'Google asked for verification — approve it on your phone, then try again.';
+  if (/sign-in blocked/i.test(t)) return am ? 'Google sign-in አግዶታል — browser አልተፈቀደም። ቆይተህ እንደገና ሞክር።' : 'Google blocked the sign-in — try again later.';
+  if (/sign-in failed/i.test(t)) return am ? `Login አልተሳካም — ${site} sign-in አልተጠናቀቀም።` : `Login failed — ${site} sign-in didn't complete.`;
+  if (/browser (failed|timed out)/i.test(t)) return am ? 'Browser አልተሳካም — እንደገና ሞክር።' : 'The browser failed — try again.';
+  return clip(firstLine(t) || (am ? 'Login አልተሳካም — እንደገና ሞክር።' : 'Login failed — try again.'), 240);
+}
+
 /* The agent loop: at most 3 tool rounds, then a final answer.
    Total budget ~44 s so the whole turn fits inside Vercel's 60 s
    maxDuration with room for the final model call.
@@ -1131,6 +1212,62 @@ async function runAgent(message, history) {
       return { answer: geminiBusyAnswer(message), toolCalls, browserJob: null, needsLogin: null };
     }
     return { answer: shortGeminiReply(reply), toolCalls, browserJob: null, needsLogin: null };
+  }
+
+  // DETERMINISTIC login routing — after Gemini, before the model loop.
+  // Login intent + an identified site/URL is handled in code with
+  // loginSite always set; the model dropped it live (digitalamhara,
+  // 3 Dec 2026). The branch is TERMINAL like the Gemini branch: it
+  // returns directly and never enters the model loop, so no second
+  // browser turn can overwrite the job or claim a false login.
+  // No identifiable site/URL → parseLoginTarget returns null and the
+  // message falls through to the model loop unchanged.
+  const loginTarget = parseLoginTarget(message);
+  if (loginTarget) {
+    const { site, url } = loginTarget;
+    const am = /[\u1200-\u137F]/.test(message);
+    const savedLogin = await getLogin(site);
+    toolCalls.push('check_login');
+    if (!savedLogin) {
+      toolCalls.push('request_login');
+      return { answer: needsLoginAnswer(site, message), toolCalls, browserJob: null, needsLogin: { site: normSite(site) } };
+    }
+    const lctx = { history: hist, deadline, browserJob: null };
+    toolCalls.push('open_browser');
+    const lresult = await agentToolCall('open_browser', { instruction: message, url, loginSite: site }, lctx);
+    if (lctx.browserJob) browserJob = lctx.browserJob;
+    if (lctx.needsLogin || (lresult && lresult.needsLogin)) {
+      return { answer: needsLoginAnswer(site, message), toolCalls, browserJob, needsLogin: { site: normSite(site) } };
+    }
+    if (!lresult || lresult.error) {
+      if (lresult && lresult.error === 'browser_busy') {
+        return { answer: am ? 'Browser ሌላ ስራ ላይ ነው — ትንሽ ቆይተህ ሞክር።' : 'The browser is busy — try again in a moment.', toolCalls, browserJob, needsLogin: null };
+      }
+      return { answer: agentFailAnswer(message), toolCalls, browserJob, needsLogin: null };
+    }
+    // HONESTY: "logged in" only when a step proves the sign-in
+    // happened. The worker steps "Signed in" on success (Google and
+    // generic tryLogin alike); anything else means no sign-in.
+    const steps = Array.isArray(lresult.steps) ? lresult.steps : [];
+    const signedIn = steps.some(s => String(s || '').trim() === 'Signed in');
+    const resultText = typeof lresult.result === 'string' ? lresult.result : '';
+    if (resultText.startsWith('⚠️')) {
+      return { answer: loginFailAnswer(resultText, site, message), toolCalls, browserJob, needsLogin: null };
+    }
+    if (!signedIn) {
+      return { answer: am ? `Login አልተሳካም — ${site} ላይ sign-in form አልተገኘም።` : `Login didn't work — no sign-in form found on ${site}.`, toolCalls, browserJob, needsLogin: null };
+    }
+    if (resultText) lastBrowserResult = resultText;
+    // Signed in — one final no-tools summary of what the browser
+    // found after login (1–3 short lines), like a normal tool round.
+    const lCallId = 'call_login_' + Date.now().toString(36);
+    messages.push({ role: 'assistant', content: '', tool_calls: [{ id: lCallId, type: 'function', function: { name: 'open_browser', arguments: JSON.stringify({ instruction: message, url, loginSite: site }) } }] });
+    messages.push({ role: 'tool', tool_call_id: lCallId, content: JSON.stringify(lresult) });
+    const lfinal = await callAgentRetry(messages, null, 10000);
+    if (lfinal.ok && lfinal.message.content) {
+      return { answer: lfinal.message.content, toolCalls, browserJob, needsLogin: null };
+    }
+    return { answer: firstLine(lastBrowserResult) || (am ? `ገብተሃል — ${site} ተከፍቷል።` : `Logged in — ${site} is open.`), toolCalls, browserJob, needsLogin: null };
   }
 
   for (let round = 0; round < 3; round++) {
