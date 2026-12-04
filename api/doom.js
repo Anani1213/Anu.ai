@@ -341,7 +341,7 @@ function envLogin(site) {
   const k = siteEnvKey(site);
   const email = process.env[`LOGIN_${k}_EMAIL`] || '';
   const password = process.env[`LOGIN_${k}_PASSWORD`] || '';
-  if (email && password) return { email, password, source: 'env' };
+  if (email && password) return { email, password, source: 'env', auto: true };
   return null;
 }
 async function getLogin(site) {
@@ -352,11 +352,37 @@ async function getLogin(site) {
     const doc = await fsGet(`anu_logins/${normSite(site)}`);
     if (!doc || !doc.enc || !doc.iv) return null;
     const password = await vaultDecrypt(doc.enc, doc.iv);
-    return { email: typeof doc.email === 'string' ? doc.email : '', password, source: 'vault' };
+    return { email: typeof doc.email === 'string' ? doc.email : '', password, source: 'vault', auto: doc.auto !== false };
   } catch (e) {
     logErr('getLogin', e);
     return null;
   }
+}
+
+/* v3.2 (L3): per-login "Ask first". A vault login with auto:false is NOT
+   auto-used. Returns { login, needsApproval }. Env logins have no flag
+   and are always automatic. allowLoginSite is the one-turn allowance
+   from the dashboard (the user just tapped Allow for this site). */
+async function getLoginGated(site, allowLoginSite) {
+  const login = await getLogin(site);
+  if (!login) return { login: null, needsApproval: false };
+  if (login.auto !== false) return { login, needsApproval: false };
+  if (allowLoginSite && normSite(allowLoginSite) === normSite(site)) return { login, needsApproval: false };
+  return { login: null, needsApproval: true };
+}
+
+// Backstop for the worker paths: resolve a login for the browser worker,
+// honouring the Ask-first gate. Throws an error with .needsApproval.
+async function resolveLoginForWorker(loginSite, login, allowLogin) {
+  if (login) return login;
+  if (!loginSite) return null;
+  const gated = await getLoginGated(loginSite, allowLogin);
+  if (gated.needsApproval) {
+    const e = new Error('needs_approval');
+    e.needsApproval = { site: normSite(loginSite) };
+    throw e;
+  }
+  return gated.login;
 }
 
 /* ── Gmail API (OAuth2 refresh token) ── */
@@ -455,9 +481,9 @@ async function gmailSend(to, subject, body) {
 }
 
 /* ── Browser worker bridge ── */
-async function browserWorkerRun(url, instruction, loginSite, login) {
+async function browserWorkerRun(url, instruction, loginSite, login, allowLogin) {
   if (!BROWSER_WORKER_URL) throw new Error('Browser worker not configured — set BROWSER_WORKER_URL in Vercel.');
-  const resolvedLogin = login || (loginSite ? await getLogin(loginSite) : null);
+  const resolvedLogin = await resolveLoginForWorker(loginSite, login, allowLogin);
   const payload = { url, instruction, loginSite: loginSite || null };
   // Login credentials go ONLY to the worker over HTTPS, never into logs.
   // A code-login marker is never sent — the worker's email-only path
@@ -476,9 +502,9 @@ async function browserWorkerRun(url, instruction, loginSite, login) {
 // Start an async worker job (live browser card). Returns the jobId.
 // A 429 from the worker is re-thrown with status 429 so the caller can
 // pass through {error:'browser busy'}.
-async function browserWorkerStart(url, instruction, loginSite, login) {
+async function browserWorkerStart(url, instruction, loginSite, login, allowLogin) {
   if (!BROWSER_WORKER_URL) throw new Error('Browser worker not configured — set BROWSER_WORKER_URL in Vercel.');
-  const resolvedLogin = login || (loginSite ? await getLogin(loginSite) : null);
+  const resolvedLogin = await resolveLoginForWorker(loginSite, login, allowLogin);
   const payload = { url, instruction, loginSite: loginSite || null, async: true };
   // Login credentials go ONLY to the worker over HTTPS, never into logs.
   // A code-login marker is never sent — the worker's email-only path
@@ -1111,7 +1137,12 @@ async function agentToolCall(name, args, ctx) {
     let loginSite = String((args && args.loginSite) || '').trim() || null;
     let login = null;
     if (loginSite) {
-      login = await getLogin(loginSite);
+      const gated = await getLoginGated(loginSite, ctx.allowLogin);
+      if (gated.needsApproval) {
+        ctx.needsApproval = { site: normSite(loginSite) };
+        return { error: 'needs_approval', site: loginSite, needsApproval: { site: normSite(loginSite) }, hint: 'This login is set to Ask first. Stop here — the dashboard asks the user.' };
+      }
+      login = gated.login;
       if (!login) {
         // Deterministic: the dashboard shows an inline login card in the
         // chat — the model never needs to (and must not) send him to the
@@ -1283,13 +1314,17 @@ async function agentToolCall(name, args, ctx) {
     const site = String((args && args.site) || '').trim();
     if (!site) return { error: 'site_required' };
     const login = await getLogin(site);
-    return { site: normSite(site), hasLogin: Boolean(login), email: login ? login.email : '' };
+    // v3.2 fix (harness-caught): needsApproval must be {site} (or null),
+    // not a boolean — the model loop reads na.site off it, and a boolean
+    // produced "shall I sign in to undefined".
+    const gated = login && login.auto === false && normSite(ctx.allowLogin || '') !== normSite(site);
+    return { site: normSite(site), hasLogin: Boolean(login), email: login ? login.email : '', needsApproval: gated ? { site: normSite(site) } : null };
   }
 
   if (name === 'list_logins') {
     try {
       const docs = await fsList('anu_logins');
-      return { logins: docs.map(d => ({ site: d.id, email: typeof d.data.email === 'string' ? d.data.email : '' })) };
+      return { logins: docs.map(d => ({ site: d.id, email: typeof d.data.email === 'string' ? d.data.email : '', auto: d.data.auto !== false })) };
     } catch (e) {
       return { error: 'vault_failed', detail: clip(e.message || 'Vault error', 160) };
     }
@@ -1300,6 +1335,12 @@ async function agentToolCall(name, args, ctx) {
 
 /* Short answer shown with the inline login card. Amharic when he
    writes Amharic (Ge'ez script), English otherwise. */
+/* Short answer shown with the Ask-first approval card. */
+function needsApprovalAnswer(site, message) {
+  if (/[\u1200-\u137F]/.test(String(message || ''))) return site + ' login "Ask first" ተደርጓል — ለመግባት እፈቅዳለሁ?';
+  return 'This login is set to Ask first — shall I sign in to ' + site + ' with your saved login?';
+}
+
 function needsLoginAnswer(site, message) {
   const am = /[\u1200-\u137F]/.test(String(message || ''));
   if (am) return `Login for ${site} ያስፈልጋል — ከታች email እና password አስገብተህ Login ንካ፣ እኔ እጨርሳለሁ።`;
@@ -1366,6 +1407,189 @@ async function callAgentRetry(messages, tools, timeoutMs) {
     out = await callAgent(messages, tools, timeoutMs);
   }
   return out;
+}
+
+/* ── v3.2 provider fallback: Groq → Gemini → OpenRouter ──
+   His 06:17 mandate: never answer "I can't do what you ordered" again.
+   The Groq-429 outage (3 Dec ~22:20–22:30) made Doom refuse for an
+   hour; the chain below means a provider outage never surfaces as a
+   refusal while any provider is still up.
+   - Groq first (callAgentRetry, as before — same model, same tools).
+   - Gemini second: the EXISTING key pool (gemini-2.5-flash), same
+     cooldown rotation. The agent's OpenAI-format messages/tools are
+     translated to Gemini generateContent (functionCall parts become
+     tool_calls, so the agent loop keeps working).
+   - OpenRouter third: free `:free` models only, OpenAI-compatible.
+     SKIPPED SILENTLY when OPENROUTER_API_KEY is unset — never
+     presented as working. Default models (verified against the live
+     /v1/models roster 4 Dec 2026; the roster rotates):
+     scaledown/toolcall:free (tool-calling specialist, then
+     google/gemma-4-26b-a4b-it:free. Env OPENROUTER_MODELS overrides
+     the list. Free limits: 20 RPM, 50 req/day (<$10 credits bought),
+     1,000/day after $10 lifetime purchases; free models may use
+     prompts for training; no card needed to sign up.
+   - Cerebras was EVALUATED and REJECTED (SPEC-v3.2.md): no permanent
+     free tier — one-time $5 trial credit that REQUIRES a verified
+     payment method and expires in 30 days. That violates the
+     never-a-card rule, so it is not in this chain.
+   - When every provider is down, callAgentWithFallback returns
+     { ok:false, error:'all_providers_busy' }; runAgent marks the turn
+     and the handler answers HTTP 503, so the dashboard queues the
+     order and retries instead of refusing. All attempts stay inside
+     the turn's 44 s budget (deadline-checked before each attempt). */
+const OPENROUTER_KEY = (process.env.OPENROUTER_API_KEY || '').trim();
+const OPENROUTER_ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
+const OPENROUTER_MODELS = (process.env.OPENROUTER_MODELS || '')
+  .split(',').map(s => s.trim()).filter(Boolean);
+const OPENROUTER_DEFAULT_MODELS = ['scaledown/toolcall:free', 'google/gemma-4-26b-a4b-it:free'];
+
+// Gemini function declarations use UPPER-CASE schema types (STRING,
+// OBJECT, ...); the agent tools use lower-case JSON-schema types.
+function geminiSchemaUpper(schema) {
+  if (Array.isArray(schema)) return schema.map(geminiSchemaUpper);
+  if (schema && typeof schema === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(schema)) {
+      out[k] = k === 'type' && typeof v === 'string' ? v.toUpperCase() : geminiSchemaUpper(v);
+    }
+    return out;
+  }
+  return schema;
+}
+function geminiToolsFrom(tools) {
+  if (!Array.isArray(tools) || !tools.length) return undefined;
+  return [{ functionDeclarations: tools.map(t => ({
+    name: t.function.name,
+    description: t.function.description || '',
+    parameters: geminiSchemaUpper(t.function.parameters || { type: 'object', properties: {} })
+  })) }];
+}
+// OpenAI-format messages -> Gemini contents. Assistant tool_calls become
+// model functionCall parts; tool results become functionResponse parts
+// (the tool name is recovered from the matching assistant turn).
+// Adjacent same-role contents are merged — Gemini requires alternating
+// roles and one function block per tool round.
+function geminiContentsFrom(messages) {
+  const contents = [];
+  let systemText = '';
+  const toolNames = {};
+  const push = (role, part) => {
+    const last = contents[contents.length - 1];
+    if (last && last.role === role) last.parts.push(part);
+    else contents.push({ role, parts: [part] });
+  };
+  (messages || []).forEach(m => {
+    if (!m) return;
+    if (m.role === 'system') { systemText += (systemText ? '\n' : '') + String(m.content || ''); return; }
+    if (m.role === 'user') { push('user', { text: String(m.content || '') }); return; }
+    if (m.role === 'assistant') {
+      if (m.content) push('model', { text: String(m.content) });
+      (m.tool_calls || []).forEach(tc => {
+        const fn = tc.function || {};
+        let args = {};
+        try { args = JSON.parse(fn.arguments || '{}'); } catch (e) { args = {}; }
+        toolNames[tc.id] = fn.name;
+        push('model', { functionCall: { name: fn.name, args } });
+      });
+      return;
+    }
+    if (m.role === 'tool') {
+      let obj = {};
+      try { obj = JSON.parse(String(m.content || '{}')); } catch (e) { obj = { result: String(m.content || '') }; }
+      push('function', { functionResponse: { name: toolNames[m.tool_call_id] || 'tool', response: { result: obj } } });
+      return;
+    }
+  });
+  return { systemText, contents };
+}
+function geminiMessageFrom(data) {
+  const parts = (data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
+  let content = '';
+  const toolCalls = [];
+  parts.forEach((p, i) => {
+    if (p && typeof p.text === 'string') content += p.text;
+    if (p && p.functionCall) {
+      toolCalls.push({ id: 'call_gemini_' + Date.now().toString(36) + '_' + i, type: 'function', function: { name: p.functionCall.name, arguments: JSON.stringify(p.functionCall.args || {}) } });
+    }
+  });
+  return { content: content.trim(), tool_calls: toolCalls };
+}
+async function callAgentGemini(messages, tools, timeoutMs, deadline) {
+  // One pass over the ready keys, bounded by the turn deadline.
+  for (let k = 0; k < Math.max(1, GEMINI_KEYS.length); k++) {
+    if (deadline && Date.now() > deadline - 8000) return { ok: false, error: 'no_time' };
+    const key = pickGeminiKey();
+    if (!key) break;
+    const { systemText, contents } = geminiContentsFrom(messages);
+    const body = { contents };
+    if (systemText) body.systemInstruction = { parts: [{ text: systemText }] };
+    const toolsParam = geminiToolsFrom(tools);
+    if (toolsParam) body.tools = toolsParam;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(key)}`;
+    let r;
+    try {
+      r = await httpRequest(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, Math.min(timeoutMs || 10000, 12000));
+    } catch (e) { logErr('agent-gemini', e); continue; }
+    if (r.ok && r.body) {
+      const msg = geminiMessageFrom(r.body);
+      if (msg.content || msg.tool_calls.length) return { ok: true, message: msg, provider: 'gemini' };
+      return { ok: false, error: 'Empty response' };
+    }
+    if (r.status === 429 || r.status === 503) {
+      geminiCooldownUntil.set(key, Date.now() + GEMINI_COOLDOWN_MS);
+      logErr('agent-gemini', `key tired (HTTP ${r.status}) — resting ${GEMINI_COOLDOWN_MS / 1000}s`);
+      continue;
+    }
+    if (r.status === 400 && /invalid (api key|auth key)/i.test(r.raw || '')) {
+      geminiInvalidKeys.add(key);
+      logErr('agent-gemini', 'key invalid — disabled for good until redeploy');
+      continue;
+    }
+    logErr('agent-gemini', `HTTP ${r.status}`);
+  }
+  return { ok: false, error: 'gemini_unavailable' };
+}
+async function callAgentOpenRouter(messages, tools, timeoutMs, deadline) {
+  // Skipped silently when no key is set — never presented as working.
+  if (!OPENROUTER_KEY) return { ok: false, error: 'OPENROUTER_API_KEY not configured' };
+  const models = OPENROUTER_MODELS.length ? OPENROUTER_MODELS : OPENROUTER_DEFAULT_MODELS;
+  for (const model of models) {
+    if (deadline && Date.now() > deadline - 8000) return { ok: false, error: 'no_time' };
+    // Minimal body: the free tool-call model only declares tool_choice /
+    // tools support, so no temperature/max_tokens (a 400 on extras).
+    const body = { model, messages };
+    if (tools && tools.length) { body.tools = tools; body.tool_choice = 'auto'; }
+    let r;
+    try {
+      r = await httpRequest(OPENROUTER_ENDPOINT, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${OPENROUTER_KEY}`, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://anu-ai.vercel.app/', 'X-Title': 'Doom' },
+        body: JSON.stringify(body)
+      }, Math.min(timeoutMs || 10000, 12000));
+    } catch (e) { logErr('agent-openrouter', e); continue; }
+    if (r.ok && r.body) {
+      const m = r.body.choices && r.body.choices[0] && r.body.choices[0].message;
+      if (!m) return { ok: false, error: 'Empty response' };
+      return { ok: true, message: m, provider: 'openrouter' };
+    }
+    logErr('agent-openrouter', `${model} HTTP ${r.status}`);
+  }
+  return { ok: false, error: 'openrouter_unavailable' };
+}
+async function callAgentWithFallback(messages, tools, timeoutMs, deadline) {
+  const groq = await callAgentRetry(messages, tools, timeoutMs);
+  if (groq.ok) return { ...groq, provider: 'groq' };
+  logErr('agent', `Groq failed (${groq.error}) — falling back to Gemini`);
+  const gemini = await callAgentGemini(messages, tools, timeoutMs, deadline);
+  if (gemini.ok) return gemini;
+  logErr('agent', `Gemini failed (${gemini.error}) — falling back to OpenRouter`);
+  const or = await callAgentOpenRouter(messages, tools, timeoutMs, deadline);
+  if (or.ok) return or;
+  return { ok: false, error: 'all_providers_busy' };
+}
+function allBusyAnswer(message) {
+  if (/[\u1200-\u137F]/.test(String(message || ''))) return 'ሁሉም AI አሁን ተጠምዷል — መልእክትህ ተቀምጧል፣ ሲመለስ እልካለሁ።';
+  return 'All AI providers are busy right now — your message is queued, I will send it when they are back.';
 }
 
 /* Friendly failure line — never a raw provider error. Amharic when
@@ -1580,9 +1804,12 @@ function loginFailAnswer(failedText, site, message) {
    (Google blocks the worker's headless browser, so the Gemini
    website route is dead). The Gemini branch is TERMINAL: it returns
    the API answer directly and never enters the model loop. A Groq
-   429 is retried once after 1.5 s (callAgentRetry); a raw provider
-   error is never the answer. */
-async function runAgent(message, history, resumeCodeJob) {
+   429 is retried (callAgentRetry), then the chain falls back to Gemini
+   and OpenRouter (callAgentWithFallback); when every provider is down
+   the turn returns allProvidersBusy and the handler answers 503, so the
+   dashboard queues the order instead of refusing. A raw provider error
+   is never the answer. */
+async function runAgent(message, history, resumeCodeJob, allowLogin) {
   const start = Date.now();
   const deadline = start + 44000;
   // RESUME a paused code login: the dashboard re-invokes the agent
@@ -1685,13 +1912,17 @@ async function runAgent(message, history, resumeCodeJob) {
   if (loginTarget) {
     const { site, url } = loginTarget;
     const am = /[\u1200-\u137F]/.test(message);
-    const savedLogin = await getLogin(site);
+    const gatedLogin = await getLoginGated(site, allowLogin);
     toolCalls.push('check_login');
+    if (gatedLogin.needsApproval) {
+      return { answer: needsApprovalAnswer(site, message), toolCalls, browserJob: null, needsLogin: null, needsApproval: { site: normSite(site) } };
+    }
+    const savedLogin = gatedLogin.login;
     if (!savedLogin) {
       toolCalls.push('request_login');
       return { answer: needsLoginAnswer(site, message), toolCalls, browserJob: null, needsLogin: { site: normSite(site) } };
     }
-    const lctx = { history: hist, deadline, browserJob: null };
+    const lctx = { history: hist, deadline, browserJob: null, allowLogin };
     toolCalls.push('open_browser');
     let lresult = await agentToolCall('open_browser', { instruction: message, url, loginSite: site }, lctx);
     if (lctx.browserJob) browserJob = lctx.browserJob;
@@ -1768,7 +1999,7 @@ async function runAgent(message, history, resumeCodeJob) {
     const lCallId = 'call_login_' + Date.now().toString(36);
     messages.push({ role: 'assistant', content: '', tool_calls: [{ id: lCallId, type: 'function', function: { name: 'open_browser', arguments: JSON.stringify({ instruction: message, url, loginSite: site }) } }] });
     messages.push({ role: 'tool', tool_call_id: lCallId, content: JSON.stringify(lresult) });
-    const lfinal = await callAgentRetry(messages, null, 10000);
+    const lfinal = await callAgentWithFallback(messages, null, 10000, deadline);
     if (lfinal.ok && lfinal.message.content) {
       return { answer: lfinal.message.content, toolCalls, browserJob, needsLogin: null };
     }
@@ -1777,13 +2008,16 @@ async function runAgent(message, history, resumeCodeJob) {
 
   for (let round = 0; round < 3; round++) {
     if (Date.now() > start + 42000) break;
-    const out = await callAgentRetry(messages, AGENT_TOOLS, 15000);
+    const out = await callAgentWithFallback(messages, AGENT_TOOLS, 15000, deadline);
     if (!out.ok) {
       if (pendingCode) return codePendingAnswer();
       if (browserJob) {
         // A browser job already ran — report what it found instead
         // of a failure line.
         return { answer: firstLine(lastBrowserResult) || 'Browser opened — no result text came back.', toolCalls, browserJob, needsLogin: null };
+      }
+      if (out.error === 'all_providers_busy') {
+        return { answer: allBusyAnswer(message), toolCalls, browserJob, needsLogin: null, allProvidersBusy: true };
       }
       return { answer: agentFailAnswer(message), toolCalls, browserJob, needsLogin: null };
     }
@@ -1799,7 +2033,7 @@ async function runAgent(message, history, resumeCodeJob) {
       try { fnArgs = JSON.parse((tc.function && tc.function.arguments) || '{}'); } catch (_e) {}
       const toolName = (tc.function && tc.function.name) || '';
       toolCalls.push(toolName);
-      const ctx = { history: hist, deadline, browserJob };
+      const ctx = { history: hist, deadline, browserJob, allowLogin };
       const result = await agentToolCall(toolName, fnArgs, ctx);
       if (ctx.browserJob) browserJob = ctx.browserJob;
       if (toolName === 'open_browser' && result && result.status === 'waiting_code' && result.jobId) {
@@ -1818,6 +2052,10 @@ async function runAgent(message, history, resumeCodeJob) {
         needsLogin = ctx.needsLogin || result.needsLogin;
         return { answer: needsLoginAnswer(needsLogin.site, message), toolCalls, browserJob, needsLogin };
       }
+      if (ctx.needsApproval || (result && result.needsApproval)) {
+        const na = ctx.needsApproval || result.needsApproval;
+        return { answer: needsApprovalAnswer(na.site, message), toolCalls, browserJob, needsLogin: null, needsApproval: { site: normSite(na.site) } };
+      }
       messages.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(result) });
     }
   }
@@ -1827,9 +2065,12 @@ async function runAgent(message, history, resumeCodeJob) {
   // waiting on its code never ends here: it stays pending for resume.
   if (pendingCode) return codePendingAnswer();
   if (Date.now() < start + 48000) {
-    const final = await callAgentRetry(messages, null, 10000);
+    const final = await callAgentWithFallback(messages, null, 10000, deadline);
     if (final.ok && final.message.content) {
       return { answer: guardLoginClaim(final.message.content), toolCalls, browserJob, needsLogin: null };
+    }
+    if (final.error === 'all_providers_busy' && !browserJob) {
+      return { answer: allBusyAnswer(message), toolCalls, browserJob, needsLogin: null, allProvidersBusy: true };
     }
   }
   if (browserJob) {
@@ -1863,7 +2104,8 @@ export default async function handler(req, res) {
       keySet: Boolean(COUNCIL_KEY),
       gmail: gmailConfigured(),
       vault: Boolean(VAULT_KEY),
-      browserWorker: Boolean(BROWSER_WORKER_URL)
+      browserWorker: Boolean(BROWSER_WORKER_URL),
+      providers: { groq: Boolean(GROQ_KEY), gemini: geminiKeysReady().length, openrouter: Boolean(OPENROUTER_KEY) }
     });
   }
 
@@ -1891,11 +2133,12 @@ export default async function handler(req, res) {
 
     /* ── agent ── one conversational agent with tools (Doom Chat) ── */
     if (action === 'agent') {
-      if (!GROQ_KEY) return res.status(500).json({ error: 'GROQ_API_KEY not configured' });
+      if (!GROQ_KEY && !GEMINI_KEYS.length && !OPENROUTER_KEY) return res.status(500).json({ error: 'No AI provider configured (GROQ_API_KEY, GEMINI_API_KEYS or OPENROUTER_API_KEY)' });
       const message = String(body.message || '').trim().slice(0, 4000);
       if (!message) return res.status(400).json({ error: 'message is required' });
       console.log('[Doom] agent:', clip(message, 80));
-      const out = await runAgent(message, body.history, body.resumeCodeJob || null);
+      const out = await runAgent(message, body.history, body.resumeCodeJob || null, body.allowLogin || null);
+      if (out && out.allProvidersBusy) return res.status(503).json({ error: 'all_providers_busy', answer: out.answer });
       return res.status(200).json(out);
     }
 
@@ -1952,7 +2195,7 @@ export default async function handler(req, res) {
       if (!url) return res.status(400).json({ error: 'URL is required (or a search instruction — searches use Bing, Google blocks the worker).' });
       if (!/^https?:\/\//i.test(url)) return res.status(400).json({ error: 'URL must start with http:// or https://' });
       console.log('[Doom] browser:', clip(url, 100));
-      const out = await browserWorkerRun(url, instruction || 'Open this page and report what you see.', loginSite, login);
+      const out = await browserWorkerRun(url, instruction || 'Open this page and report what you see.', loginSite, login, body.allowLogin || null);
       return res.status(200).json({ result: stripSearchChrome(out.result || ''), screenshotUrl: out.screenshotUrl || null });
     }
 
@@ -1962,9 +2205,10 @@ export default async function handler(req, res) {
       if (parsed.error) return res.status(400).json({ error: parsed.error });
       console.log('[Doom] browser-start:', clip(parsed.url, 100));
       try {
-        const jobId = await browserWorkerStart(parsed.url, parsed.instruction, parsed.loginSite, parsed.login);
+        const jobId = await browserWorkerStart(parsed.url, parsed.instruction, parsed.loginSite, parsed.login, body.allowLogin || null);
         return res.status(200).json({ jobId });
       } catch (e) {
+        if (e && e.needsApproval) return res.status(403).json({ error: 'needs_approval', site: e.needsApproval.site });
         if (e.status === 429) return res.status(429).json({ error: 'browser busy' });
         throw e;
       }
@@ -2005,11 +2249,24 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: true, site });
     }
 
+    /* ── vault-permission (per-login Agent choice: automatic vs ask first) ──
+       Owner-locked. Stores a boolean only — never a secret. */
+    if (action === 'vault-permission') {
+      if (!VAULT_KEY) return res.status(503).json({ error: 'Vault is not configured. Set ANU_VAULT_KEY in Vercel.' });
+      const site = normSite(body.site);
+      const auto = body.auto === true || body.auto === 'true' ? true : body.auto === false || body.auto === 'false' ? false : null;
+      if (!site || auto === null) return res.status(400).json({ error: 'site and auto (true/false) are required' });
+      const existing = await fsGet(`anu_logins/${site}`);
+      if (!existing) return res.status(404).json({ error: 'No saved login for ' + site });
+      await fsPatch(`anu_logins/${site}`, { auto, updatedAt: Date.now() });
+      return res.status(200).json({ ok: true, site, auto });
+    }
+
     /* ── vault-list (sites + emails only) ── */
     if (action === 'vault-list') {
       const docs = await fsList('anu_logins');
       return res.status(200).json({
-        logins: docs.map(d => ({ site: d.id, email: typeof d.data.email === 'string' ? d.data.email : '' }))
+        logins: docs.map(d => ({ site: d.id, email: typeof d.data.email === 'string' ? d.data.email : '', auto: d.data.auto !== false }))
       });
     }
 
@@ -2021,7 +2278,7 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: true, site });
     }
 
-    return res.status(400).json({ error: `Unknown action: ${action || '(none)'}. Use ?action=health|chat|agent|gmail-unread|gmail-code|gmail-search|gmail-send|browser|browser-start|browser-status|vault-save|vault-list|vault-forget` });
+    return res.status(400).json({ error: `Unknown action: ${action || '(none)'}. Use ?action=health|chat|agent|gmail-unread|gmail-code|gmail-search|gmail-send|browser|browser-start|browser-status|vault-save|vault-list|vault-forget|vault-permission` });
   } catch (e) {
     logErr(action || 'handler', e);
     return res.status(500).json({ error: e.message || 'Internal error' });
