@@ -1,4 +1,10 @@
-/* Doom dashboard service worker (v3.5) — offline ENTRY, nothing else.
+/* Doom dashboard service worker (v4) — offline ENTRY, nothing else.
+ *
+ * v4: version bump only. The worker still serves the WEB dashboard
+ * (anu-ai.vercel.app). The Android app (v4) bundles the dashboard as
+ * local files and SKIPS registration entirely (registerDoomSW returns
+ * early in local mode) — the worker caches nothing useful there, and
+ * offline entry reads Ready from the local files instead.
  *
  * What it does: caches ONLY the dashboard document (council.html) so the
  * app opens from cache on a cold start with no network — home view plus
@@ -47,7 +53,7 @@
  * (only when the new cache is warm — see above).
  * Served as https://anu-ai.vercel.app/sw.js (repo root).
  */
-const SW_VERSION = 'doom-v3-5';
+const SW_VERSION = 'doom-v4';
 const CACHE_NAME = 'doom-shell-' + SW_VERSION;
 const SHELL_URL = '/council.html';
 

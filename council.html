@@ -6,21 +6,22 @@
 <meta name="theme-color" content="#050505" />
 <title>Doom</title>
 
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<!-- v3.5: NOTHING in <head> may block first paint. The 4 Dec black
-     screen was the page waiting on these CDN files over slow 4G before
-     painting anything. The font + highlight stylesheets load async
-     (media=print swap) and the scripts are deferred — boot() already
-     guards marked (typeof check) and renderMarkdown/decorateCode guard
-     marked/hljs with try/catch, so a slow or dead CDN degrades to plain
-     text, never to a black screen. -->
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-<noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"></noscript>
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css" media="print" onload="this.media='all'">
-<noscript><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css"></noscript>
-<script defer src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
-<script defer src="https://cdnjs.cloudflare.com/ajax/libs/marked/4.3.0/marked.min.js"></script>
+<!-- v4: NO CDN anywhere. marked 4.3.0, highlight.js 11.9.0 (+ the
+     github-dark theme) and the fonts are bundled next to this file
+     (assets/) — on the web dashboard they are same-origin files, in
+     the app they are files on the phone, so opening needs zero
+     network. The fonts are variable woff2 (Inter wght 100-900,
+     JetBrains Mono wght 100-800, latin subset) embedded as base64 in
+     assets/fonts.css: the push channel carries text only, so binary
+     .woff2 files cannot be pushed to the repo — the data-URI copy IS
+     the local copy, not a fallback. If a local file ever fails, the
+     guards from v3.5 still hold (boot checks typeof marked,
+     renderMarkdown/decorateCode degrade to plain text) and the
+     font-family stacks fall back to system-ui/monospace. -->
+<link rel="stylesheet" href="assets/fonts.css">
+<link rel="stylesheet" href="assets/github-dark.min.css">
+<script defer src="assets/highlight.min.js"></script>
+<script defer src="assets/marked.min.js"></script>
 
 <style>
 :root{
@@ -1576,7 +1577,7 @@ input,textarea{ font-family:inherit; }
         <div class="settings-card">
           <div class="settings-row-static">
             <div class="settings-row-text">
-              <span class="settings-row-title">Doom · v3.5</span>
+              <span class="settings-row-title">Doom · v4</span>
               <span class="settings-row-sub">Owner: ananid668@gmail.com</span>
               <span class="settings-row-sub">Worker: https://anu-browser-worker-production.up.railway.app</span>
               <span class="settings-row-sub">Powered by Doom</span>
@@ -1723,7 +1724,16 @@ const DOOM_AVATAR = 'data:image/webp;base64,UklGRozGAQBXRUJQVlA4WAoAAAAEAAAAPwYA
 /* ═══════════════════════════════════════════════════════
    CONFIG
    ═══════════════════════════════════════════════════════ */
-const DOOM_ENDPOINT = '/api/doom';
+/* v4: ONE file, TWO homes. Served from anu-ai.vercel.app the API is
+   same-origin ('/api/doom'); bundled in the app (Capacitor serves
+   local files as https://localhost/) every fetch must be absolute,
+   or it would hit the phone itself. Local mode = hostname localhost
+   (Capacitor) or a capacitor:/file: URL. */
+const DOOM_API_ORIGIN = 'https://anu-ai.vercel.app';
+const DOOM_IS_LOCAL = (typeof location !== 'undefined') &&
+  (location.hostname === 'localhost' || location.hostname === '' ||
+   location.protocol === 'capacitor:' || location.protocol === 'file:');
+const DOOM_ENDPOINT = DOOM_IS_LOCAL ? DOOM_API_ORIGIN + '/api/doom' : '/api/doom';
 const DOOM_KEY_STORE = 'doom_council_key'; // sessionStorage only — never localStorage
 const DOOM_STORAGE_KEY = 'doom_history_v1';
 
@@ -2300,6 +2310,37 @@ function updateDoomLiveStatus() {
   if (sv) sv.textContent = text;
 }
 
+/* v4: pill watchdog — the 21:40 screenshot showed the pill stuck on
+   'Signing in' while the browser card had already ended ('Ended /
+   Browser timed out'). A phase or a step label may only survive while
+   live work exists: a send in flight, a running inline/panel browser
+   job, a code-wait loop, or a pending approval. If none of those
+   exists, any leftover phase is cleared and the pill MUST read
+   'Ready'. Runs every 5 s from boot and after every terminal
+   transition (the direct clears below are the fast path; this is the
+   backstop that makes a stuck pill impossible, not just unlikely). */
+function pillHasLiveWork() {
+  if (doomState.sending) return true;
+  if (typeof approvalPendingOpts !== 'undefined' && approvalPendingOpts && approvalResolve) return true;
+  if (typeof liveBrowser !== 'undefined' && liveBrowser) return true;
+  if (typeof inlineBrowserState !== 'undefined') {
+    for (const id in inlineBrowserState) {
+      const st = inlineBrowserState[id];
+      if (st && !st.done && st.status === 'running') return true;
+    }
+  }
+  if (typeof codePendingLoops !== 'undefined') {
+    for (const id in codePendingLoops) if (codePendingLoops[id]) return true;
+  }
+  return false;
+}
+function pillWatchdog() {
+  if (!pillHasLiveWork()) {
+    if (doomState.agentPhase) setAgentPhase(null);
+    else updateDoomLiveStatus();
+  }
+}
+
 /* ═══════════════════════════════════════════════════════
    SEND
    ═══════════════════════════════════════════════════════ */
@@ -2706,7 +2747,10 @@ function renderOfflineEntryRow() {
   const el = $('settingsOfflineEntry');
   const st = (typeof window !== 'undefined' && window.__doomSW) || {};
   let text;
-  if (!st.supported) text = 'Offline entry: Not supported on this browser';
+  // v4: in the app the dashboard is a file on the phone — offline
+  // entry is Ready by construction, no service worker needed.
+  if (typeof DOOM_IS_LOCAL !== 'undefined' && DOOM_IS_LOCAL) text = 'Offline entry: Ready ✓ — the dashboard is saved in the app on this phone and opens without internet.';
+  else if (!st.supported) text = 'Offline entry: Not supported on this browser';
   else if (st.cacheWarm) text = 'Offline entry: Ready ✓ — the dashboard is saved on this phone and opens without internet.';
   else if (st.registered) text = 'Offline entry: Not ready yet — keep the app open online a moment';
   else if (st.lastError) text = 'Offline entry: Not ready — ' + st.lastError;
@@ -2910,8 +2954,8 @@ function renderDoomMessages() {
   chat.messages.forEach(msg => {
     if (msg.role === 'user') {
       const un = buildUserNode(msg.content, msg.image);
-      if (msg.queued) appendQueuedBadge(un);
-      if (msg.interrupted) appendInterruptedBadge(un); // v3.3: sent but its answer was lost — will resume
+      if (msg.queued) appendQueuedBadge(un, msg);
+      if (msg.interrupted) appendInterruptedBadge(un, msg); // v3.3: sent but its answer was lost — will resume
       messagesEl.appendChild(un);
     } else if (msg.role === 'doom') {
       if (msg.agent) {
@@ -3051,11 +3095,17 @@ function renderInlineBrowserCard(card, st) {
   // full answer) or an honest fallback. A running job keeps the
   // placeholder.
   const terminal = st.status === 'done' || st.status === 'failed' || st.status === 'ended';
-  const empty = !st.screenshot && !(st.steps || []).length;
-  if (terminal && empty) {
+  // v4: a terminal job must never say 'Browser will appear here while
+  // it works' — it never will; the job is over. v3.3 fixed this only
+  // for the no-steps case; a timed-out job WITH steps ('Signing in…')
+  // kept the stale line (seen in the v4 render). Show the result text
+  // (or an honest fallback) whenever there is no screenshot.
+  if (terminal && !st.screenshot) {
     q('placeholder').textContent = st.result
       ? collapseDoubledSeparators(String(st.result).slice(0, 280))
-      : (st.status === 'done' ? 'Done — no screenshot captured.' : 'Ended — no result came back.');
+      : (st.status === 'done' ? 'Done — no screenshot captured.'
+        : st.status === 'failed' ? 'Failed — no result came back.'
+        : 'Ended — no result came back.');
     q('placeholder').style.display = '';
   } else if (!st.screenshot) {
     q('placeholder').textContent = 'Browser will appear here while it works';
@@ -3086,6 +3136,22 @@ function renderInlineBrowserCard(card, st) {
     st._savedInterrupted = !!st.interrupted;
     persistInterruptedJob(card.dataset.job, !!st.interrupted);
   }
+  // v4: the answer line under the card is written once when the node is
+  // built ('Browser job still running…'). A terminal job must not leave
+  // it claiming the job is still running — update it, but ONLY when it
+  // holds that generated fallback (a real agent answer is never touched).
+  if (terminal) {
+    try {
+      const wrap = card.parentElement;
+      const prose = wrap && typeof wrap.querySelector === 'function' ? wrap.querySelector('.prose') : null;
+      if (prose && /Browser job still running — the result will appear in the card above\./.test(prose.textContent || '')) {
+        const line = st.status === 'done' ? 'Browser job finished — the result is in the card above.'
+          : st.status === 'failed' ? 'The browser job failed — you can retry it from the card above.'
+          : 'The browser job ended without a result.';
+        renderMarkdown(prose, line);
+      }
+    } catch (e) {}
+  }
 }
 
 async function pollInlineBrowser(id) {
@@ -3107,11 +3173,19 @@ async function pollInlineBrowser(id) {
       st.screenshot = data.screenshot;
     }
     st.status = data.status || st.status;
-    if (st.status === 'done' || st.status === 'failed') {
+    // v4: 'ended' is terminal too. Before v4 only done/failed set
+    // st.done — a job that ended (worker timeout: the job vanishes
+    // from worker memory, the card renders 'Ended') kept its 2 s poll
+    // looping forever and its last step ('Signing in…') pinned the
+    // pill. Now every terminal state stops the poll, stops the code
+    // loop, and clears a leftover agent phase.
+    if (st.status === 'done' || st.status === 'failed' || st.status === 'ended') {
       st.done = true;
       stopCodePendingLoop(id); // v3.1b: the card finished — nothing left to resume
       if (st.timer) { clearInterval(st.timer); st.timer = null; }
       if (st.status === 'done') notifyBrowserDone(id, st.url);
+      if (doomState.agentPhase === 'opening_browser' || doomState.agentPhase === 'signing_in') setAgentPhase(null);
+      pillWatchdog();
     }
     if (st.card) renderInlineBrowserCard(st.card, st);
   } catch (e) {
@@ -3132,6 +3206,8 @@ async function pollInlineBrowser(id) {
     st.status = 'failed';
     stopCodePendingLoop(id); // v3.1b: the card failed — nothing left to resume
     if (st.timer) { clearInterval(st.timer); st.timer = null; }
+    if (doomState.agentPhase === 'opening_browser' || doomState.agentPhase === 'signing_in') setAgentPhase(null);
+    pillWatchdog();
     if (st.card) renderInlineBrowserCard(st.card, st);
   }
   updateDoomLiveStatus();
@@ -3247,12 +3323,14 @@ async function pollCodePending(jobId) {
     try { saveDoomHistory(); } catch (e) {}
     if (state.view === 'doom') renderDoomMessages();
   }
-  if (st && (data.status === 'done' || data.status === 'failed')) {
+  if (st && (data.status === 'done' || data.status === 'failed' || data.status === 'ended')) {
     st.status = data.status;
     st.done = true;
     st.codePending = false;
     if (st.timer) { clearInterval(st.timer); st.timer = null; }
     if (st.status === 'done') notifyBrowserDone(String(jobId), st.url);
+    if (doomState.agentPhase === 'opening_browser' || doomState.agentPhase === 'signing_in') setAgentPhase(null);
+    pillWatchdog();
     if (st.card) renderInlineBrowserCard(st.card, st);
     updateDoomLiveStatus();
   } else if (st) {
@@ -3959,6 +4037,7 @@ let outboxFlushing = false;
    a WebView. When it is present we listen to it; otherwise
    navigator.onLine is used. */
 let capacitorOnline = null;
+let capacitorNetworkPlugin = null; // v4: kept so the ticker can re-query it
 function isOnline() {
   if (capacitorOnline !== null) return capacitorOnline;
   try { return navigator.onLine !== false; } catch (e) { return true; }
@@ -3967,12 +4046,31 @@ function wireCapacitorNetwork() {
   try {
     const net = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Network;
     if (!net || !net.addListener || !net.getStatus) return;
-    net.getStatus().then(st => { capacitorOnline = st.connected !== false; updateNetStatus(); }).catch(() => {});
+    capacitorNetworkPlugin = net;
+    net.getStatus().then(st => { capacitorOnline = st.connected !== false; updateNetStatus(); }).catch(() => { capacitorOnline = null; });
     net.addListener('networkStatusChange', st => {
       capacitorOnline = st.connected !== false;
       updateNetStatus();
       if (capacitorOnline) { checkDoomHealth(); flushOutbox({ rearm: true }); }
     });
+  } catch (e) {}
+}
+/* v4: the plugin value was read once at boot and only refreshed on
+   networkStatusChange events — if boot read 'disconnected' (or the
+   event never fires while 4G stays on), isOnline() stayed false
+   forever and everything queued while the status bar showed 4G.
+   The 30 s ticker re-queries getStatus() so a stale false recovers
+   on its own; a getStatus failure falls back to navigator.onLine
+   (capacitorOnline = null) instead of trusting a stale value. */
+function refreshCapacitorOnline() {
+  try {
+    const net = capacitorNetworkPlugin;
+    if (!net || !net.getStatus) return;
+    net.getStatus().then(st => {
+      const v = st.connected !== false;
+      if (v !== capacitorOnline) { capacitorOnline = v; updateNetStatus(); }
+      else capacitorOnline = v;
+    }).catch(() => { capacitorOnline = null; updateNetStatus(); });
   } catch (e) {}
 }
 function loadOutbox() {
@@ -4014,6 +4112,30 @@ function rearmFailedOutbox() {
   let changed = false;
   items.forEach(i => { if (i.failed) { i.failed = false; i.attempts = 0; i.lastError = ''; changed = true; } });
   if (changed) saveOutbox(items);
+}
+/* v4: a failed item must not sit forever while the phone stays
+   online. v3.4 re-armed only on a genuine change (online event /
+   unlock / fresh boot) — with 4G on the whole time no event ever
+   fires, so a 5-times-failed item sat forever saying 'will send when
+   online' while the phone WAS online (the 21:40 screenshot: the same
+   message wore BOTH 'Queued — will send when online' AND
+   'Interrupted — will resume when online'). The 30 s ticker now
+   re-arms failed items whose last attempt was more than
+   FAILED_REARM_MS ago, with a fresh attempt budget — a slow retry
+   cadence (one fresh batch every 5 minutes), not a spin, and the cap
+   still means something between re-arms. */
+const FAILED_REARM_MS = 5 * 60 * 1000;
+function rearmStaleFailedOutbox() {
+  const items = loadOutbox();
+  const now = Date.now();
+  let changed = false;
+  items.forEach(i => {
+    if (i.failed && (!i.lastAttemptAt || (now - i.lastAttemptAt) >= FAILED_REARM_MS)) {
+      i.failed = false; i.attempts = 0; i.lastError = ''; changed = true;
+    }
+  });
+  if (changed) saveOutbox(items);
+  return changed;
 }
 /* v3.4: Remove a queued item for good. A removed chat request must not
    come back: its in-flight record goes too, or boot reconciliation
@@ -4106,12 +4228,26 @@ function updateInflightRequestId(userMsgId, requestId) {
   const it = items.find(i => i.userMsgId === String(userMsgId));
   if (it) { it.id = String(requestId); saveInflight(items); }
 }
-function appendInterruptedBadge(node) {
+/* v4: the badge must say what is actually true. Before v4 both badges
+   always said 'will … when online' — even while the phone WAS online
+   and the item had already failed 5 times (the 21:40 screenshot).
+   Now: offline → the old words; online + failed → the real reason
+   and that it will retry; online + not failed → it is being retried. */
+function outboxItemForMsg(msg) {
+  if (!msg) return null;
+  try { return loadOutbox().find(i => i.kind === 'doom-chat' && i.userMsgId === msg.id) || null; } catch (e) { return null; }
+}
+function appendInterruptedBadge(node, msg) {
   if (!node || node.querySelector('.interrupted-badge')) return;
   try { node.style.flexWrap = 'wrap'; } catch (e) {}
   const b = document.createElement('div');
   b.className = 'interrupted-badge';
-  b.textContent = 'Interrupted — will resume when online';
+  const it = outboxItemForMsg(msg);
+  b.textContent = !isOnline()
+    ? 'Interrupted — will resume when online'
+    : (it && it.failed
+      ? 'Interrupted — couldn’t send: ' + shortOutboxError(it) + ' · will retry'
+      : 'Interrupted — resuming…');
   node.appendChild(b);
 }
 /* v3.3: boot reconciliation. A record still 'inflight' means the app
@@ -4150,12 +4286,17 @@ async function resumeInterruptedChats() {
   } catch (e) {}
   flushOutbox();
 }
-function appendQueuedBadge(node) {
+function appendQueuedBadge(node, msg) {
   if (!node || node.querySelector('.queued-badge')) return;
   try { node.style.flexWrap = 'wrap'; } catch (e) {}
   const b = document.createElement('div');
   b.className = 'queued-badge';
-  b.textContent = 'Queued — will send when online';
+  const it = outboxItemForMsg(msg);
+  b.textContent = !isOnline()
+    ? 'Queued — will send when online'
+    : (it && it.failed
+      ? 'Queued — couldn’t send: ' + shortOutboxError(it) + ' · will retry'
+      : 'Queued — sending…');
   node.appendChild(b);
 }
 function updateNetStatus() {
@@ -4165,7 +4306,8 @@ function updateNetStatus() {
   const off = !isOnline();
   const hs = $('statusNetLine');
   const sw = (typeof window !== 'undefined' && window.__doomSW) || {};
-  const swNotReady = !off && !q && sw.supported === true && !sw.cacheWarm;
+  // v4: in the app the dashboard is a local file — never nag about the SW cache.
+  const swNotReady = !off && !q && !(typeof DOOM_IS_LOCAL !== 'undefined' && DOOM_IS_LOCAL) && sw.supported === true && !sw.cacheWarm;
   if (hs) {
     hs.classList.toggle('hidden', !off && !q && !swNotReady);
     // v3.4: the line says what is actually happening. "Sending…" only
@@ -4382,6 +4524,14 @@ async function deliverDoomAgent(chat, text, userMsg, extra) {
   let data;
   try {
     data = await doomFetch('agent', agentBody);
+  } catch (e) {
+    // v4: a dead turn must not leave its phase on the pill. The 21:40
+    // screenshot's stuck 'Signing in' is this shape: the progress poll
+    // had set the phase, the turn never returned to clear it. (The
+    // send paths clear the phase in their own finally too — this is
+    // the direct clear at the source.)
+    setAgentPhase(null);
+    throw e;
   } finally {
     stopAgentProgressPoll();
   }
@@ -4617,7 +4767,7 @@ async function sendDoomMessage(rawText) {
     userMsg.queued = true;
     saveDoomHistory();
     enqueueOutbox({ id: 'q-' + userMsg.id, kind: 'doom-chat', chatId: chat.id, userMsgId: userMsg.id, text: text, image: userMsg.image, requestId: 'req-' + userMsg.id, createdAt: Date.now() });
-    appendQueuedBadge(userNode);
+    appendQueuedBadge(userNode, userMsg);
     toast('Offline — queued, will send when online');
     renderActivityList();
     updateDoomLiveStatus();
@@ -4657,7 +4807,7 @@ async function sendDoomMessage(rawText) {
       saveDoomHistory();
       markInflight({ id: requestId, userMsgId: userMsg.id, chatId: chat.id, text: text, status: 'interrupted', createdAt: Date.now() });
       enqueueOutbox({ id: 'q-' + userMsg.id, kind: 'doom-chat', chatId: chat.id, userMsgId: userMsg.id, text: text, image: userMsg.image, requestId: requestId, createdAt: Date.now() });
-      appendInterruptedBadge(userNode);
+      appendInterruptedBadge(userNode, userMsg);
       toast(isBusyError(err) ? 'Doom is busy right now — queued, will send automatically' : 'Connection lost — will resume automatically', true);
     } else {
       // v3.3: a definitive failure (bad request, wrong key) is NOT
@@ -5105,6 +5255,7 @@ function liveCardStop(statusText, ok) {
   if (liveBrowser) liveBrowser = null;
   // v3.3: the panel job is over — never leave 'Opening browser' on the pill.
   if (doomState.agentPhase === 'opening_browser') setAgentPhase(null);
+  pillWatchdog(); // v4: backstop — if nothing live remains, the pill MUST read 'Ready'
   if (ok) setStatus($('browserStatus'), 'Done ✓', 'ok');
 }
 
@@ -5161,17 +5312,22 @@ async function pollBrowserStatus() {
     }
     $('browserLiveStatus').textContent =
       data.status === 'running' ? 'Working…' : data.status === 'done' ? 'Done'
+      : data.status === 'ended' ? 'Ended'
       : (liveBrowser.waitingCode ? 'Failed — waiting for code' : 'Failed');
-    if (data.status === 'done' || data.status === 'failed') {
+    // v4: 'ended' is terminal here too (before v4 only done/failed
+    // stopped the panel poll — an ended job kept polling and the pill
+    // kept its phase). The card shows the honest result: the job ended
+    // without a result, usually a worker timeout.
+    if (data.status === 'done' || data.status === 'failed' || data.status === 'ended') {
       const ok = data.status === 'done';
       renderMarkdown($('browserResult'), data.result || '(empty result)');
       // v3.2 fix (harness-caught): liveCardStop clears liveBrowser, so
       // read the URL BEFORE it — otherwise the Done notification throws
       // and never fires.
       const doneUrl = liveBrowser.url;
-      liveCardStop(ok ? 'Done' : (liveBrowser.waitingCode ? 'Failed — waiting for code' : 'Failed'), ok);
+      liveCardStop(ok ? 'Done' : (data.status === 'ended' ? 'Ended' : (liveBrowser.waitingCode ? 'Failed — waiting for code' : 'Failed')), ok);
       if (ok) notifyBrowserDone(jobId, doneUrl);
-      else setStatus($('browserStatus'), collapseDoubledSeparators(data.result || 'Browser failed.'), 'err');
+      else setStatus($('browserStatus'), collapseDoubledSeparators(data.result || (data.status === 'ended' ? 'Browser job ended — no result came back (worker timed out).' : 'Browser failed.')), 'err');
     }
   } catch (e) {
     // v3.2: a newer run (or liveCardStop) cleared liveBrowser while this
@@ -5570,7 +5726,9 @@ function closeStatusView() {
 function doomBoot() {
   loadDoomHistory();
   wireDoomPanels();
-  checkDoomHealth();
+  // v4: checkDoomHealth() (a network fetch) used to run here, before
+  // the chat painted. It is fire-and-forget, but it no longer runs
+  // before first paint at all — boot() calls it after switchView('doom').
   if (!doomKey()) {
     showGate();
     // Inside the Doom app: try fingerprint unlock once (key stored on-device).
@@ -5597,7 +5755,7 @@ function doomBoot() {
    controlling / cacheWarm / cacheCheckedAt / version / lastError /
    attempts / bootErrors). No offline-AI claim anywhere: the AI work
    itself still needs the network; only entry + history are offline. */
-const DOOM_SW_VERSION = 'doom-v3-5';
+const DOOM_SW_VERSION = 'doom-v4';
 const DOOM_SW_URL = '/sw.js';
 const DOOM_SW_RETRY_MS = [0, 10000, 60000]; // attempts: immediate, 10s, 60s
 let doomSWRegistering = false;
@@ -5611,6 +5769,21 @@ if (typeof window !== 'undefined') {
 }
 async function registerDoomSW() {
   const st = window.__doomSW;
+  // v4: LOCAL MODE — skip the service worker entirely. With the
+  // dashboard bundled in the APK the document is already a file on
+  // the phone; the worker would cache nothing useful, and registering
+  // it would only add a network-dependent step to entry. Offline
+  // entry reads Ready from the local files (renderOfflineEntryRow).
+  // The worker still serves the WEB dashboard (vercel.app) — see sw.js.
+  if (typeof DOOM_IS_LOCAL !== 'undefined' && DOOM_IS_LOCAL) {
+    st.supported = true;
+    st.registered = false;
+    st.local = true;
+    st.cacheWarm = true;
+    st.lastError = '';
+    renderOfflineEntryRow();
+    return true;
+  }
   try {
     if (!('serviceWorker' in navigator)) {
       st.supported = false;
@@ -5651,6 +5824,8 @@ async function registerDoomSW() {
 }
 async function verifyDoomSWCache() {
   const st = window.__doomSW;
+  // v4: local files need no cache verification — entry never touches the network.
+  if (typeof DOOM_IS_LOCAL !== 'undefined' && DOOM_IS_LOCAL) return true;
   try {
     if (typeof caches === 'undefined' || !caches.match) {
       st.cacheWarm = false;
@@ -5711,6 +5886,9 @@ function boot() {
   // no icon to tap — the gate (fingerprint/key) is the only thing
   // that ever stands between opening the app and the chat.
   switchView('doom');
+  // v4: first paint is done — history is on screen. Only now does the
+  // network start (health check below; the flush/resume after it).
+  checkDoomHealth();
   autoGrow();
   updateSendBtn();
   updateNetStatus();
@@ -5724,7 +5902,10 @@ function boot() {
   // resumes interrupted jobs and re-verifies the offline-entry cache.
   window.addEventListener('online', () => { updateNetStatus(); checkDoomHealth(); flushOutbox({ rearm: true }); resumeInterruptedJobs(); if (isOnline()) verifyDoomSWCache(); });
   window.addEventListener('offline', () => { updateNetStatus(); toast('Offline — messages will queue'); });
-  setInterval(() => { if (isOnline()) { if (loadOutbox().length) flushOutbox(); resumeInterruptedJobs(); verifyDoomSWCache(); } }, 30000);
+  // v4: the pill watchdog runs every 5 s — a stuck pill is corrected
+  // within 5 s even if every direct clear above was missed.
+  setInterval(pillWatchdog, 5000);
+  setInterval(() => { if (isOnline()) { refreshCapacitorOnline(); rearmStaleFailedOutbox(); if (loadOutbox().length) flushOutbox(); resumeInterruptedJobs(); verifyDoomSWCache(); } }, 30000);
   rearmFailedOutbox(); // v3.4: a fresh launch is a new chance for items that gave up
   flushOutbox();
   resumeInterruptedJobs();
