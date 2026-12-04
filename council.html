@@ -1131,40 +1131,47 @@ input,textarea{ font-family:inherit; }
   *{ animation-duration:.001ms !important; transition-duration:.001ms !important; }
 }
 
-/* ── Doom v3: Muse-style home + activity list + offline outbox ── */
-#homeView{
+/* ── Doom v3.3: status view (Muse status screen) ──
+   v3.3: the v2/v3 "home" screen — doom icon centred alone, tap to
+   enter — is REMOVED. Muse opens straight into the main chat, so
+   Doom does too (boot lands on 'doom'). What remains of this view
+   is the STATUS screen the avatar pill opens: avatar + name + live
+   status at the top (like Muse's status screen, shot 38132), then
+   Approvals first when one is waiting, then the Activity list.
+   Nothing here is a tap-to-enter target. */
+#statusView{
   position:absolute; inset:0; z-index:45;
   background:#050505;
-  display:flex; flex-direction:column; align-items:center; justify-content:center;
-  gap:8px; padding:24px; overflow-y:auto;
+  display:flex; flex-direction:column; align-items:center; justify-content:flex-start;
+  gap:8px; padding:28px 24px 24px; overflow-y:auto;
 }
-#homeView #activityWrap{ width:100%; max-width:480px; }
+#statusView #activityWrap{ width:100%; max-width:480px; }
 /* v3.2: pending approval on the status view (Muse rule — Approvals first
    when one is waiting). */
-.home-approvals{
+.status-approvals{
   width:100%; max-width:480px;
   background:#1F1F1F; border:1px solid #2A2A2A; border-radius:16px;
   padding:16px; margin-top:8px;
 }
-.home-appr-title{ font-size:14px; font-weight:700; color:#F5F5F5; line-height:1.5; }
-.home-appr-row{ display:flex; gap:8px; margin-top:12px; }
-.home-appr-row .btn-allow{ flex:1; }
-.home-appr-note{ margin-top:10px; font-size:12px; color:#8E8E93; line-height:1.5; }
-.home-orb{
-  width:64px; height:64px; border-radius:50%;
+.status-appr-title{ font-size:14px; font-weight:700; color:#F5F5F5; line-height:1.5; }
+.status-appr-row{ display:flex; gap:8px; margin-top:12px; }
+.status-appr-row .btn-allow{ flex:1; }
+.status-appr-note{ margin-top:10px; font-size:12px; color:#8E8E93; line-height:1.5; }
+/* Status-screen header: static avatar + name + live status line.
+   NOT a button, NOT a tap-to-enter target — it only identifies the
+   agent on the status screen, like Muse's status screen. */
+.status-avatar{
+  width:62px; height:62px; border-radius:50%;
   border:1px solid #262626; background:#1F1F1F;
   display:flex; align-items:center; justify-content:center;
   padding:0; overflow:hidden;
   box-shadow:0 0 0 6px rgba(255,255,255,0.02), 0 8px 24px rgba(0,0,0,0.6);
-  transition:transform .15s ease;
-  -webkit-tap-highlight-color:transparent;
 }
-.home-orb:active{ transform:scale(.94); }
-.home-orb img{ width:100%; height:100%; object-fit:cover; display:block; }
-.home-name{ font-size:18px; font-weight:800; color:#F5F5F5; letter-spacing:-.02em; }
-.home-status-line{ font-size:14px; color:#8E8E93; }
-#homeView .home-status{ margin-top:10px; }
-.home-status{
+.status-avatar img{ width:100%; height:100%; object-fit:cover; display:block; }
+.status-name{ font-size:18px; font-weight:800; color:#F5F5F5; letter-spacing:-.02em; }
+.status-line{ font-size:14px; color:#8E8E93; }
+#statusView .status-net{ margin-top:10px; }
+.status-net{
   font-size:12px; color:#8E8E93; text-align:center; line-height:1.6;
   max-width:280px;
 }
@@ -1200,6 +1207,13 @@ input,textarea{ font-family:inherit; }
 .queued-badge{
   flex:0 0 100%;
   font-size:11px; color:#8E8E93; text-align:right;
+  margin-top:4px; padding-right:2px;
+}
+/* v3.3: sent but its answer was lost — will resume when online. Same
+   placement as the queued badge, different words (it was SENT). */
+.interrupted-badge{
+  flex:0 0 100%;
+  font-size:11px; color:#E8A33D; text-align:right;
   margin-top:4px; padding-right:2px;
 }
 </style>
@@ -1255,15 +1269,16 @@ input,textarea{ font-family:inherit; }
   <!-- Main -->
   <div id="main">
     <!-- DOOM_DASHBOARD_V3 -->
-    <!-- Doom v3 home: the doom icon, centered alone — like the Muse app home. Tap it to open Doom. -->
-    <div id="homeView">
-      <button class="home-orb" id="homeOrb" type="button" title="Open Doom" aria-label="Open Doom">
-        <img data-avatar alt="doom" />
-      </button>
-      <div class="home-name">doom</div>
-      <div class="home-status-line">is working</div>
-      <div class="home-status hidden" id="homeStatus"></div>
-      <div class="home-approvals hidden" id="homeApprovals"></div>
+    <!-- Doom v3.3 status view: NOT a home screen. The app lands in
+         the main chat; this view only opens from the avatar pill
+         (Muse status screen: avatar + name + status, Approvals
+         first, then Activity). No orb, no tap-to-enter. -->
+    <div id="statusView" class="hidden">
+      <div class="status-avatar"><img data-avatar alt="doom" /></div>
+      <div class="status-name">doom</div>
+      <div class="status-line" id="statusViewLine">Ready</div>
+      <div class="status-net hidden" id="statusNetLine"></div>
+      <div class="status-approvals hidden" id="statusApprovals"></div>
       <div id="activityWrap" class="hidden"></div>
     </div>
 
@@ -1444,7 +1459,7 @@ input,textarea{ font-family:inherit; }
         <div id="settingsNotifDeniedHint" class="panel-note notif-denied-hint hidden">Notifications are off — enable them in Settings → Apps → Doom → Notifications.</div>
         <h3>Account</h3>
         <div class="mail-item">
-          <div class="mail-item__from">Doom · v3.2</div>
+          <div class="mail-item__from">Doom · v3.3</div>
           <div class="mail-item__meta">Owner: ananid668@gmail.com</div>
           <div class="mail-item__snip">Worker: https://anu-browser-worker--ananid668.replit.app</div>
           <div class="mail-item__snip">Powered by Doom</div>
@@ -1517,14 +1532,15 @@ const COUNCIL_INFO = [
    ═══════════════════════════════════════════════════════ */
 const state = {
   sending: false, // legacy guard — doomState.sending is the live one
-  view: 'home' // home | doom | gmail | browser | logins | settings
+  view: 'doom' // doom | status | gmail | browser | logins | settings — v3.3: the app lands in the main chat, never on a home screen
 };
 
 /* Doom chat state */
 const doomState = {
   chats: [],
   currentChatId: null,
-  sending: false
+  sending: false,
+  agentPhase: null // v3.3: current agent phase (AGENT_PHASE_LABELS key) — drives the pill; null when idle
 };
 
 /* ═══════════════════════════════════════════════════════
@@ -1763,9 +1779,15 @@ function collapseDoubledSeparators(text) {
   // Collapse runs of 2+ colons to one clean separator, outside code only.
   // Fenced blocks + inline code spans pass through untouched (C++ ::).
   // 'https://' has a single colon and is unaffected.
+  // v3.3: the same for Ethiopic full stops — the model sometimes ends a
+  // sentence "።:" or "።።" (his 4 Dec 13:33 bubble read "አልተገኘም::"
+  // after the v3.2 fix, because the run was not ASCII "::" at all).
+  // A mixed run collapses to one "።" when it contains one, else ":".
   return String(text || '').split(/(```[\s\S]*?```|`[^`\n]*`)/g).map(seg => {
     if (/^```/.test(seg) || /^`/.test(seg)) return seg;
-    return seg.replace(/:{2,}(?=\S)/g, ': ').replace(/:{2,}/g, ':');
+    return seg
+      .replace(/[:\u1362]{2,}(?=\S)/g, m => (/\u1362/.test(m) ? '\u1362 ' : ': '))
+      .replace(/[:\u1362]{2,}/g, m => (/\u1362/.test(m) ? '\u1362' : ':'));
   }).join('');
 }
 function cleanAgentAnswer(text) {
@@ -1956,10 +1978,10 @@ function hideTyping() {
    New messages always land on the newest message instantly
    (no smooth-scroll lag, no manual scrolling). The Doom header
    status line shows one short label for what Doom is doing RIGHT
-   NOW (see updateDoomLiveStatus): Ready when idle, Working while
-   the agent works, and a step label (Opening browser, Signing in,
-   Waiting for code, …) while a browser job runs. The label is
-   always derived from live state — never stored, never stale. */
+   NOW (see updateDoomLiveStatus): Ready when idle, a specific phase
+   label while the agent works (Thinking, Reading Gmail, Signing in,
+   Waiting for code, …), and a step label while a browser job runs.
+   The label is always derived from live state — never stored, never stale. */
 function scrollChatToBottom(force) {
   const sc = $('scroll');
   if (!sc) return;
@@ -1971,25 +1993,64 @@ function scrollChatToBottom(force) {
   catch (e) { sc.scrollTop = sc.scrollHeight; }
 }
 
-/* v3.1c: the pill shows what Doom is doing RIGHT NOW, Muse-style —
-   one short, truthful label, derived from live state on every call:
-   - a browser job waiting for its verification code → 'Waiting for code'
+/* v3.3: the pill shows what Doom is doing RIGHT NOW, Muse-style —
+   one short, truthful label, derived from live state on every call.
+   Priority (first match wins):
+   - a pending approval → 'Needs approval' (blue; J4 — this was
+     claimed in v3.2 but the branch did not exist; the pill said
+     'Ready' while an approval waited).
    - a running browser job → a step label from its latest step, only
      when the step is present-tense ('Signing in…', 'Opening …');
      a finished step ('homepage opened') says nothing about the
      current step, so it falls back to 'Working in browser'. Raw step
-     text never reaches the pill, so a stray worker step (e.g. a
-     'Checking …' line) can never show here.
-   - the agent working (no browser job) → 'Working'
+     text never reaches the pill, so a stray worker step can never
+     show here.
+   - the agent phase (doomState.agentPhase) → the mapped label.
+     The phase comes from the server (agent-progress poll: the
+     server reports thinking / opening_browser / signing_in /
+     waiting_code / reading_gmail / sending_email / checking_login
+     as the turn runs) or from the client around work it starts
+     itself (panel Gmail ops, queued browser runs). A plain agent
+     turn says 'Thinking' — never bare 'Working'.
+   - queued work flushing → 'Sending queued…'
+   - the dashboard being saved for offline entry → 'Saving for offline…'
    - nothing happening → 'Ready'
+   'Working' survives ONLY as the last-resort fallback when a send
+   is in flight but no phase was ever set (defensive; the send path
+   always sets 'Thinking' first, so it should never appear).
    Callers refresh it on every transition (send start/finish, every
-   browser poll tick, code-wait start/stop), so it can never linger
-   after the step finished. */
+   browser poll tick, code-wait start/stop, every phase change), so
+   it can never linger after the step finished. The status view's
+   live line mirrors the same text. */
+const AGENT_PHASE_LABELS = {
+  thinking: 'Thinking',
+  opening_browser: 'Opening browser',
+  signing_in: 'Signing in',
+  waiting_code: 'Waiting for code',
+  reading_gmail: 'Reading Gmail',
+  sending_email: 'Sending email',
+  checking_login: 'Checking login',
+  reading_page: 'Reading page',
+  searching: 'Searching',
+  loading_page: 'Loading page',
+  writing_reply: 'Writing reply'
+};
+/* v3.3: set the agent phase and refresh the pill in one step, so a
+   phase can never be set without the pill showing it. `phase` is a
+   key of AGENT_PHASE_LABELS, or null to clear. */
+function setAgentPhase(phase) {
+  doomState.agentPhase = (phase && AGENT_PHASE_LABELS[phase]) ? phase : null;
+  updateDoomLiveStatus();
+}
 function updateDoomLiveStatus() {
   const el = $('doomLiveStatus');
   if (!el) return;
   let text = 'Ready';
-  if (typeof inlineBrowserState !== 'undefined') {
+  // A pending approval outranks everything: Muse shows 'Needs
+  // approval' in the pill while one waits (shot 38130).
+  if (typeof approvalPendingOpts !== 'undefined' && approvalPendingOpts && approvalResolve) {
+    text = 'Needs approval';
+  } else if (typeof inlineBrowserState !== 'undefined') {
     const running = Object.entries(inlineBrowserState).filter(([, st]) => st && !st.done && st.status === 'running');
     if (running.length) {
       // Live wait only: the code-wait loop is actually running for this
@@ -2012,13 +2073,17 @@ function updateDoomLiveStatus() {
       }
     }
   }
-  if (text === 'Ready' && doomState.sending) text = 'Working';
+  if (text === 'Ready' && doomState.agentPhase) text = AGENT_PHASE_LABELS[doomState.agentPhase] || 'Working';
+  if (text === 'Ready' && doomState.sending) text = 'Working'; // last resort only — the send path always sets a phase first
   // v3.2: the pill also says when queued work is flushing or the
   // dashboard is being saved for offline entry.
   if (text === 'Ready' && typeof outboxFlushing !== 'undefined' && outboxFlushing) text = 'Sending queued…';
   if (text === 'Ready' && typeof doomSWWarming !== 'undefined' && doomSWWarming) text = 'Saving for offline…';
   el.textContent = text;
   el.classList.toggle('busy', text !== 'Ready');
+  // The status view's live line mirrors the pill, verbatim.
+  const sv = $('statusViewLine');
+  if (sv) sv.textContent = text;
 }
 
 /* ═══════════════════════════════════════════════════════
@@ -2190,7 +2255,7 @@ function wireEvents() {
    The key lives in sessionStorage only (this tab).
    ═══════════════════════════════════════════════════════ */
 const VIEW_META = {
-  home:    { badge: 'Doom', count: '' },
+  status:  { badge: 'Doom', count: '' },
   doom:    { badge: 'Doom', count: '' },
   gmail:   { badge: 'Gmail', count: '' },
   browser: { badge: 'Browser', count: '' },
@@ -2357,29 +2422,29 @@ function renderSettingsHealth() {
 }
 
 function switchView(v) {
-  // v3.2: navigating to the status view (home) or re-rendering the chat
+  // v3.2: navigating to the status view or re-rendering the chat
   // no longer denies a pending approval — only leaving for a panel does.
-  if (approvalInlineNode && v !== 'doom' && v !== 'home') resolveApproval(false);
+  if (approvalInlineNode && v !== 'doom' && v !== 'status') resolveApproval(false);
   closeNotifPanel();
   state.view = v;
   document.querySelectorAll('.side-tab[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === v));
   document.querySelectorAll('.bottom-nav-btn').forEach(b => b.classList.toggle('active', b.dataset.nav === v));
   const isChat = v === 'doom';
-  const isHome = v === 'home';
-  $('homeView').classList.toggle('hidden', !isHome);
-  $('header').classList.toggle('hidden', isHome);
+  const isStatus = v === 'status';
+  $('statusView').classList.toggle('hidden', !isStatus);
+  $('header').classList.toggle('hidden', isStatus);
   $('scroll').classList.toggle('hidden', !isChat);
   $('doomPill').classList.toggle('hidden', v !== 'doom');
   $('headerBadge').classList.toggle('hidden', v === 'doom');
   $('composer-wrap').classList.toggle('hidden', !isChat);
   $('bottomNav').classList.toggle('hidden', !isChat);
-  $('panels').classList.toggle('hidden', isChat || isHome);
+  $('panels').classList.toggle('hidden', isChat || isStatus);
   ['gmail', 'browser', 'logins', 'settings'].forEach(p => $('panel-' + p).classList.toggle('hidden', v !== p));
   const meta = VIEW_META[v] || VIEW_META.doom;
   $('headerBadgeText').textContent = meta.badge;
   $('headerBadgeCount').textContent = meta.count;
   $('input').placeholder = 'Ask Doom…';
-  if (isHome) { updateNetStatus(); renderActivityList(); renderHomeApprovals(); }
+  if (isStatus) { updateNetStatus(); renderActivityList(); renderStatusApprovals(); }
   else if (v === 'doom') { markChatNotificationsRead(doomState.currentChatId); renderDoomSidebar(); renderDoomMessages(); updateDoomLiveStatus(); renderActivityList(); updateChatIndicators(); }
   else if (v === 'browser') { resetBrowserPanel(); }
   else if (v === 'logins') { refreshLoginList(); }
@@ -2484,6 +2549,7 @@ function renderDoomMessages() {
     if (msg.role === 'user') {
       const un = buildUserNode(msg.content, msg.image);
       if (msg.queued) appendQueuedBadge(un);
+      if (msg.interrupted) appendInterruptedBadge(un); // v3.3: sent but its answer was lost — will resume
       messagesEl.appendChild(un);
     } else if (msg.role === 'doom') {
       if (msg.agent) {
@@ -2561,6 +2627,22 @@ function browserStatusLabel(status, waitingForCode) {
   if (status === 'ended') return waitingForCode ? 'Ended — waiting for code' : 'Ended';
   return 'Working…';
 }
+/* v3.3 (I5): the worker's result text, persisted on the stored message
+   so a terminal card with no screenshot/steps can show what the job
+   actually found instead of the "will appear here" placeholder. */
+function persistBrowserJobResult(id, result) {
+  try {
+    for (const c of doomState.chats) {
+      for (const m of (c.messages || [])) {
+        if (m && m.browserJob && String(m.browserJob.jobId) === String(id)) {
+          m.browserJob.result = String(result || '');
+          saveDoomHistory();
+          return;
+        }
+      }
+    }
+  } catch (e) {}
+}
 function persistBrowserJobStatus(id, status, waitingForCode) {
   try {
     for (const c of doomState.chats) {
@@ -2601,6 +2683,21 @@ function renderInlineBrowserCard(card, st) {
     img.classList.remove('hidden');
     q('placeholder').style.display = 'none';
   }
+  // v3.3 (I5): a terminal job with no screenshot and no steps must not
+  // say "Browser will appear here while it works" — it never will; the
+  // job is over. Show the result text (the agent bubble below has the
+  // full answer) or an honest fallback. A running job keeps the
+  // placeholder.
+  const terminal = st.status === 'done' || st.status === 'failed' || st.status === 'ended';
+  const empty = !st.screenshot && !(st.steps || []).length;
+  if (terminal && empty) {
+    q('placeholder').textContent = st.result
+      ? collapseDoubledSeparators(String(st.result).slice(0, 280))
+      : (st.status === 'done' ? 'Done — no screenshot captured.' : 'Ended — no result came back.');
+    q('placeholder').style.display = '';
+  } else if (!st.screenshot) {
+    q('placeholder').textContent = 'Browser will appear here while it works';
+  }
   if (st.url) {
     card.dataset.url = st.url;
     q('open').disabled = false;
@@ -2637,6 +2734,11 @@ async function pollInlineBrowser(id) {
     st.pollErrors = 0;
     if (st.interrupted) { st.interrupted = false; persistInterruptedJob(id, false); }
     if (data.url) st.url = data.url;
+    // v3.3 (I5): keep the worker's result text for the terminal card.
+    if (typeof data.result === 'string' && data.result.trim()) {
+      st.result = data.result.trim().slice(0, 280);
+      if (st.result !== st._savedResult) { st._savedResult = st.result; persistBrowserJobResult(id, st.result); }
+    }
     if (Array.isArray(data.steps)) st.steps = data.steps.map(s => s.text);
     if (data.screenshot && data.screenshotSeq !== st.seenSeq) {
       st.seenSeq = data.screenshotSeq;
@@ -2722,6 +2824,9 @@ function startCodePendingLoop(jobId, site) {
   if (st && st.done) return; // already terminal — nothing to resume
   if (st) { st.codePending = true; st.waitingForCode = true; if (st.card) renderInlineBrowserCard(st.card, st); }
   codePendingLoops[id] = { timer: setInterval(() => pollCodePending(id), CODE_PENDING_POLL_MS), site: String(site || '') };
+  // v3.3: the pill says 'Waiting for code' for the whole wait — the
+  // phase covers the gap before the card's own poller picks it up.
+  setAgentPhase('waiting_code');
   updateDoomLiveStatus();
 }
 function stopCodePendingLoop(jobId) {
@@ -2732,6 +2837,8 @@ function stopCodePendingLoop(jobId) {
   delete codePendingLoops[id];
   const st = inlineBrowserState[id];
   if (st && st.codePending) { st.codePending = false; if (st.card) renderInlineBrowserCard(st.card, st); }
+  // v3.3: the wait is over — never leave 'Waiting for code' on the pill.
+  if (doomState.agentPhase === 'waiting_code') setAgentPhase(null);
   updateDoomLiveStatus();
 }
 async function pollCodePending(jobId) {
@@ -2831,6 +2938,10 @@ async function reprobeInterruptedJob(jobId) {
   }
   const status = (data && data.status) || '';
   const st = inlineBrowserState[jobId];
+  if (st && typeof data.result === 'string' && data.result.trim()) {
+    st.result = data.result.trim().slice(0, 280);
+    if (st.result !== st._savedResult) { st._savedResult = st.result; persistBrowserJobResult(jobId, st.result); }
+  }
   if (status === 'done' || status === 'running') {
     clearInterruptedJob(jobId);
     if (st && !st.done) {
@@ -2873,6 +2984,10 @@ async function reprobeInterruptedJob(jobId) {
 async function resumeInterruptedJobs() {
   if (!isOnline()) return;
   resumePanelBrowserJob();
+  // v3.3: sent-but-lost chat requests resume here too (same triggers:
+  // online / 30 s / boot / flush / unlock) — the outbox flush delivers
+  // them exactly once with their original requestId.
+  await resumeInterruptedChats();
   try {
     for (const c of doomState.chats) {
       for (const m of (c.messages || [])) {
@@ -2896,6 +3011,10 @@ async function probeInlineBrowser(id) {
     const data = await doomFetch('browser-status', { job: id });
     if (st.interrupted) { st.interrupted = false; persistInterruptedJob(id, false); }
     if (data.url) st.url = data.url;
+    if (typeof data.result === 'string' && data.result.trim()) {
+      st.result = data.result.trim().slice(0, 280);
+      if (st.result !== st._savedResult) { st._savedResult = st.result; persistBrowserJobResult(id, st.result); }
+    }
     if (Array.isArray(data.steps)) st.steps = data.steps.map(s => s.text);
     if (data.screenshot) st.screenshot = data.screenshot;
     const s = data.status || '';
@@ -3006,20 +3125,20 @@ function buildInlineBrowserCard(job, msgTs) {
   if (!st) {
     const persisted = job.status || '';
     const wasInterrupted = !!job.interrupted;
-    const runningState = () => ({ timer: null, seenSeq: 0, done: false, url: job.url || '', steps: [], screenshot: null, status: 'running', card: null, pollErrors: 0, probeRetried: false, startedAt: msgTs || 0, interrupted: wasInterrupted });
+    const runningState = () => ({ timer: null, seenSeq: 0, done: false, url: job.url || '', steps: [], screenshot: null, status: 'running', card: null, pollErrors: 0, probeRetried: false, startedAt: msgTs || 0, interrupted: wasInterrupted, result: job.result || '' });
     if (persisted === 'done') {
-      st = { timer: null, seenSeq: 0, done: true, url: job.url || '', steps: [], screenshot: null, status: 'done', card: null, waitingForCode: !!job.waitingForCode, startedAt: msgTs || 0 };
+      st = { timer: null, seenSeq: 0, done: true, url: job.url || '', steps: [], screenshot: null, status: 'done', card: null, waitingForCode: !!job.waitingForCode, startedAt: msgTs || 0, result: job.result || '' };
     } else if (persisted === 'failed') {
       // v3.2 (N6): a stored failure WITH the interrupted flag is not
       // terminal — the drop interrupted it, so it resumes like running.
       if (wasInterrupted) { st = runningState(); }
       else {
         const fresh = msgTs && (Date.now() - msgTs < 10 * 60 * 1000);
-        st = { timer: null, seenSeq: 0, done: true, url: job.url || '', steps: [], screenshot: null, status: fresh ? 'failed' : 'ended', card: null, waitingForCode: !!job.waitingForCode, startedAt: msgTs || 0 };
+        st = { timer: null, seenSeq: 0, done: true, url: job.url || '', steps: [], screenshot: null, status: fresh ? 'failed' : 'ended', card: null, waitingForCode: !!job.waitingForCode, startedAt: msgTs || 0, result: job.result || '' };
       }
     } else if (persisted === 'ended') {
       if (wasInterrupted) { st = runningState(); }
-      else { st = { timer: null, seenSeq: 0, done: true, url: job.url || '', steps: [], screenshot: null, status: 'ended', card: null, waitingForCode: !!job.waitingForCode, startedAt: msgTs || 0 }; }
+      else { st = { timer: null, seenSeq: 0, done: true, url: job.url || '', steps: [], screenshot: null, status: 'ended', card: null, waitingForCode: !!job.waitingForCode, startedAt: msgTs || 0, result: job.result || '' }; }
     } else {
       st = runningState();
     }
@@ -3525,6 +3644,106 @@ function isNetworkError(err) {
   const m = String((err && err.message) || err || '');
   return /failed to fetch|networkerror|network request failed|load failed|offline/i.test(m);
 }
+/* v3.3: a lost response is NOT a definitive failure. doomFetch throws
+   'HTTP 504' (or 502/500/503) when the gateway times out mid-flight —
+   the server may already have finished the turn. Treating that as a
+   dead message (the "⚠️ Doom failed: HTTP 504" bubble he saw 4 Dec
+   13:33) drops a sent request silently. A retryable error means "the
+   answer is unknown" — the request is marked interrupted and resumed
+   exactly once (below), never shown as failed. Definitive errors
+   (400 bad request, 401 wrong key) are NOT retryable: they keep the
+   failure bubble. */
+function isRetryableError(err) {
+  if (isNetworkError(err) || isBusyError(err)) return true;
+  return /HTTP 5\d\d|gateway|timeout|timed out|504|502|503/i.test(String((err && err.message) || err || ''));
+}
+
+/* ── v3.3: in-flight agent requests (sent-but-lost) ──
+   The outbox (v2) covers requests that never left the phone. The gap
+   it never covered: a request that WAS sent but whose response was
+   lost (offline mid-flight, gateway timeout — HTTP 504). That request
+   used to die with a "Doom failed" bubble and no retry.
+   Every agent turn now persists an in-flight record BEFORE the fetch
+   starts ({requestId, userMsgId, chatId, text, status}). The server
+   answers a repeated requestId from its stored result instead of
+   re-running the agent, so resuming is safe: the answer arrives once,
+   in place, even if the first attempt already finished server-side.
+   - success (any 200 outcome: answer, approval, login card, code
+     wait) → the record is removed; the turn's own flow owns recovery.
+   - retryable failure → the record is marked 'interrupted', the user
+     message gets an interrupted badge, and an outbox item with the
+     SAME requestId is queued (exactly-once via the outbox id).
+   - boot / online / 30 s check / flush / unlock → reconcileInflight
+     flips records left 'inflight' by a killed app to 'interrupted'
+     and re-creates any missing outbox item, then the normal flush
+     delivers them in FIFO order. */
+const DOOM_INFLIGHT_KEY = 'doom_inflight_v1';
+function loadInflight() {
+  try {
+    const a = JSON.parse(localStorage.getItem(DOOM_INFLIGHT_KEY) || '[]');
+    return Array.isArray(a) ? a : [];
+  } catch (e) { return []; }
+}
+function saveInflight(items) {
+  try { localStorage.setItem(DOOM_INFLIGHT_KEY, JSON.stringify(items)); } catch (e) {}
+}
+function markInflight(entry) {
+  const items = loadInflight().filter(i => i.userMsgId !== entry.userMsgId);
+  items.push(entry);
+  saveInflight(items);
+}
+function clearInflight(userMsgId) {
+  saveInflight(loadInflight().filter(i => i.userMsgId !== String(userMsgId)));
+}
+function updateInflightRequestId(userMsgId, requestId) {
+  const items = loadInflight();
+  const it = items.find(i => i.userMsgId === String(userMsgId));
+  if (it) { it.id = String(requestId); saveInflight(items); }
+}
+function appendInterruptedBadge(node) {
+  if (!node || node.querySelector('.interrupted-badge')) return;
+  try { node.style.flexWrap = 'wrap'; } catch (e) {}
+  const b = document.createElement('div');
+  b.className = 'interrupted-badge';
+  b.textContent = 'Interrupted — will resume when online';
+  node.appendChild(b);
+}
+/* v3.3: boot reconciliation. A record still 'inflight' means the app
+   died (or the tab closed) while the turn was in the air — it can
+   never complete now, so it becomes 'interrupted' and gets its outbox
+   item (re-created from the stored message when the queue lost it).
+   Called from boot(), after history loads. */
+function reconcileInflight() {
+  try {
+    const items = loadInflight();
+    if (!items.length) return;
+    let changed = false;
+    const outbox = loadOutbox();
+    for (const it of items) {
+      if (it.status === 'inflight') { it.status = 'interrupted'; changed = true; }
+      if (it.status === 'interrupted' && !outbox.some(o => o.id === 'q-' + it.userMsgId)) {
+        enqueueOutbox({ id: 'q-' + it.userMsgId, kind: 'doom-chat', chatId: it.chatId, userMsgId: it.userMsgId, text: it.text, requestId: it.id, createdAt: it.createdAt || Date.now() });
+      }
+    }
+    if (changed) saveInflight(items);
+  } catch (e) {}
+}
+/* v3.3: the chat arm of resumeInterruptedJobs. Interrupted requests
+   are delivered by the outbox flush (exactly-once, FIFO); this only
+   makes sure every interrupted record has its queue item, then flushes.
+   Unlock calls resumeInterruptedJobs, so a resume also happens there. */
+async function resumeInterruptedChats() {
+  if (!isOnline()) return;
+  try {
+    const items = loadInflight();
+    for (const it of items) {
+      if (it.status === 'interrupted' && !loadOutbox().some(o => o.id === 'q-' + it.userMsgId)) {
+        enqueueOutbox({ id: 'q-' + it.userMsgId, kind: 'doom-chat', chatId: it.chatId, userMsgId: it.userMsgId, text: it.text, requestId: it.id, createdAt: it.createdAt || Date.now() });
+      }
+    }
+  } catch (e) {}
+  flushOutbox();
+}
 function appendQueuedBadge(node) {
   if (!node || node.querySelector('.queued-badge')) return;
   try { node.style.flexWrap = 'wrap'; } catch (e) {}
@@ -3536,7 +3755,7 @@ function appendQueuedBadge(node) {
 function updateNetStatus() {
   const q = loadOutbox().length;
   const off = !isOnline();
-  const hs = $('homeStatus');
+  const hs = $('statusNetLine');
   const sw = (typeof window !== 'undefined' && window.__doomSW) || {};
   const swNotReady = !off && !q && sw.supported === true && !sw.cacheWarm;
   if (hs) {
@@ -3545,7 +3764,9 @@ function updateNetStatus() {
       ? (q ? 'Offline — ' + q + ' queued, will send when online' : 'Offline — messages will queue until you are back online')
       : (q ? q + ' queued — sending…' : (swNotReady ? 'Offline entry not ready yet — keep the app open online a moment' : ''));
   }
-  if (state.view === 'doom') renderActivityList();
+  // v3.3: the Activity list lives in the status view now, not only in
+  // the chat — refresh it whenever either is showing.
+  if (state.view === 'doom' || state.view === 'status') renderActivityList();
 }
 
 function loadActivity() {
@@ -3657,6 +3878,31 @@ function insertDoomReply(chat, userMsg, doomMsg) {
   return doomMsg;
 }
 
+/* v3.3 — live agent-phase poll. While a turn is in flight the
+   server reports what it is actually doing (thinking, opening the
+   browser, signing in, waiting for a code, reading/sending Gmail,
+   checking a login) under the turn's requestId; the poll copies the
+   latest phase into the pill about once a second. A poll failure
+   (server unreachable, cold instance) leaves the phase where it is —
+   'Thinking' — instead of inventing a label. */
+let agentProgressTimer = null;
+async function pollAgentProgress(requestId) {
+  if (!requestId) return;
+  try {
+    const data = await doomFetch('agent-progress', { requestId: String(requestId) });
+    if (data && data.phase && AGENT_PHASE_LABELS[data.phase]) setAgentPhase(data.phase);
+  } catch (e) { /* phase stays — never guess */ }
+}
+function startAgentProgressPoll(requestId) {
+  stopAgentProgressPoll();
+  if (!requestId) return;
+  pollAgentProgress(requestId);
+  agentProgressTimer = setInterval(() => pollAgentProgress(requestId), 1200);
+}
+function stopAgentProgressPoll() {
+  if (agentProgressTimer) { clearInterval(agentProgressTimer); agentProgressTimer = null; }
+}
+
 async function deliverDoomAgent(chat, text, userMsg, extra) {
   const idx = userMsg ? chat.messages.indexOf(userMsg) : -1;
   const before = idx >= 0 ? chat.messages.slice(0, idx) : chat.messages.slice(0, -1);
@@ -3665,9 +3911,36 @@ async function deliverDoomAgent(chat, text, userMsg, extra) {
     if (m.role === 'user') history.push({ role: 'user', content: m.content });
     else if (m.role === 'doom' && m.finalAnswer) history.push({ role: 'assistant', content: m.finalAnswer });
   });
-  const agentBody = { message: text, history: history.slice(-10) };
+  // v3.3: one stable id for this turn. The server returns the stored
+  // answer for a repeated id instead of re-running the agent, so a
+  // response lost mid-flight (HTTP 504) is resumed, never re-asked.
+  // The approval retry below is a NEW turn (new context: allowLogin),
+  // so it gets a fresh id.
+  const requestId = (extra && extra.requestId) || ('req-' + (userMsg ? userMsg.id : uid()));
+  if (userMsg) {
+    userMsg.requestId = requestId;
+    try { updateInflightRequestId(userMsg.id, requestId); } catch (e) {}
+  }
+  const agentBody = { message: text, history: history.slice(-10), requestId };
   if (extra && extra.allowLogin) agentBody.allowLogin = extra.allowLogin;
-  const data = await doomFetch('agent', agentBody);
+  // v3.3: the pill says what the turn is actually doing. 'Thinking'
+  // first; the progress poll replaces it with the server's live phase
+  // (Reading Gmail / Signing in / Waiting for code …) as the turn
+  // runs. If the poll can't reach the server, 'Thinking' stands —
+  // never bare 'Working'.
+  setAgentPhase('thinking');
+  startAgentProgressPoll(requestId);
+  let data;
+  try {
+    data = await doomFetch('agent', agentBody);
+  } finally {
+    stopAgentProgressPoll();
+  }
+  // The turn is done — the browser card / code-wait loop now owns the
+  // pill (step labels / 'Waiting for code'); a plain answer clears it.
+  if (data && data.codePending && data.codePending.jobId) setAgentPhase('waiting_code');
+  else if (data && data.browserJob && data.browserJob.jobId) setAgentPhase('opening_browser');
+  else setAgentPhase(null);
 
   // v3.2 (L3): this login is set to "Ask first" — the agent will not use
   // it without his OK. Ask once here; Allow re-sends the original command
@@ -3687,7 +3960,7 @@ async function deliverDoomAgent(chat, text, userMsg, extra) {
         { label: 'Login', text: 'Saved login — password stays encrypted' }
       ]
     });
-    if (ok) return deliverDoomAgent(chat, text, userMsg, { ...(extra || {}), allowLogin: site, _approvalAsked: true });
+    if (ok) return deliverDoomAgent(chat, text, userMsg, { ...(extra || {}), allowLogin: site, _approvalAsked: true, requestId: 'req-' + uid() });
     return insertDoomReply(chat, userMsg, denyMsg);
   }
 
@@ -3748,13 +4021,23 @@ async function deliverQueuedDoom(item) {
   if (!chat) throw new Error('Chat no longer exists');
   const userMsg = (chat.messages || []).find(m => m.id === item.userMsgId);
   if (!userMsg) throw new Error('Message no longer exists');
-  const doomMsg = await deliverDoomAgent(chat, item.text, userMsg);
-  userMsg.queued = false;
-  saveDoomHistory();
-  if (state.view === 'doom' && doomState.currentChatId === chat.id) renderDoomMessages();
-  renderDoomSidebar();
-  renderActivityList();
-  return doomMsg;
+  // v3.3: the queued re-send carries the ORIGINAL requestId, so the
+  // server answers from its stored result when the first attempt
+  // already finished — the agent never does the same work twice.
+  // The phase is cleared here (not left on the pill) once delivered.
+  try {
+    const doomMsg = await deliverDoomAgent(chat, item.text, userMsg, { requestId: item.requestId || ('req-' + userMsg.id) });
+    userMsg.queued = false;
+    userMsg.interrupted = false; // v3.3: the interrupted message got its answer
+    try { clearInflight(userMsg.id); } catch (e) {}
+    saveDoomHistory();
+    if (state.view === 'doom' && doomState.currentChatId === chat.id) renderDoomMessages();
+    renderDoomSidebar();
+    renderActivityList();
+    return doomMsg;
+  } finally {
+    setAgentPhase(null);
+  }
 }
 
 async function flushOutbox() {
@@ -3784,6 +4067,9 @@ async function flushOutbox() {
         if (isNetworkError(err) || isBusyError(err) || /Wrong owner key|COUNCIL_KEY/.test(msg)) break; // stay queued, retry later
         if (next.kind === 'browser-run' && /browser busy|browser_busy|429/.test(msg)) break; // v3.2: worker busy — stay queued, retry later
         dequeueOutbox(next.id); // real failure (e.g. bad address): drop it, don't retry forever
+        // v3.3: a definitively failed chat request leaves no in-flight
+        // record behind, or boot reconciliation would re-queue it.
+        if (next.kind === 'doom-chat' && next.userMsgId) { try { clearInflight(next.userMsgId); } catch (e) {} }
         toast('Queued item failed: ' + (err.message || 'error'), true);
       }
     }
@@ -3811,7 +4097,8 @@ async function startQueuedBrowserRun(item) {
   if (!started || !started.jobId) throw new Error('Browser did not start — worker v2 may not be deployed yet.');
   liveCardShow();
   $('browserRunBtn').disabled = true;
-  setStatus($('browserStatus'), 'Browser is working…');
+  setStatus($('browserStatus'), 'Opening browser…'); // v3.3: specific, not 'Browser is working…'
+  setAgentPhase('opening_browser'); // cleared by liveCardStop when the job ends
   liveBrowser = { jobId: started.jobId, timer: null, seenSteps: 0, seenSeq: 0, url: item.url || '', waitingCode: false, pollErrors: 0 };
   if (liveBrowser.url) $('browserOpenBtn').disabled = false;
   liveBrowser.timer = setInterval(pollBrowserStatus, 2000);
@@ -3857,10 +4144,12 @@ async function sendDoomMessage(rawText) {
   // Offline: queue it — nothing is lost, the UI stays usable, and the
   // message is sent automatically when the connection comes back.
   // (The AI work itself needs the network; only the message is queued.)
+  // v3.3: the queued item already carries its requestId, so the flush
+  // re-sends with the same id and the server dedupes if it already ran.
   if (!isOnline()) {
     userMsg.queued = true;
     saveDoomHistory();
-    enqueueOutbox({ id: 'q-' + userMsg.id, kind: 'doom-chat', chatId: chat.id, userMsgId: userMsg.id, text: text, image: userMsg.image, createdAt: Date.now() });
+    enqueueOutbox({ id: 'q-' + userMsg.id, kind: 'doom-chat', chatId: chat.id, userMsgId: userMsg.id, text: text, image: userMsg.image, requestId: 'req-' + userMsg.id, createdAt: Date.now() });
     appendQueuedBadge(userNode);
     toast('Offline — queued, will send when online');
     renderActivityList();
@@ -3874,8 +4163,16 @@ async function sendDoomMessage(rawText) {
   updateSendBtn();
   updateDoomLiveStatus();
 
+  // v3.3: persist the in-flight record BEFORE the fetch starts, so a
+  // response lost mid-flight (offline, HTTP 504) is resumed exactly
+  // once instead of dropped. The id is this turn's requestId.
+  const requestId = 'req-' + userMsg.id;
+  userMsg.requestId = requestId;
+  markInflight({ id: requestId, userMsgId: userMsg.id, chatId: chat.id, text: text, status: 'inflight', createdAt: Date.now() });
+
   try {
-    const doomMsg = await deliverDoomAgent(chat, text, userMsg);
+    const doomMsg = await deliverDoomAgent(chat, text, userMsg, { requestId });
+    clearInflight(userMsg.id); // any 200 outcome: the turn completed
     hideTyping();
     $('messages').appendChild(buildAgentNode(doomMsg));
     notify('Doom replied', plainSnippet(doomMsg.finalAnswer), 'doom-reply-' + userMsg.id, { view: 'doom', chatId: chat.id, kind: 'reply' });
@@ -3883,15 +4180,23 @@ async function sendDoomMessage(rawText) {
   } catch (err) {
     hideTyping();
     console.error('Doom send error:', err);
-    if (isNetworkError(err) || isBusyError(err)) {
-      // The connection dropped mid-send — or every AI provider is busy.
-      // Queue instead of failing; a busy provider never surfaces as a refusal.
+    if (isRetryableError(err)) {
+      // v3.3: the answer is UNKNOWN (dropped connection, gateway
+      // timeout, busy providers) — not a failure. Mark the request
+      // interrupted and queue the SAME requestId for exactly-once
+      // resume on reconnect. Never a "Doom failed" bubble for this.
       userMsg.queued = true;
+      userMsg.interrupted = true;
       saveDoomHistory();
-      enqueueOutbox({ id: 'q-' + userMsg.id, kind: 'doom-chat', chatId: chat.id, userMsgId: userMsg.id, text: text, image: userMsg.image, createdAt: Date.now() });
-      appendQueuedBadge(userNode);
-      toast(isBusyError(err) ? 'Doom is busy right now — queued, will send automatically' : 'Connection lost — queued, will send when online', true);
+      markInflight({ id: requestId, userMsgId: userMsg.id, chatId: chat.id, text: text, status: 'interrupted', createdAt: Date.now() });
+      enqueueOutbox({ id: 'q-' + userMsg.id, kind: 'doom-chat', chatId: chat.id, userMsgId: userMsg.id, text: text, image: userMsg.image, requestId: requestId, createdAt: Date.now() });
+      appendInterruptedBadge(userNode);
+      toast(isBusyError(err) ? 'Doom is busy right now — queued, will send automatically' : 'Connection lost — will resume automatically', true);
     } else {
+      // v3.3: a definitive failure (bad request, wrong key) is NOT
+      // resumed — the request is dead, so its in-flight record goes
+      // too, or boot reconciliation would re-queue it forever.
+      clearInflight(userMsg.id);
       toast(err.message || 'Doom failed. Please retry.', true);
       const failMsg = {
         role: 'doom',
@@ -3911,6 +4216,7 @@ async function sendDoomMessage(rawText) {
     }
   } finally {
     doomState.sending = false;
+    setAgentPhase(null); // v3.3: the turn is over — the browser card / code loop owns the pill now, if either is live
     updateSendBtn();
     renderDoomSidebar();
     updateDoomLiveStatus();
@@ -3996,7 +4302,8 @@ function resolveApproval(result) {
     approvalResolve = null;
     r(result);
   }
-  renderHomeApprovals();
+  renderStatusApprovals();
+  updateDoomLiveStatus(); // v3.3: the pill returns to the real state once the approval resolves
 }
 function closeApproval(result) {
   resolveApproval(result);
@@ -4019,17 +4326,17 @@ function reattachApprovalCard() {
 
 /* v3.2: the status view shows a pending approval FIRST (Muse Android
    rule) — Allow/Deny here resolve the same promise as the in-chat card. */
-function renderHomeApprovals() {
-  const box = $('homeApprovals');
+function renderStatusApprovals() {
+  const box = $('statusApprovals');
   if (!box) return;
   box.innerHTML = '';
   if (!approvalPendingOpts || !approvalResolve) { box.classList.add('hidden'); return; }
   box.classList.remove('hidden');
   const t = document.createElement('div');
-  t.className = 'home-appr-title';
+  t.className = 'status-appr-title';
   t.textContent = 'Needs approval — ' + (approvalPendingOpts.title || 'Allow Doom?');
   const row = document.createElement('div');
-  row.className = 'home-appr-row';
+  row.className = 'status-appr-row';
   const allow = document.createElement('button');
   allow.className = 'btn-allow'; allow.type = 'button'; allow.textContent = 'Allow';
   allow.addEventListener('click', () => resolveApproval(true));
@@ -4039,7 +4346,7 @@ function renderHomeApprovals() {
   row.appendChild(allow);
   row.appendChild(deny);
   const note = document.createElement('div');
-  note.className = 'home-appr-note';
+  note.className = 'status-appr-note';
   note.textContent = 'Decide here, or open the chat to see the full card.';
   box.appendChild(t);
   box.appendChild(row);
@@ -4104,8 +4411,9 @@ function askApproval(opts) {
     approvalPendingOpts = opts || {};
     approvalPendingId = 'appr-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e6).toString(36);
     approvalPendingById[approvalPendingId] = true;
-    renderHomeApprovals();
+    renderStatusApprovals();
     notifyApproval(approvalPendingOpts, approvalPendingId);
+    updateDoomLiveStatus(); // v3.3: the pill says Needs approval while one waits
     const inChat = state.view === 'doom';
     if (inChat) {
       reattachApprovalCard();
@@ -4161,27 +4469,34 @@ function renderMailList(items) {
 
 async function loadGmailUnread() {
   setStatus($('gmailStatus'), 'Loading unread mail…');
+  // v3.3: the pill says 'Reading Gmail' while this runs (it is hidden
+  // in the panel, but the phase is right if he switches back mid-read).
+  setAgentPhase('reading_gmail');
   try {
     const data = await doomFetch('gmail-unread', {});
     renderMailList(data.messages || []);
     setStatus($('gmailStatus'), (data.messages || []).length + ' unread message(s).', 'ok');
   } catch (e) { setStatus($('gmailStatus'), e.message, 'err'); }
+  finally { setAgentPhase(null); }
 }
 
 async function searchGmail() {
   const q = $('gmailSearchInput').value.trim();
   if (!q) { setStatus($('gmailStatus'), 'Type something to search.', 'err'); return; }
   setStatus($('gmailStatus'), 'Searching…');
+  setAgentPhase('reading_gmail'); // v3.3: Gmail search is a Gmail read
   try {
     const data = await doomFetch('gmail-search', { q });
     renderMailList(data.messages || []);
     setStatus($('gmailStatus'), (data.messages || []).length + ' result(s) for "' + q + '".', 'ok');
   } catch (e) { setStatus($('gmailStatus'), e.message, 'err'); }
+  finally { setAgentPhase(null); }
 }
 
 async function getGmailCode() {
   const site = $('gmailCodeInput').value.trim();
   setStatus($('gmailStatus'), 'Looking for the latest code…');
+  setAgentPhase('reading_gmail'); // v3.3: reading Gmail for the code
   try {
     const data = await doomFetch('gmail-code', { site });
     const box = $('gmailResults');
@@ -4208,6 +4523,7 @@ async function getGmailCode() {
       setStatus($('gmailStatus'), 'No verification code found in recent mail.', 'err');
     }
   } catch (e) { setStatus($('gmailStatus'), e.message, 'err'); }
+  finally { setAgentPhase(null); }
 }
 
 async function sendGmail() {
@@ -4234,6 +4550,7 @@ async function sendGmail() {
     return;
   }
   setStatus($('gmailStatus'), 'Sending…');
+  setAgentPhase('sending_email'); // v3.3: the pill says 'Sending email'
   try {
     await doomFetch('gmail-send', { to, subject, body, confirm: true });
     setStatus($('gmailStatus'), 'Sent to ' + to + '. ✓', 'ok');
@@ -4252,7 +4569,7 @@ async function sendGmail() {
     } else {
       setStatus($('gmailStatus'), e.message, 'err');
     }
-  }
+  } finally { setAgentPhase(null); }
 }
 
 /* Live browser run: start an async job, then poll for steps + screenshots.
@@ -4303,6 +4620,8 @@ function liveCardStop(statusText, ok) {
   $('browserRunBtn').disabled = false;
   try { localStorage.removeItem(DOOM_PANEL_BROWSER_KEY); } catch (e) {}
   if (liveBrowser) liveBrowser = null;
+  // v3.3: the panel job is over — never leave 'Opening browser' on the pill.
+  if (doomState.agentPhase === 'opening_browser') setAgentPhase(null);
   if (ok) setStatus($('browserStatus'), 'Done ✓', 'ok');
 }
 
@@ -4426,7 +4745,8 @@ async function runBrowser() {
   }
   $('browserRunBtn').disabled = true;
   $('browserResult').innerHTML = '';
-  setStatus($('browserStatus'), 'Browser is working…');
+  setStatus($('browserStatus'), 'Opening browser…'); // v3.3: specific, not 'Browser is working…'
+  setAgentPhase('opening_browser'); // cleared by liveCardStop when the job ends
   liveCardShow();
   try {
     const started = await doomFetch('browser-start', { url, instruction, loginSite, allowLogin: loginSite || '' });
@@ -4577,7 +4897,6 @@ function wireDoomPanels() {
     const m = $('moreMenu');
     if (m && !m.classList.contains('hidden') && !m.contains(e.target) && !$('moreBtn').contains(e.target)) m.classList.add('hidden');
   });
-  $('homeOrb').addEventListener('click', () => switchView('doom'));
   $('doomPill').addEventListener('click', openStatusView);
   $('doomPill').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openStatusView(); } });
   $('gmailUnreadBtn').addEventListener('click', loadGmailUnread);
@@ -4647,11 +4966,13 @@ function wireDoomPanels() {
   $('keyInput').addEventListener('keydown', e => { if (e.key === 'Enter') saveKeyFromGate(); });
 }
 
-/* v3.2 (B9/F1/F4): tapping the avatar pill opens the home/status view —
-   Activity list, with Approvals first when one is waiting (Muse Android
-   rule — renderHomeApprovals puts the pending approval on top). */
+/* v3.2 (B9/F1/F4) + v3.3: tapping the avatar pill opens the status
+   view — Activity list, with Approvals first when one is waiting
+   (Muse Android rule — renderStatusApprovals puts the pending
+   approval on top). v3.3: the status view is a panel, never a home
+   screen — it never becomes the landing view. */
 function openStatusView() {
-  switchView('home');
+  switchView('status');
 }
 
 function doomBoot() {
@@ -4684,7 +5005,7 @@ function doomBoot() {
    controlling / cacheWarm / cacheCheckedAt / version / lastError /
    attempts / bootErrors). No offline-AI claim anywhere: the AI work
    itself still needs the network; only entry + history are offline. */
-const DOOM_SW_VERSION = 'doom-v3-2';
+const DOOM_SW_VERSION = 'doom-v3-3';
 const DOOM_SW_URL = '/sw.js';
 const DOOM_SW_RETRY_MS = [0, 10000, 60000]; // attempts: immediate, 10s, 60s
 let doomSWRegistering = false;
@@ -4791,7 +5112,13 @@ function boot() {
   }
   wireEvents();
   doomBoot();
-  switchView('home');
+  // v3.3: records left 'inflight' by a killed app become 'interrupted'
+  // and get their queue item back — before the flush below delivers them.
+  reconcileInflight();
+  // v3.3: land DIRECTLY in the main chat, like Muse. No home screen,
+  // no icon to tap — the gate (fingerprint/key) is the only thing
+  // that ever stands between opening the app and the chat.
+  switchView('doom');
   autoGrow();
   updateSendBtn();
   updateNetStatus();

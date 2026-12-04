@@ -1131,6 +1131,9 @@ function emailConfirmed(history, to) {
    browserJob (set when open_browser starts a job, so the response
    can point the frontend at the live card). Never returns secrets. */
 async function agentToolCall(name, args, ctx) {
+  // v3.3: report the live phase for the dashboard pill. The caller
+  // passes ctx.progress; tools without one simply don't report.
+  const prog = (ctx && ctx.progress) || (() => {});
   if (name === 'open_browser') {
     let url = String((args && args.url) || '').trim();
     const instruction = String((args && args.instruction) || '').trim();
@@ -1171,6 +1174,9 @@ async function agentToolCall(name, args, ctx) {
         login = null;
       }
     }
+    // v3.3: the pill says what the browser is doing — signing in when
+    // a saved login rides along, opening otherwise.
+    prog(loginSite ? 'signing_in' : 'opening_browser');
     let jobId;
     try {
       jobId = await browserWorkerStart(url, instruction || 'Open this page and report what you see.', loginSite, login);
@@ -1197,6 +1203,7 @@ async function agentToolCall(name, args, ctx) {
     if (!last) return { jobId, url, status: 'running', steps: [] };
     const steps = Array.isArray(last.steps) ? last.steps.map(s => s.text) : [];
     if (last.status === 'waiting_code') {
+      prog('waiting_code'); // v3.3: the pill says 'Waiting for code'
       // First sighting of the code screen — the code email was sent
       // just before it appeared. Freshness floor for Gmail polls:
       // only a code emailed after this moment (minus a small margin)
@@ -1225,6 +1232,7 @@ async function agentToolCall(name, args, ctx) {
   if (name === 'ask_council') {
     const q = String((args && args.question) || '').trim();
     if (!q) return { error: 'question_required' };
+    prog('thinking'); // v3.3: the council only thinks
     if (ctx.deadline && Date.now() > ctx.deadline - 20000) {
       return { error: 'no_time', hint: 'Not enough time left in this turn for the council — answer from what is already known.' };
     }
@@ -1254,6 +1262,7 @@ async function agentToolCall(name, args, ctx) {
   if (name === 'wait_gmail_code') {
     const site = String((args && args.site) || '').trim();
     if (!site) return { error: 'site_required' };
+    prog('waiting_code'); // v3.3
     if (!gmailConfigured()) return { error: 'gmail_not_configured' };
     return await pollGmailCode(site, ctx.deadline, 30000, ctx.codeSinceMs || null);
   }
@@ -1263,6 +1272,7 @@ async function agentToolCall(name, args, ctx) {
      the job to done/failed. Generic: any site, any code login. The
      code goes only to the worker over HTTPS — never into the answer. */
   if (name === 'send_verification_code') {
+    prog('signing_in'); // v3.3: sending the code completes the sign-in
     const jobId = String((args && args.jobId) || '').trim();
     const code = String((args && args.code) || '').replace(/\D/g, '');
     if (!jobId || !/^\d{5,6}$/.test(code)) return { error: 'jobId_and_code_required' };
@@ -1276,6 +1286,7 @@ async function agentToolCall(name, args, ctx) {
   }
 
   if (name === 'read_gmail') {
+    prog('reading_gmail'); // v3.3
     if (!gmailConfigured()) return { error: 'gmail_not_configured' };
     const kind = String((args && args.kind) || 'unread');
     try {
@@ -1302,6 +1313,7 @@ async function agentToolCall(name, args, ctx) {
       return { error: 'not_confirmed', hint: 'The user has not confirmed this email yet. Show the draft (To, Subject, body) and ask "Shall I send this?" — then wait for their yes.' };
     }
     if (!gmailConfigured()) return { error: 'gmail_not_configured' };
+    prog('sending_email'); // v3.3
     try {
       const sent = await gmailSend(to, subject, text);
       return { ok: true, id: sent && sent.id ? sent.id : null, to, subject };
@@ -1311,6 +1323,7 @@ async function agentToolCall(name, args, ctx) {
   }
 
   if (name === 'check_login') {
+    prog('checking_login'); // v3.3
     const site = String((args && args.site) || '').trim();
     if (!site) return { error: 'site_required' };
     const login = await getLogin(site);
@@ -1809,13 +1822,129 @@ function loginFailAnswer(failedText, site, message) {
    the turn returns allProvidersBusy and the handler answers 503, so the
    dashboard queues the order instead of refusing. A raw provider error
    is never the answer. */
-async function runAgent(message, history, resumeCodeJob, allowLogin) {
+/* ── v3.3: agent progress + completed-result store ──
+   Two gaps this closes, both from the 4 Dec 13:33 screenshot:
+   (a) The pill said bare "Working" for a whole agent turn because the
+       dashboard could not see what the turn was doing (reading Gmail?
+       signing in? waiting for a code?). runAgent now records its live
+       phase under the turn's requestId; the dashboard polls
+       ?action=agent-progress while the turn runs.
+   (b) A response lost mid-flight (HTTP 504) killed the request even
+       though the server may already have finished it. A completed
+       turn is stored under its requestId; a repeat of the same id
+       returns the stored answer instead of re-running the agent.
+   Both stores are in-memory first (same warm instance = fast) with a
+   Firestore document as the durable cross-instance copy. Progress
+   writes are fire-and-forget (never slow the turn); the completed
+   result is awaited with a short race so a lost response still has
+   its answer stored in the common case. Progress docs expire after
+   120 s, results after 24 h. Nothing here holds a secret: the stored
+   result is exactly what the dashboard already receives. */
+const agentProgress = new Map(); // requestId -> {phase, at}
+const agentResults = new Map(); // requestId -> {out, at}
+const AGENT_PROGRESS_TTL_MS = 120000;
+const AGENT_RESULT_TTL_MS = 24 * 60 * 60 * 1000;
+function setAgentProgress(requestId, phase) {
+  if (!requestId || !phase) return;
+  agentProgress.set(String(requestId), { phase: String(phase), at: Date.now() });
+  // Durable copy for a poll that lands on another instance. Never
+  // awaited — a slow Firestore write must not slow the turn.
+  fsPatch(`anu_agent_progress/${encodeURIComponent(String(requestId))}`, { phase: String(phase), updatedAt: Date.now() }).catch(() => {});
+}
+function clearAgentProgress(requestId) {
+  if (!requestId) return;
+  agentProgress.delete(String(requestId));
+  fsDelete(`anu_agent_progress/${encodeURIComponent(String(requestId))}`).catch(() => {});
+}
+async function getAgentProgress(requestId) {
+  if (!requestId) return null;
+  const mem = agentProgress.get(String(requestId));
+  if (mem && Date.now() - mem.at < AGENT_PROGRESS_TTL_MS) return mem.phase;
+  try {
+    const doc = await fsGet(`anu_agent_progress/${encodeURIComponent(String(requestId))}`);
+    if (doc && doc.phase && doc.updatedAt && Date.now() - Number(doc.updatedAt) < AGENT_PROGRESS_TTL_MS) return String(doc.phase);
+  } catch (_e) {}
+  return null;
+}
+/* A result is cacheable when it is a finished turn: a final answer or
+   a resumable codePending state. needsApproval / needsLogin are NOT
+   finished (the user still has to act, and the approval retry is a
+   new turn with a fresh id) and allProvidersBusy must never be
+   cached (it would keep answering "busy" forever). */
+function isCacheableAgentResult(out) {
+  return !!(out && !out.needsApproval && !out.needsLogin && !out.allProvidersBusy);
+}
+async function storeAgentResult(requestId, out) {
+  if (!requestId || !isCacheableAgentResult(out)) return;
+  const rec = { out, at: Date.now() };
+  agentResults.set(String(requestId), rec);
+  const doc = {
+    answer: String(out.answer || ''),
+    browserJob: out.browserJob || null,
+    toolCalls: Array.isArray(out.toolCalls) ? out.toolCalls : [],
+    needsLogin: out.needsLogin || null,
+    codePending: out.codePending || null,
+    status: out.status || null,
+    steps: Array.isArray(out.steps) ? out.steps : [],
+    result: String(out.result || ''),
+    createdAt: Date.now()
+  };
+  // Awaited with a short race: the common case stores the answer
+  // before the response is sent, so a lost response can be resumed.
+  try {
+    await Promise.race([
+      fsPatch(`anu_agent_results/${encodeURIComponent(String(requestId))}`, doc),
+      new Promise(r => setTimeout(r, 1500))
+    ]);
+  } catch (_e) {}
+}
+async function getAgentResult(requestId) {
+  if (!requestId) return null;
+  const mem = agentResults.get(String(requestId));
+  if (mem && Date.now() - mem.at < AGENT_RESULT_TTL_MS) return mem.out;
+  try {
+    const doc = await fsGet(`anu_agent_results/${encodeURIComponent(String(requestId))}`);
+    if (doc && doc.createdAt && Date.now() - Number(doc.createdAt) < AGENT_RESULT_TTL_MS) {
+      const out = {
+        answer: String(doc.answer || ''),
+        browserJob: doc.browserJob || null,
+        toolCalls: Array.isArray(doc.toolCalls) ? doc.toolCalls : [],
+        needsLogin: doc.needsLogin || null,
+        codePending: doc.codePending || null,
+        status: doc.status || null,
+        steps: Array.isArray(doc.steps) ? doc.steps : [],
+        result: String(doc.result || '')
+      };
+      // Served once: the dashboard now has the answer, so the stored
+      // copy can go (a later repeat re-runs the agent instead of
+      // serving a stale answer). Best-effort.
+      agentResults.delete(String(requestId));
+      fsDelete(`anu_agent_results/${encodeURIComponent(String(requestId))}`).catch(() => {});
+      return out;
+    }
+  } catch (_e) {}
+  return null;
+}
+
+/* v3.3: thin wrapper — runAgentInner does the work; the wrapper only
+   owns the progress lifetime so every return path clears it. */
+async function runAgent(message, history, resumeCodeJob, allowLogin, requestId) {
+  const rid = String(requestId || '').trim().slice(0, 80) || null;
+  try {
+    return await runAgentInner(message, history, resumeCodeJob, allowLogin, rid);
+  } finally {
+    if (rid) clearAgentProgress(rid);
+  }
+}
+
+async function runAgentInner(message, history, resumeCodeJob, allowLogin, requestId) {
   const start = Date.now();
   const deadline = start + 44000;
   // RESUME a paused code login: the dashboard re-invokes the agent
   // with body.resumeCodeJob {jobId, site} while a code is pending.
   // No model call, no new browser job — just Gmail + the worker.
   if (resumeCodeJob && resumeCodeJob.jobId) {
+    prog('waiting_code'); // v3.3: resuming a code wait
     const rSite = String(resumeCodeJob.site || '').trim();
     if (!rSite) return { answer: agentFailAnswer(message), toolCalls: [], browserJob: null, needsLogin: null };
     const r = await resumeCodeLogin(String(resumeCodeJob.jobId), rSite, deadline, /[\u1200-\u137F]/.test(message));
@@ -1830,6 +1959,9 @@ async function runAgent(message, history, resumeCodeJob, allowLogin) {
     ...hist,
     { role: 'user', content: message }
   ];
+  // v3.3: live-phase reporter for the dashboard pill. Every branch
+  // below reports what it is about to do; the wrapper clears it.
+  const prog = (p) => { if (requestId) setAgentProgress(requestId, p); };
   const toolCalls = [];
   let browserJob = null;
   let needsLogin = null;
@@ -1877,6 +2009,7 @@ async function runAgent(message, history, resumeCodeJob, allowLogin) {
     // The API needs no login; a saved login only means the vault has
     // one for other uses.
     if (/log ?in|sign ?in/i.test(message)) {
+      prog('checking_login'); // v3.3
       const geminiLogin = await getLogin('gemini');
       toolCalls.push('check_login');
       if (!geminiLogin) {
@@ -1893,6 +2026,7 @@ async function runAgent(message, history, resumeCodeJob, allowLogin) {
     if (!question) {
       return { answer: /[\u1200-\u137F]/.test(message) ? 'Gemini ምን ልጠይቅ?' : 'What should I ask Gemini?', toolCalls, browserJob: null, needsLogin: null };
     }
+    prog('thinking'); // v3.3: asking Gemini directly
     const reply = await askGeminiApi(question);
     if (!reply) {
       return { answer: geminiBusyAnswer(message), toolCalls, browserJob: null, needsLogin: null };
@@ -1912,6 +2046,7 @@ async function runAgent(message, history, resumeCodeJob, allowLogin) {
   if (loginTarget) {
     const { site, url } = loginTarget;
     const am = /[\u1200-\u137F]/.test(message);
+    prog('checking_login'); // v3.3
     const gatedLogin = await getLoginGated(site, allowLogin);
     toolCalls.push('check_login');
     if (gatedLogin.needsApproval) {
@@ -1922,8 +2057,9 @@ async function runAgent(message, history, resumeCodeJob, allowLogin) {
       toolCalls.push('request_login');
       return { answer: needsLoginAnswer(site, message), toolCalls, browserJob: null, needsLogin: { site: normSite(site) } };
     }
-    const lctx = { history: hist, deadline, browserJob: null, allowLogin };
+    const lctx = { history: hist, deadline, browserJob: null, allowLogin, progress: prog };
     toolCalls.push('open_browser');
+    prog('signing_in'); // v3.3
     let lresult = await agentToolCall('open_browser', { instruction: message, url, loginSite: site }, lctx);
     if (lctx.browserJob) browserJob = lctx.browserJob;
     if (lctx.needsLogin || (lresult && lresult.needsLogin)) {
@@ -1943,6 +2079,7 @@ async function runAgent(message, history, resumeCodeJob, allowLogin) {
     if (lresult && lresult.status === 'waiting_code' && browserJob) {
       wentThroughCode = true;
       toolCalls.push('wait_gmail_code');
+      prog('waiting_code'); // v3.3
       const codeOut = await pollGmailCode(site, deadline, 90000, lctx.codeSinceMs || null);
       if (!codeOut || !codeOut.code) {
         // The code has NOT arrived yet — but the worker job is still
@@ -1955,6 +2092,7 @@ async function runAgent(message, history, resumeCodeJob, allowLogin) {
         return { answer: am ? 'Verification code እየጠበቅኩ ነው — code እንደደረሰ login እጨርሳለሁ።' : 'Waiting for the verification code — I’ll finish the login as soon as it arrives.', toolCalls, browserJob, needsLogin: null, codePending: { jobId: browserJob.jobId, site: normSite(site) } };
       }
       toolCalls.push('send_verification_code');
+      prog('signing_in'); // v3.3
       const sent = await browserWorkerSendCode(browserJob.jobId, codeOut.code);
       if (!sent.ok) {
         return { answer: am ? 'Code መላክ አልተሳካም — እንደገና ሞክር።' : 'Could not send the code to the browser — try again.', toolCalls, browserJob, needsLogin: null };
@@ -1999,6 +2137,7 @@ async function runAgent(message, history, resumeCodeJob, allowLogin) {
     const lCallId = 'call_login_' + Date.now().toString(36);
     messages.push({ role: 'assistant', content: '', tool_calls: [{ id: lCallId, type: 'function', function: { name: 'open_browser', arguments: JSON.stringify({ instruction: message, url, loginSite: site }) } }] });
     messages.push({ role: 'tool', tool_call_id: lCallId, content: JSON.stringify(lresult) });
+    prog('writing_reply'); // v3.3: summarising what the browser found
     const lfinal = await callAgentWithFallback(messages, null, 10000, deadline);
     if (lfinal.ok && lfinal.message.content) {
       return { answer: lfinal.message.content, toolCalls, browserJob, needsLogin: null };
@@ -2008,6 +2147,7 @@ async function runAgent(message, history, resumeCodeJob, allowLogin) {
 
   for (let round = 0; round < 3; round++) {
     if (Date.now() > start + 42000) break;
+    prog('thinking'); // v3.3
     const out = await callAgentWithFallback(messages, AGENT_TOOLS, 15000, deadline);
     if (!out.ok) {
       if (pendingCode) return codePendingAnswer();
@@ -2033,7 +2173,7 @@ async function runAgent(message, history, resumeCodeJob, allowLogin) {
       try { fnArgs = JSON.parse((tc.function && tc.function.arguments) || '{}'); } catch (_e) {}
       const toolName = (tc.function && tc.function.name) || '';
       toolCalls.push(toolName);
-      const ctx = { history: hist, deadline, browserJob, allowLogin };
+      const ctx = { history: hist, deadline, browserJob, allowLogin, progress: prog };
       const result = await agentToolCall(toolName, fnArgs, ctx);
       if (ctx.browserJob) browserJob = ctx.browserJob;
       if (toolName === 'open_browser' && result && result.status === 'waiting_code' && result.jobId) {
@@ -2065,6 +2205,7 @@ async function runAgent(message, history, resumeCodeJob, allowLogin) {
   // waiting on its code never ends here: it stays pending for resume.
   if (pendingCode) return codePendingAnswer();
   if (Date.now() < start + 48000) {
+    prog('writing_reply'); // v3.3: final answer from the tools' findings
     const final = await callAgentWithFallback(messages, null, 10000, deadline);
     if (final.ok && final.message.content) {
       return { answer: guardLoginClaim(final.message.content), toolCalls, browserJob, needsLogin: null };
@@ -2137,9 +2278,28 @@ export default async function handler(req, res) {
       const message = String(body.message || '').trim().slice(0, 4000);
       if (!message) return res.status(400).json({ error: 'message is required' });
       console.log('[Doom] agent:', clip(message, 80));
-      const out = await runAgent(message, body.history, body.resumeCodeJob || null, body.allowLogin || null);
+      // v3.3: a repeated requestId returns the stored answer instead of
+      // re-running the agent — the resume path for a response lost
+      // mid-flight (HTTP 504). The dashboard re-sends the same id.
+      const requestId = String(body.requestId || '').trim().slice(0, 80) || null;
+      if (requestId) {
+        const stored = await getAgentResult(requestId);
+        if (stored) return res.status(200).json(stored);
+      }
+      const out = await runAgent(message, body.history, body.resumeCodeJob || null, body.allowLogin || null, requestId);
       if (out && out.allProvidersBusy) return res.status(503).json({ error: 'all_providers_busy', answer: out.answer });
+      if (requestId) await storeAgentResult(requestId, out);
       return res.status(200).json(out);
+    }
+
+    /* ── agent-progress ── v3.3: the live phase of a running turn, for
+       the dashboard pill. {requestId} -> {phase} (null when unknown /
+       finished). Owner-locked like every other action. */
+    if (action === 'agent-progress') {
+      const requestId = String(body.requestId || '').trim().slice(0, 80);
+      if (!requestId) return res.status(400).json({ error: 'requestId is required' });
+      const phase = await getAgentProgress(requestId);
+      return res.status(200).json({ phase: phase || null });
     }
 
     /* ── gmail-unread ── */
@@ -2278,7 +2438,7 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: true, site });
     }
 
-    return res.status(400).json({ error: `Unknown action: ${action || '(none)'}. Use ?action=health|chat|agent|gmail-unread|gmail-code|gmail-search|gmail-send|browser|browser-start|browser-status|vault-save|vault-list|vault-forget|vault-permission` });
+    return res.status(400).json({ error: `Unknown action: ${action || '(none)'}. Use ?action=health|chat|agent|agent-progress|gmail-unread|gmail-code|gmail-search|gmail-send|browser|browser-start|browser-status|vault-save|vault-list|vault-forget|vault-permission` });
   } catch (e) {
     logErr(action || 'handler', e);
     return res.status(500).json({ error: e.message || 'Internal error' });
