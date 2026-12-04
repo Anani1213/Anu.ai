@@ -8,10 +8,19 @@
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/4.3.0/marked.min.js"></script>
+<!-- v3.5: NOTHING in <head> may block first paint. The 4 Dec black
+     screen was the page waiting on these CDN files over slow 4G before
+     painting anything. The font + highlight stylesheets load async
+     (media=print swap) and the scripts are deferred — boot() already
+     guards marked (typeof check) and renderMarkdown/decorateCode guard
+     marked/hljs with try/catch, so a slow or dead CDN degrades to plain
+     text, never to a black screen. -->
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"></noscript>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css"></noscript>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/marked/4.3.0/marked.min.js"></script>
 
 <style>
 :root{
@@ -1567,7 +1576,7 @@ input,textarea{ font-family:inherit; }
         <div class="settings-card">
           <div class="settings-row-static">
             <div class="settings-row-text">
-              <span class="settings-row-title">Doom · v3.4</span>
+              <span class="settings-row-title">Doom · v3.5</span>
               <span class="settings-row-sub">Owner: ananid668@gmail.com</span>
               <span class="settings-row-sub">Worker: https://anu-browser-worker-production.up.railway.app</span>
               <span class="settings-row-sub">Powered by Doom</span>
@@ -5588,7 +5597,7 @@ function doomBoot() {
    controlling / cacheWarm / cacheCheckedAt / version / lastError /
    attempts / bootErrors). No offline-AI claim anywhere: the AI work
    itself still needs the network; only entry + history are offline. */
-const DOOM_SW_VERSION = 'doom-v3-4';
+const DOOM_SW_VERSION = 'doom-v3-5';
 const DOOM_SW_URL = '/sw.js';
 const DOOM_SW_RETRY_MS = [0, 10000, 60000]; // attempts: immediate, 10s, 60s
 let doomSWRegistering = false;
