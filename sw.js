@@ -26,7 +26,7 @@
  * (only when the new cache is warm — see above).
  * Served as https://anu-ai.vercel.app/sw.js (repo root).
  */
-const SW_VERSION = 'doom-v3-3';
+const SW_VERSION = 'doom-v3-4';
 const CACHE_NAME = 'doom-shell-' + SW_VERSION;
 const SHELL_URL = '/council.html';
 

@@ -211,7 +211,7 @@ input,textarea{ font-family:inherit; }
 }
 .icon-btn{
   display:grid; place-items:center;
-  width:44px; height:44px; border-radius:11px;
+  width:44px; height:44px; border-radius:50%;
   background:transparent; border:1px solid transparent;
   color:var(--muted); cursor:pointer;
   transition:all .2s ease;
@@ -753,8 +753,8 @@ input,textarea{ font-family:inherit; }
   max-width:880px; margin:0 auto;
   background:#1F1F1F;
   border:1px solid #1F1F1F;
-  border-radius:14px;
-  padding:6px;
+  border-radius:22px;
+  padding:4px 6px;
   display:flex; align-items:flex-end; gap:4px;
   transition:border-color .25s;
 }
@@ -768,16 +768,17 @@ input,textarea{ font-family:inherit; }
   color:var(--crystal);
   font-size:16px; line-height:1.5;
   max-height:200px;
-  padding:8px 6px;
+  padding:6px 6px;
   overflow-y:auto;
 }
 #input::placeholder{ color:var(--dim2); }
 .composer-main{ flex:1; min-width:0; display:flex; flex-direction:column; }
 #attachBtn{
-  flex:0 0 auto; width:44px; height:44px; border:none;
+  flex:0 0 auto; width:36px; height:36px; border:none;
   background:transparent; color:#F5F5F5; cursor:pointer;
   display:grid; place-items:center; border-radius:50%;
   -webkit-tap-highlight-color:transparent;
+  margin:0 0 0 2px;
 }
 #attachBtn:active{ opacity:.6; }
 #attachBtn svg{ width:15px; height:15px; }
@@ -799,7 +800,7 @@ input,textarea{ font-family:inherit; }
   border:none;
   color:#FFFFFF;
   background:#4D0103;
-  margin:6px 0 6px 6px;
+  margin:0 0 0 6px;
   flex:0 0 auto;
   transition:opacity .2s ease;
 }
@@ -825,7 +826,7 @@ input,textarea{ font-family:inherit; }
   color:#8E8E93;
   -webkit-tap-highlight-color:transparent;
 }
-.bottom-nav-btn svg{ width:20px; height:20px; }
+.bottom-nav-btn svg{ width:21px; height:21px; }
 .bottom-nav-btn.active{ color:#F5F5F5; }
 .bottom-nav-btn:active{ opacity:.6; }
 
@@ -953,15 +954,15 @@ input,textarea{ font-family:inherit; }
 .field:focus{ border-color:#525252; }
 .field::placeholder{ color:var(--dim2); }
 .btn-primary{
-  padding:9px 18px; border-radius:12px; border:1px solid #3A3A3A;
+  padding:9px 18px; border-radius:999px; border:1px solid #3A3A3A;
   background:#262626;
   color:#FFFFFF; font-weight:700; font-size:13.5px;
-  transition:all .2s ease;
+  transition:background .2s ease;
 }
-.btn-primary:hover:not(:disabled){ transform:translateY(-1px); background:#333333; }
+.btn-primary:hover:not(:disabled){ background:#333333; }
 .btn-primary:disabled{ opacity:.4; cursor:not-allowed; }
 .btn-ghost{
-  padding:9px 16px; border-radius:12px;
+  padding:9px 16px; border-radius:999px;
   background:var(--surface-2); border:1px solid var(--line);
   color:var(--muted); font-weight:600; font-size:13.5px;
 }
@@ -1090,12 +1091,12 @@ input,textarea{ font-family:inherit; }
 }
 .approval-actions{ display:flex; flex-direction:column; gap:8px; }
 .btn-allow{
-  flex:none; width:100%; padding:9px 18px; border-radius:12px; border:none;
+  flex:none; width:100%; padding:9px 18px; border-radius:18px; border:none;
   background:#007FF6; color:#FFFFFF; font-weight:700; font-size:14px; cursor:pointer;
 }
 .btn-allow:hover{ background:#0069D1; }
 .btn-deny{
-  flex:none; width:100%; padding:9px 18px; border-radius:12px;
+  flex:none; width:100%; padding:9px 18px; border-radius:18px;
   background:#2B2C2E; border:1px solid #2B2C2E;
   color:#F5F5F5; font-weight:600; font-size:14px; cursor:pointer;
 }
@@ -1216,6 +1217,89 @@ input,textarea{ font-family:inherit; }
   font-size:11px; color:#E8A33D; text-align:right;
   margin-top:4px; padding-right:2px;
 }
+
+/* ── Doom v3.4 ──
+   Status view exit + tabs (Muse status screen, shot 38132): a back
+   control top-left, a segmented Activity / Approvals / Upcoming pill
+   (measured Muse: 331×51 CSS px, fully rounded, active segment a
+   darker pill), and the avatar itself as a way back (the pill-tap
+   again, since the pill is hidden while the status view is open).
+   Settings rows (Muse Connectors list, shot 38134: 50 CSS px rows,
+   28 CSS px icons, chevron) in Muse's Android order — see SPEC-v3.4.
+   Outbox-failed card: a queued item that could not send says WHY and
+   offers Retry / Remove instead of spinning "sending…" forever. */
+.status-topbar{
+  width:100%; max-width:480px;
+  display:flex; align-items:center; justify-content:flex-start;
+}
+.status-avatar{ cursor:pointer; }
+.status-tabs{
+  display:flex; width:100%; max-width:480px;
+  background:#1F1F1F; border:1px solid #2A2A2A; border-radius:999px;
+  padding:4px; gap:4px; margin-top:12px;
+}
+.status-tab{
+  flex:1; min-width:0; height:40px;
+  display:flex; align-items:center; justify-content:center; gap:6px;
+  border:none; border-radius:999px; background:transparent;
+  color:#8E8E93; font-size:13px; font-weight:700; font-family:inherit;
+  cursor:pointer; white-space:nowrap;
+}
+.status-tab svg{ width:18px; height:18px; flex:0 0 auto; }
+.status-tab.active{ background:#2B2C2E; color:#F5F5F5; }
+.status-tab:active{ opacity:.7; }
+#upcomingWrap{ width:100%; max-width:480px; }
+.status-empty{
+  font-size:13px; color:#8E8E93; text-align:center;
+  line-height:1.65; padding:18px 12px;
+}
+.outbox-failed{
+  width:100%; max-width:480px;
+  background:#1F1F1F; border:1px solid #2A2A2A; border-radius:16px;
+  padding:16px; margin-bottom:12px;
+}
+.outbox-failed__title{ font-size:14px; font-weight:700; color:#F5F5F5; line-height:1.5; }
+.outbox-failed__err{ margin-top:6px; font-size:12.5px; color:#F87171; line-height:1.5; word-break:break-word; }
+.outbox-failed__row{ display:flex; gap:8px; margin-top:12px; }
+.outbox-failed__row .btn-allow, .outbox-failed__row .btn-ghost{ flex:1; }
+/* Panel back control — Muse's circular back chevron, top-left. */
+.panel-back{ margin-bottom:12px; }
+/* Settings rows — Muse Android Settings: card groups of rows, the
+   only titled group "Your account". Row 52 CSS px, chevron right. */
+.settings-card{
+  background:#1F1F1F; border:1px solid #2A2A2A; border-radius:16px;
+  margin:0 0 12px; overflow:hidden;
+}
+.settings-row{
+  display:flex; align-items:center; gap:12px; width:100%;
+  padding:14px 16px; background:transparent; border:none;
+  border-bottom:1px solid #262626; color:#F5F5F5;
+  font-family:inherit; font-size:15px; text-align:left; cursor:pointer;
+}
+.settings-row:last-child{ border-bottom:none; }
+.settings-row:active{ background:#262626; }
+.settings-row.armed{ background:var(--danger); color:#FFFFFF; }
+.settings-row-static{
+  display:flex; align-items:center; gap:12px;
+  padding:14px 16px; border-bottom:1px solid #262626;
+}
+.settings-row-static:last-child{ border-bottom:none; }
+.settings-row-text{ flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
+.settings-row-title{ font-size:15px; font-weight:600; color:#F5F5F5; line-height:1.4; }
+.settings-row-sub{ font-size:12.5px; color:#8E8E93; line-height:1.5; word-break:break-word; }
+.settings-chev{ color:#8E8E93; font-size:18px; line-height:1; flex:0 0 auto; }
+/* App lock switch — Muse-style toggle (48×28 CSS px track). */
+.switch{
+  flex:0 0 auto; width:48px; height:28px; border-radius:999px;
+  background:#3A3A3C; border:none; position:relative; cursor:pointer;
+  padding:0; transition:background .2s ease;
+}
+.switch .switch-knob{
+  position:absolute; top:3px; left:3px; width:22px; height:22px;
+  border-radius:50%; background:#FFFFFF; transition:left .2s ease;
+}
+.switch.on{ background:#007FF6; }
+.switch.on .switch-knob{ left:23px; }
 </style>
 </head>
 <body>
@@ -1274,12 +1358,34 @@ input,textarea{ font-family:inherit; }
          (Muse status screen: avatar + name + status, Approvals
          first, then Activity). No orb, no tap-to-enter. -->
     <div id="statusView" class="hidden">
-      <div class="status-avatar"><img data-avatar alt="doom" /></div>
+      <div class="status-topbar">
+        <button class="icon-btn" id="statusBackBtn" type="button" title="Back to chat" aria-label="Back to chat">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
+      </div>
+      <button class="status-avatar" id="statusAvatarBtn" type="button" title="Back to chat" aria-label="Back to chat"><img data-avatar alt="doom" /></button>
       <div class="status-name">doom</div>
       <div class="status-line" id="statusViewLine">Ready</div>
       <div class="status-net hidden" id="statusNetLine"></div>
+      <div class="status-tabs" id="statusTabs" role="tablist" aria-label="Status">
+        <button class="status-tab active" id="statusTab-activity" type="button" role="tab" aria-label="Activity">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+          <span>Activity</span>
+        </button>
+        <button class="status-tab" id="statusTab-approvals" type="button" role="tab" aria-label="Approvals">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          <span>Approvals</span>
+        </button>
+        <button class="status-tab" id="statusTab-upcoming" type="button" role="tab" aria-label="Upcoming">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          <span>Upcoming</span>
+        </button>
+      </div>
       <div class="status-approvals hidden" id="statusApprovals"></div>
       <div id="activityWrap" class="hidden"></div>
+      <div id="upcomingWrap" class="hidden">
+        <div class="status-empty">No scheduled tasks in Doom — Doom runs when you ask it to.<br />Schedules made in the Muse app (like the noon push) live there, not in Doom.</div>
+      </div>
     </div>
 
     <header id="header">
@@ -1356,26 +1462,12 @@ input,textarea{ font-family:inherit; }
       <input type="file" id="imageInput" accept="image/*" hidden />
     </div>
 
-    <!-- Bottom nav — Muse-style: Doom Chat / Gmail / Browser / More (drawer). -->
-    <nav id="bottomNav" class="hidden" aria-label="Doom navigation">
-      <button class="bottom-nav-btn active" type="button" data-nav="doom" aria-label="Doom Chat" title="Doom Chat">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-      </button>
-      <button class="bottom-nav-btn" type="button" data-nav="gmail" aria-label="Gmail" title="Gmail">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
-      </button>
-      <button class="bottom-nav-btn" type="button" data-nav="browser" aria-label="Browser" title="Browser">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
-      </button>
-      <button class="bottom-nav-btn" type="button" data-nav="more" aria-label="More" title="More">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
-      </button>
-    </nav>
-
-    <!-- Doom panels: Gmail / Browser / Logins -->
     <div id="panels" class="hidden">
       <!-- Gmail -->
       <section class="panel" id="panel-gmail">
+        <button class="icon-btn panel-back" id="panelBackGmail" type="button" title="Back to chat" aria-label="Back to chat">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
         <h2>Gmail <span class="panel-sub">— ananid668@gmail.com</span></h2>
         <p class="panel-note">Read mail, find verification codes, search, and send — all through Doom. Sending always asks you to confirm first.</p>
         <div class="panel-row">
@@ -1403,6 +1495,9 @@ input,textarea{ font-family:inherit; }
 
       <!-- Browser -->
       <section class="panel hidden" id="panel-browser">
+        <button class="icon-btn panel-back" id="panelBackBrowser" type="button" title="Back to chat" aria-label="Back to chat">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
         <h2>Browser <span class="panel-sub">— Playwright worker</span></h2>
         <p class="panel-note">Doom opens a real browser and does the work. Google Search is blocked on the worker's IP — searches use Bing instead.</p>
         <input class="field" id="browserUrl" type="url" placeholder="URL (optional for searches) — https://…" autocomplete="off" />
@@ -1434,6 +1529,9 @@ input,textarea{ font-family:inherit; }
 
       <!-- Logins -->
       <section class="panel hidden" id="panel-logins">
+        <button class="icon-btn panel-back" id="panelBackLogins" type="button" title="Back to chat" aria-label="Back to chat">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
         <h2>Logins <span class="panel-sub">— encrypted vault</span></h2>
         <p class="panel-note">Passwords are AES-GCM encrypted on the server — never stored plain, never shown back. Only the site and email are listed.</p>
         <input class="field" id="loginSite" type="text" placeholder="Site (e.g. udacity, instagram)" autocomplete="off" />
@@ -1447,34 +1545,135 @@ input,textarea{ font-family:inherit; }
         <div class="result-list" id="loginResults"></div>
       </section>
 
-      <!-- Settings -->
+      <!-- Settings — Muse Android order (client-surfaces.md): Subscription
+           card on top, then Connectors, Wallet, Secure credentials store,
+           Permissions, Messaging channels, Devices, Confidential VM,
+           Notifications, Appearance, App lock, Set as default assistant,
+           Add to home screen, Data controls, Report an issue, Help &
+           support, Legal info, Accounts Center, Log out. Only rows with a
+           real Doom function are rendered, in that order — rows with no
+           Doom equivalent (Subscription, Connectors catalog, Wallet,
+           Messaging channels, Devices, Confidential VM, Appearance,
+           Default assistant, Add to home screen, Report an issue,
+           Help & support, Legal info, Accounts Center) are NOT faked;
+           they are listed in SPEC-v3.4. Doom's status card sits where
+           Muse's Subscription card sits. -->
       <section class="panel hidden" id="panel-settings">
+        <button class="icon-btn panel-back" id="panelBackSettings" type="button" title="Back to chat" aria-label="Back to chat">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
         <h2>Settings</h2>
         <p class="panel-note">Doom dashboard settings — for Anani only.</p>
-        <h3>Doom status</h3>
-        <div class="mail-item" id="settingsHealth">Checking Doom…</div>
-        <div class="mail-item" id="settingsOfflineEntry">Offline entry: checking…</div>
-        <h3>Notifications</h3>
-        <p class="panel-note">System notifications appear for Doom replies, browser jobs, Gmail codes, and queue flushes. The bell list above always works, even with system notifications off. Dismissing an approval notification does not count as Deny — the request stays pending in the chat.</p>
+        <div class="settings-card">
+          <div class="settings-row-static">
+            <div class="settings-row-text">
+              <span class="settings-row-title">Doom · v3.4</span>
+              <span class="settings-row-sub">Owner: ananid668@gmail.com</span>
+              <span class="settings-row-sub">Worker: https://anu-browser-worker-production.up.railway.app</span>
+              <span class="settings-row-sub">Powered by Doom</span>
+            </div>
+          </div>
+          <div class="settings-row-static">
+            <div class="settings-row-text">
+              <span class="settings-row-title">Doom status</span>
+              <span class="settings-row-sub" id="settingsHealth">Checking Doom…</span>
+            </div>
+          </div>
+          <div class="settings-row-static">
+            <div class="settings-row-text">
+              <span class="settings-row-title">Offline entry</span>
+              <span class="settings-row-sub" id="settingsOfflineEntry">Offline entry: checking…</span>
+            </div>
+          </div>
+        </div>
+        <div class="settings-card">
+          <button class="settings-row" id="settingsLoginsBtn" type="button">
+            <span class="settings-row-text">
+              <span class="settings-row-title">Secure credentials store</span>
+              <span class="settings-row-sub">Saved logins — encrypted vault</span>
+            </span>
+            <span class="settings-chev">›</span>
+          </button>
+          <button class="settings-row" id="settingsPermissionsBtn" type="button">
+            <span class="settings-row-text">
+              <span class="settings-row-title">Permissions</span>
+              <span class="settings-row-sub">Agent permissions · notifications</span>
+            </span>
+            <span class="settings-chev">›</span>
+          </button>
+          <button class="settings-row" id="settingsNotifBtn" type="button">
+            <span class="settings-row-text">
+              <span class="settings-row-title">Notifications</span>
+              <span class="settings-row-sub">Doom replies, browser jobs, Gmail codes, queue flushes</span>
+            </span>
+            <span class="settings-chev">›</span>
+          </button>
+          <div class="settings-row" role="group" aria-label="App lock">
+            <span class="settings-row-text">
+              <span class="settings-row-title">App lock</span>
+              <span class="settings-row-sub">Fingerprint lock when you leave the app</span>
+            </span>
+            <button class="switch on" id="appLockToggle" type="button" role="switch" aria-checked="true" aria-label="App lock"><span class="switch-knob"></span></button>
+          </div>
+        </div>
+        <div class="settings-card">
+          <button class="settings-row" id="settingsClearBtn" type="button">
+            <span class="settings-row-text">
+              <span class="settings-row-title">Data controls</span>
+              <span class="settings-row-sub">Clear all conversations on this device</span>
+            </span>
+            <span class="settings-chev">›</span>
+          </button>
+        </div>
+        <div class="settings-card">
+          <button class="settings-row" id="settingsLockBtn" type="button">
+            <span class="settings-row-text">
+              <span class="settings-row-title">Lock</span>
+              <span class="settings-row-sub">Forgets the owner key — fingerprint unlocks again</span>
+            </span>
+            <span class="settings-chev">›</span>
+          </button>
+        </div>
+        <p class="panel-note">System notifications appear for Doom replies, browser jobs, Gmail codes, and queue flushes. The bell list always works, even with system notifications off. Dismissing an approval notification does not count as Deny — the request stays pending in the chat.</p>
         <div id="settingsNotifDeniedHint" class="panel-note notif-denied-hint hidden">Notifications are off — enable them in Settings → Apps → Doom → Notifications.</div>
-        <h3>Account</h3>
-        <div class="mail-item">
-          <div class="mail-item__from">Doom · v3.3</div>
-          <div class="mail-item__meta">Owner: ananid668@gmail.com</div>
-          <div class="mail-item__snip">Worker: https://anu-browser-worker--ananid668.replit.app</div>
-          <div class="mail-item__snip">Powered by Doom</div>
-        </div>
-        <div class="panel-row">
-          <button class="btn-ghost" id="settingsLoginsBtn" type="button">Saved logins — encrypted vault</button>
-        </div>
-        <h3>Session</h3>
-        <div class="panel-row">
-          <button class="btn-primary" id="settingsLockBtn" type="button">Lock (forget owner key)</button>
-          <button class="btn-ghost" id="settingsClearBtn" type="button">Clear all conversations</button>
-        </div>
         <div class="panel-status" id="settingsStatus"></div>
       </section>
+
+      <!-- Permissions — Muse Settings > Permissions: the agent-permission
+           choice for each saved login (Automatic / Ask first), plus the
+           notification state. Approvals themselves are always asked in
+           the chat; nothing here grants a permission Doom does not have. -->
+      <section class="panel hidden" id="panel-permissions">
+        <button class="icon-btn panel-back" id="panelBackPermissions" type="button" title="Back to chat" aria-label="Back to chat">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
+        <h2>Permissions</h2>
+        <p class="panel-note">What Doom is allowed to do on your behalf. A login set to “Ask first” is asked before every sign-in — the password itself is never asked again.</p>
+        <h3>Saved logins — agent permission</h3>
+        <div class="result-list" id="permissionsLogins"><div class="login-row">Loading…</div></div>
+        <h3>Notifications</h3>
+        <div class="mail-item" id="permissionsNotif">Notifications: the bell list always works. System notifications appear when the app is allowed to show them.</div>
+        <div class="panel-status" id="permissionsStatus"></div>
+      </section>
     </div>
+
+    <!-- Bottom nav — Muse-style: Doom Chat / Gmail / Browser / More (drawer). -->
+    <nav id="bottomNav" class="hidden" aria-label="Doom navigation">
+      <button class="bottom-nav-btn active" type="button" data-nav="doom" aria-label="Doom Chat" title="Doom Chat">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+      </button>
+      <button class="bottom-nav-btn" type="button" data-nav="gmail" aria-label="Gmail" title="Gmail">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+      </button>
+      <button class="bottom-nav-btn" type="button" data-nav="browser" aria-label="Browser" title="Browser">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+      </button>
+      <button class="bottom-nav-btn" type="button" data-nav="more" aria-label="More" title="More">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+      </button>
+    </nav>
+
+    <!-- Doom panels: Gmail / Browser / Logins / Permissions / Settings -->
   </div>
 </div>
 
@@ -1657,11 +1856,17 @@ function openSidebar() {
   // so close both first — the drawer is the only thing open now.
   const mm = $('moreMenu'); if (mm) mm.classList.add('hidden');
   closeNotifPanel();
+  // v3.4: the drawer holds a history entry while open — Android back
+  // closes it instead of leaving the app.
+  doomTrackOverlay('sidebar');
 }
 function closeSidebar() {
   $('sidebar').classList.remove('open');
   const sc = $('scrim');
   if (sc) sc.classList.add('hidden');
+  // v3.4: the drawer held a history entry while open — consume it so
+  // a later Android back press does not try to close a closed drawer.
+  if (doomOverlayOpen === 'sidebar') doomUntrackOverlay();
 }
 
 /* ═══════════════════════════════════════════════════════
@@ -2260,7 +2465,8 @@ const VIEW_META = {
   gmail:   { badge: 'Gmail', count: '' },
   browser: { badge: 'Browser', count: '' },
   logins:  { badge: 'Logins', count: '' },
-  settings:{ badge: 'Settings', count: '' }
+  settings:{ badge: 'Settings', count: '' },
+  permissions:{ badge: 'Permissions', count: '' }
 };
 
 function doomKey() {
@@ -2298,6 +2504,8 @@ async function doomBioUnlock() {
     $('keyInput').value = '';
     setStatus($('keyStatus'), '');
     hideGate();
+    unlockDoomAppDone(); // v3.4: restore anything the app lock hid
+    rearmFailedOutbox(); // v3.4: unlocking is a new chance for items that gave up
     toast('Doom unlocked ✓');
     checkDoomHealth();
     resumeInterruptedJobs();
@@ -2318,6 +2526,91 @@ function doomBioRefreshGateBtn() {
     .then(() => bio.isCredentialsSaved({ server: DOOM_BIO_SERVER }))
     .then(s => btn.classList.toggle('hidden', !(s && s.isSaved)))
     .catch(() => btn.classList.add('hidden'));
+}
+
+/* ── Doom v3.4: App lock — fingerprint on every return ──
+   Muse's App lock (Android-only, Settings): the app locks when it
+   goes to the background and asks for the fingerprint again on every
+   return. Doom does the same with its existing machinery — no new
+   auth path: the owner key lives in the Android Keystore
+   (doomBioSaveKey), the fingerprint prompt is doomBioUnlock, and the
+   gate is the same overlay as first unlock. Default ON: he ordered
+   the app locked by fingerprint from the start (3 Dec), so
+   lock-on-return is the expected behaviour, not an opt-in extra.
+   - lockDoomApp() runs the moment the page hides (visibilitychange)
+     and on pagehide: the session key is forgotten and the gate is
+     shown SYNCHRONOUSLY while hidden, so the chat is already covered
+     before the app is foregrounded again — no flash of chat content.
+   - On return (visible again) the fingerprint prompt fires by itself,
+     exactly like first unlock. Cancelling it leaves the gate, with
+     manual key entry as the fallback.
+   - Only inside the Doom app (doomBio() present). In a plain browser
+     tab there is no biometric prompt to show, so tab switches do not
+     re-lock — that behaviour is unchanged there.
+   - Locking touches NOTHING else: history and the outbox are
+     localStorage and survive; flushOutbox pauses while locked (it
+     already refuses to run without a key) and resumes on unlock. */
+const DOOM_APPLOCK_KEY = 'doom_applock_v1';
+function isAppLockOn() {
+  try { return localStorage.getItem(DOOM_APPLOCK_KEY) !== '0'; } catch (e) { return true; }
+}
+function setAppLockOn(on) {
+  try { localStorage.setItem(DOOM_APPLOCK_KEY, on ? '1' : '0'); } catch (e) {}
+  syncAppLockToggle();
+}
+function syncAppLockToggle() {
+  const t = $('appLockToggle');
+  if (!t) return;
+  const on = isAppLockOn();
+  try { t.setAttribute('aria-checked', on ? 'true' : 'false'); } catch (e) {}
+  t.classList.toggle('on', on);
+}
+let doomLockedByApp = false;
+let approvalOverlayHiddenByLock = false;
+function lockDoomApp() {
+  if (!isAppLockOn()) return false;
+  if (!doomBio()) return false; // plain browser: no biometric prompt exists
+  if (!doomKey()) return false; // already locked / never unlocked
+  try { sessionStorage.removeItem(DOOM_KEY_STORE); } catch (e) {}
+  closeNotifPanel();
+  closeSidebar();
+  const mm = $('moreMenu');
+  if (mm) mm.classList.add('hidden');
+  // The approval modal sits ABOVE the gate (z-1001 vs z-1000): hide it
+  // while locked without resolving it — the request stays pending and
+  // the modal comes back on unlock. Never auto-deny an approval just
+  // because he switched apps.
+  const ov = $('approvalOverlay');
+  if (ov && !ov.classList.contains('hidden')) { ov.classList.add('hidden'); approvalOverlayHiddenByLock = true; }
+  doomLockedByApp = true;
+  showGate();
+  return true;
+}
+function unlockDoomAppDone() {
+  // A successful unlock restores anything the lock hid.
+  if (approvalOverlayHiddenByLock) {
+    approvalOverlayHiddenByLock = false;
+    if (approvalPendingOpts && approvalResolve) {
+      const ov = $('approvalOverlay');
+      if (ov) ov.classList.remove('hidden');
+    }
+  }
+}
+function wireAppLock() {
+  if (typeof document === 'undefined' || !document.addEventListener) return;
+  document.addEventListener('visibilitychange', () => {
+    try {
+      if (document.hidden) { lockDoomApp(); }
+      else if (doomLockedByApp) {
+        doomLockedByApp = false;
+        // v3.4: back in the foreground — fingerprint prompt, like boot.
+        if (doomBio()) setTimeout(() => { doomBioUnlock(); }, 300);
+      }
+    } catch (e) {}
+  });
+  if (typeof window !== 'undefined' && window.addEventListener) {
+    window.addEventListener('pagehide', () => { try { lockDoomApp(); } catch (e) {} });
+  }
 }
 
 function showGate(msg) {
@@ -2358,6 +2651,8 @@ function saveKeyFromGate() {
   $('keyInput').value = '';
   setStatus($('keyStatus'), '');
   hideGate();
+  unlockDoomAppDone(); // v3.4: restore anything the app lock hid
+  rearmFailedOutbox(); // v3.4: unlocking is a new chance for items that gave up
   toast('Doom unlocked ✓');
   checkDoomHealth();
   resumeInterruptedJobs();
@@ -2421,25 +2716,82 @@ function renderSettingsHealth() {
   if (src) el.textContent = src.textContent;
 }
 
+/* ── Doom v3.4: overlay history (Android system back) ──
+   An overlay (status view, any panel, the sidebar drawer, the approval
+   modal) holds ONE history entry while it is open, so the Android
+   back button closes it and returns to the main chat instead of
+   leaving the app. Only one overlay is ever open at a time, so one
+   entry is enough. doomTrackOverlay pushes the entry on open;
+   doomUntrackOverlay consumes it (history.back) when the overlay is
+   closed any other way, so the stack stays truthful; doomOnPopState
+   (the popstate handler) closes whatever overlay is open. The
+   doomIgnoringPop flag swallows the popstate that our own consume
+   produces — a genuine back press is never swallowed, because the
+   flag is only set around our own back() call. In a plain browser
+   without history (or the stub harness) every call is a safe no-op. */
+let doomOverlayOpen = null; // name of the overlay holding a history entry, or null
+let doomIgnoringPop = false;
+function doomTrackOverlay(name) {
+  if (typeof history === 'undefined' || !history || !history.pushState) return;
+  if (doomOverlayOpen === name) return;
+  if (doomOverlayOpen) doomUntrackOverlay();
+  doomOverlayOpen = name;
+  try { history.pushState({ doomOverlay: name }, ''); } catch (e) {}
+}
+function doomUntrackOverlay() {
+  if (!doomOverlayOpen) return;
+  doomOverlayOpen = null;
+  if (typeof history === 'undefined' || !history || !history.back) return;
+  try { doomIgnoringPop = true; history.back(); } catch (e) { doomIgnoringPop = false; }
+}
+function doomCloseOverlay(name) {
+  // The user pressed a close/back control on overlay `name`.
+  if (doomOverlayOpen === name) doomUntrackOverlay();
+  closeOverlayView(name);
+}
+function closeOverlayView(name) {
+  if (name === 'sidebar') { closeSidebar(); return; }
+  if (name === 'approval') { closeApproval(false); return; }
+  switchView('doom');
+}
+function doomOnPopState() {
+  if (doomIgnoringPop) { doomIgnoringPop = false; return; }
+  if (!doomOverlayOpen) return;
+  const n = doomOverlayOpen;
+  doomOverlayOpen = null;
+  closeOverlayView(n);
+}
+
 function switchView(v) {
   // v3.2: navigating to the status view or re-rendering the chat
   // no longer denies a pending approval — only leaving for a panel does.
   if (approvalInlineNode && v !== 'doom' && v !== 'status') resolveApproval(false);
+  // v3.4: leaving an overlay for a different view consumes its history
+  // entry (e.g. tapping an activity row from the status view) — the
+  // entry must not linger and eat a later Android back press.
+  if (doomOverlayOpen && doomOverlayOpen !== v) doomUntrackOverlay();
   closeNotifPanel();
   state.view = v;
+  // v3.4: an overlay (status view or panel) holds a history entry, so
+  // Android system back closes it instead of leaving the app.
+  if (v === 'status' || ['gmail', 'browser', 'logins', 'settings', 'permissions'].includes(v)) doomTrackOverlay(v);
   document.querySelectorAll('.side-tab[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === v));
   document.querySelectorAll('.bottom-nav-btn').forEach(b => b.classList.toggle('active', b.dataset.nav === v));
   const isChat = v === 'doom';
   const isStatus = v === 'status';
+  const isPanel = ['gmail', 'browser', 'logins', 'settings', 'permissions'].includes(v);
   $('statusView').classList.toggle('hidden', !isStatus);
   $('header').classList.toggle('hidden', isStatus);
   $('scroll').classList.toggle('hidden', !isChat);
   $('doomPill').classList.toggle('hidden', v !== 'doom');
   $('headerBadge').classList.toggle('hidden', v === 'doom');
   $('composer-wrap').classList.toggle('hidden', !isChat);
-  $('bottomNav').classList.toggle('hidden', !isChat);
+  // v3.4: the bottom nav stays visible in panels (Muse's tabs are
+  // always there) — it is the way back to the main chat from every
+  // panel. Only the full-screen status view hides it.
+  $('bottomNav').classList.toggle('hidden', !isChat && !isPanel);
   $('panels').classList.toggle('hidden', isChat || isStatus);
-  ['gmail', 'browser', 'logins', 'settings'].forEach(p => $('panel-' + p).classList.toggle('hidden', v !== p));
+  ['gmail', 'browser', 'logins', 'settings', 'permissions'].forEach(p => $('panel-' + p).classList.toggle('hidden', v !== p));
   const meta = VIEW_META[v] || VIEW_META.doom;
   $('headerBadgeText').textContent = meta.badge;
   $('headerBadgeCount').textContent = meta.count;
@@ -2448,7 +2800,8 @@ function switchView(v) {
   else if (v === 'doom') { markChatNotificationsRead(doomState.currentChatId); renderDoomSidebar(); renderDoomMessages(); updateDoomLiveStatus(); renderActivityList(); updateChatIndicators(); }
   else if (v === 'browser') { resetBrowserPanel(); }
   else if (v === 'logins') { refreshLoginList(); }
-  else if (v === 'settings') { renderSettingsHealth(); }
+  else if (v === 'settings') { renderSettingsHealth(); syncAppLockToggle(); }
+  else if (v === 'permissions') { renderPermissionsList(); }
   closeSidebar();
   updateSendBtn();
 }
@@ -3609,7 +3962,7 @@ function wireCapacitorNetwork() {
     net.addListener('networkStatusChange', st => {
       capacitorOnline = st.connected !== false;
       updateNetStatus();
-      if (capacitorOnline) { checkDoomHealth(); flushOutbox(); }
+      if (capacitorOnline) { checkDoomHealth(); flushOutbox({ rearm: true }); }
     });
   } catch (e) {}
 }
@@ -3625,10 +3978,54 @@ function saveOutbox(items) {
 function enqueueOutbox(item) {
   const items = loadOutbox();
   if (items.some(i => i.id === item.id)) return false;
+  // v3.4: every queued item carries its retry state from birth, so the
+  // status view can always say why it is still here.
+  if (item.attempts === undefined) item.attempts = 0;
+  if (item.failed === undefined) item.failed = false;
+  if (item.lastError === undefined) item.lastError = '';
   items.push(item); // FIFO: flush takes from the front, in order
   saveOutbox(items);
   updateNetStatus();
   return true;
+}
+/* v3.4: patch one queued item in place (attempts / failure / reason). */
+function updateOutboxItem(id, patch) {
+  const items = loadOutbox();
+  const it = items.find(i => i.id === id);
+  if (!it) return false;
+  Object.assign(it, patch);
+  saveOutbox(items);
+  return true;
+}
+/* v3.4: a failed item gets another chance when the situation genuinely
+   changes — connection back, app unlocked, fresh launch — but NOT on
+   the 30 s ticker, or the cap would mean nothing. */
+function rearmFailedOutbox() {
+  const items = loadOutbox();
+  let changed = false;
+  items.forEach(i => { if (i.failed) { i.failed = false; i.attempts = 0; i.lastError = ''; changed = true; } });
+  if (changed) saveOutbox(items);
+}
+/* v3.4: Remove a queued item for good. A removed chat request must not
+   come back: its in-flight record goes too, or boot reconciliation
+   would re-create the queue item — and its message stops saying it is
+   queued. History and everything else is untouched. */
+function removeOutboxItem(id) {
+  const items = loadOutbox();
+  const it = items.find(i => i.id === id);
+  if (it && it.kind === 'doom-chat' && it.userMsgId) {
+    try { clearInflight(it.userMsgId); } catch (e) {}
+    const chat = doomState.chats.find(c => c.id === it.chatId);
+    const m = chat && (chat.messages || []).find(x => x.id === it.userMsgId);
+    if (m) { m.queued = false; m.interrupted = false; }
+    saveDoomHistory();
+  }
+  dequeueOutbox(id);
+  if (state.view === 'doom') renderDoomMessages();
+  renderDoomSidebar();
+  renderActivityList();
+  updateNetStatus();
+  updateDoomLiveStatus();
 }
 function dequeueOutbox(id) {
   saveOutbox(loadOutbox().filter(i => i.id !== id));
@@ -3753,20 +4150,39 @@ function appendQueuedBadge(node) {
   node.appendChild(b);
 }
 function updateNetStatus() {
-  const q = loadOutbox().length;
+  const items = loadOutbox();
+  const q = items.length;
+  const failed = items.filter(i => i.failed);
   const off = !isOnline();
   const hs = $('statusNetLine');
   const sw = (typeof window !== 'undefined' && window.__doomSW) || {};
   const swNotReady = !off && !q && sw.supported === true && !sw.cacheWarm;
   if (hs) {
     hs.classList.toggle('hidden', !off && !q && !swNotReady);
+    // v3.4: the line says what is actually happening. "Sending…" only
+    // while a flush is running — a queued item sitting between retries
+    // says "waiting", and one that gave up names its reason.
     hs.textContent = off
       ? (q ? 'Offline — ' + q + ' queued, will send when online' : 'Offline — messages will queue until you are back online')
-      : (q ? q + ' queued — sending…' : (swNotReady ? 'Offline entry not ready yet — keep the app open online a moment' : ''));
+      : (failed.length ? q + ' queued — ' + failed.length + ' couldn’t send: ' + shortOutboxError(failed[0])
+        : (q ? (outboxFlushing ? q + ' queued — sending…' : q + ' queued — waiting to send…')
+        : (swNotReady ? 'Offline entry not ready yet — keep the app open online a moment' : '')));
   }
   // v3.3: the Activity list lives in the status view now, not only in
   // the chat — refresh it whenever either is showing.
   if (state.view === 'doom' || state.view === 'status') renderActivityList();
+}
+/* v3.4: short, human reason a queued item could not send. */
+function shortOutboxError(it) {
+  const m = String((it && it.lastError) || 'couldn’t send');
+  return m.length > 60 ? m.slice(0, 60) + '…' : m;
+}
+function outboxLabel(it) {
+  if (!it) return 'Queued item';
+  if (it.kind === 'doom-chat') return 'Chat message' + (it.text ? ' — ' + String(it.text).slice(0, 40) : '');
+  if (it.kind === 'gmail-send') return 'Email to ' + (it.to || '');
+  if (it.kind === 'browser-run') return 'Browser job' + (it.url ? ' — ' + String(it.url).slice(0, 40) : '');
+  return 'Queued item';
 }
 
 function loadActivity() {
@@ -3816,8 +4232,40 @@ function renderActivityList() {
   const queued = loadOutbox().length;
   const offline = !isOnline();
   wrap.innerHTML = '';
-  if (!top.length && !queued && !offline) { wrap.classList.add('hidden'); return; }
-  wrap.classList.remove('hidden');
+  // v3.4: the list belongs to the Activity tab only — renderActivityList
+  // is also called while other tabs/views are showing, and must not
+  // un-hide it there. (The queue state itself lives in the status line
+  // above the tabs — the old .act-net bar duplicated it word for word,
+  // which is the double "1 queued — sending…" he screenshotted.)
+  const showList = statusTab === 'activity' && (top.length || queued || offline);
+  wrap.classList.toggle('hidden', !showList);
+  if (!showList) return;
+  // v3.4: a queued item that gave up says WHY here, with Retry /
+  // Remove — it never spins "sending…" forever with no explanation.
+  loadOutbox().filter(i => i.failed).forEach(it => {
+    const card = document.createElement('div');
+    card.className = 'outbox-failed';
+    const t = document.createElement('div');
+    t.className = 'outbox-failed__title';
+    t.textContent = 'Couldn’t send — ' + outboxLabel(it);
+    const e = document.createElement('div');
+    e.className = 'outbox-failed__err';
+    e.textContent = shortOutboxError(it);
+    const row = document.createElement('div');
+    row.className = 'outbox-failed__row';
+    const retry = document.createElement('button');
+    retry.className = 'btn-allow'; retry.type = 'button'; retry.textContent = 'Retry';
+    retry.addEventListener('click', () => { updateOutboxItem(it.id, { failed: false, attempts: 0, lastError: '' }); flushOutbox(); });
+    const remove = document.createElement('button');
+    remove.className = 'btn-ghost'; remove.type = 'button'; remove.textContent = 'Remove';
+    remove.addEventListener('click', () => removeOutboxItem(it.id));
+    row.appendChild(retry);
+    row.appendChild(remove);
+    card.appendChild(t);
+    card.appendChild(e);
+    card.appendChild(row);
+    wrap.appendChild(card);
+  });
   const startOfToday = (() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); })();
   const todayItems = top.filter(it => (it.at || 0) >= startOfToday);
   const olderItems = top.filter(it => (it.at || 0) < startOfToday);
@@ -3827,14 +4275,6 @@ function renderActivityList() {
     h.textContent = text;
     wrap.appendChild(h);
   };
-  if (offline || queued) {
-    const net = document.createElement('div');
-    net.className = 'act-net';
-    net.textContent = offline
-      ? (queued ? 'Offline — ' + queued + ' queued, will send when online.' : 'Offline — new messages will queue until you are back online.')
-      : queued + ' queued — sending…';
-    wrap.appendChild(net);
-  }
   const appendActRows = (list) => {
     list.forEach(it => {
       const row = document.createElement('button');
@@ -4040,17 +4480,24 @@ async function deliverQueuedDoom(item) {
   }
 }
 
-async function flushOutbox() {
+/* v3.4: the most an item is retried before it stops and says why.
+   A 'browser busy' wait is not a failed attempt — the live job is
+   still running, so the queued run just waits for it. */
+const MAX_OUTBOX_ATTEMPTS = 5;
+async function flushOutbox(opts) {
+  const rearm = !!(opts && opts.rearm);
   if (outboxFlushing) return;
   if (!isOnline()) return;
   if (!doomKey()) return; // not unlocked yet — keep everything queued
-  if (!loadOutbox().length) return;
+  if (rearm) rearmFailedOutbox();
+  const sendable = loadOutbox().filter(i => !i.failed);
+  if (!sendable.length) { updateNetStatus(); return; }
   outboxFlushing = true;
   let flushedCount = 0;
   let firstFlushedChatId = null; // v3.2: the Queue-sent note lights that chat's sidebar dot
   try {
     for (;;) {
-      const next = loadOutbox()[0];
+      const next = loadOutbox().find(i => !i.failed);
       if (!next) break;
       if (!isOnline()) break;
       try {
@@ -4064,8 +4511,19 @@ async function flushOutbox() {
         if (next.kind === 'gmail-send') logActivity('gmail', 'Sent email to ' + next.to, 'queued while offline');
       } catch (err) {
         const msg = String((err && err.message) || '');
-        if (isNetworkError(err) || isBusyError(err) || /Wrong owner key|COUNCIL_KEY/.test(msg)) break; // stay queued, retry later
         if (next.kind === 'browser-run' && /browser busy|browser_busy|429/.test(msg)) break; // v3.2: worker busy — stay queued, retry later
+        // v3.4: a retryable failure (network, busy providers, HTTP 5xx
+        // — the 504 the flush used to DROP as "failed") stays queued,
+        // but its attempt is counted and its reason recorded. After
+        // MAX_OUTBOX_ATTEMPTS it stops auto-retrying and the status
+        // view shows the reason with Retry / Remove. It never spins
+        // "sending…" forever, and it is never dropped silently.
+        if (isRetryableError(err) || /Wrong owner key|COUNCIL_KEY/.test(msg)) {
+          const attempts = (next.attempts || 0) + 1;
+          updateOutboxItem(next.id, { attempts: attempts, lastError: msg.slice(0, 120), lastAttemptAt: Date.now(), failed: attempts >= MAX_OUTBOX_ATTEMPTS });
+          if (attempts >= MAX_OUTBOX_ATTEMPTS) toast('Queued item couldn’t send: ' + msg.slice(0, 80) + ' — Retry or Remove it from the status view.', true);
+          break;
+        }
         dequeueOutbox(next.id); // real failure (e.g. bad address): drop it, don't retry forever
         // v3.3: a definitively failed chat request leaves no in-flight
         // record behind, or boot reconciliation would re-queue it.
@@ -4289,6 +4747,10 @@ function buildApprovalCard(opts) {
   return { card, allowBtn, denyBtn };
 }
 function resolveApproval(result) {
+  // v3.4: the approval modal held a history entry while open — consume
+  // it, so a later Android back press does not deny an already-decided
+  // request.
+  if (doomOverlayOpen === 'approval') doomUntrackOverlay();
   approvalPendingOpts = null;
   if (approvalPendingId) { try { delete approvalPendingById[approvalPendingId]; } catch (e) {} approvalPendingId = null; }
   if (approvalInlineNode) {
@@ -4325,13 +4787,22 @@ function reattachApprovalCard() {
 }
 
 /* v3.2: the status view shows a pending approval FIRST (Muse Android
-   rule) — Allow/Deny here resolve the same promise as the in-chat card. */
+   rule) — Allow/Deny here resolve the same promise as the in-chat card.
+   v3.4: the approvals live in their own tab now. With nothing waiting
+   the tab says so honestly instead of hiding; an approval arriving
+   while the status view is open takes the Approvals tab. */
 function renderStatusApprovals() {
   const box = $('statusApprovals');
   if (!box) return;
   box.innerHTML = '';
-  if (!approvalPendingOpts || !approvalResolve) { box.classList.add('hidden'); return; }
-  box.classList.remove('hidden');
+  if (!approvalPendingOpts || !approvalResolve) {
+    const e = document.createElement('div');
+    e.className = 'status-empty';
+    e.textContent = 'No approvals waiting.';
+    box.appendChild(e);
+    box.classList.toggle('hidden', statusTab !== 'approvals');
+    return;
+  }
   const t = document.createElement('div');
   t.className = 'status-appr-title';
   t.textContent = 'Needs approval — ' + (approvalPendingOpts.title || 'Allow Doom?');
@@ -4351,6 +4822,8 @@ function renderStatusApprovals() {
   box.appendChild(t);
   box.appendChild(row);
   box.appendChild(note);
+  box.classList.toggle('hidden', statusTab !== 'approvals');
+  if (state.view === 'status' && statusTab !== 'approvals') setStatusTab('approvals');
 }
 
 /* v3.2 (J3): approval notifications carry Allow / Deny actions.
@@ -4438,6 +4911,7 @@ function askApproval(opts) {
         box.appendChild(row);
       });
       $('approvalOverlay').classList.remove('hidden');
+      doomTrackOverlay('approval'); // v3.4: Android back denies (like tap-outside / Escape)
     }
   });
 }
@@ -4855,6 +5329,67 @@ async function refreshLoginList() {
   }
 }
 
+/* v3.4: Settings > Permissions — the same per-login Agent choice as
+   the vault list (Automatic / Ask first), rendered in the Permissions
+   panel so the Settings row opens something real. Tapping the choice
+   patches the vault permission and re-renders both lists. */
+async function renderPermissionsList() {
+  const box = $('permissionsLogins');
+  if (!box) return;
+  try {
+    const data = await doomFetch('vault-list', {});
+    box.innerHTML = '';
+    const logins = data.logins || [];
+    if (!logins.length) {
+      box.innerHTML = '<div class="login-row">No saved logins yet.</div>';
+    } else {
+      logins.forEach(l => {
+        const row = document.createElement('div');
+        row.className = 'login-row';
+        const site = document.createElement('span');
+        site.className = 'lr-site';
+        site.textContent = l.site;
+        const em = document.createElement('span');
+        em.className = 'lr-email';
+        em.textContent = l.email || '';
+        const autoBtn = document.createElement('button');
+        autoBtn.className = 'login-auto-btn';
+        autoBtn.type = 'button';
+        const auto = l.auto !== false;
+        autoBtn.textContent = auto ? 'Agent: Automatic' : 'Agent: Ask first';
+        autoBtn.addEventListener('click', async () => {
+          try {
+            await doomFetch('vault-permission', { site: l.site, auto: !auto });
+            setStatus($('permissionsStatus'), l.site + ': the agent will ' + (!auto ? 'use this login automatically.' : 'ask first before signing in.'), 'ok');
+            renderPermissionsList();
+            refreshLoginList();
+          } catch (e) { setStatus($('permissionsStatus'), e.message, 'err'); }
+        });
+        row.appendChild(site);
+        row.appendChild(em);
+        row.appendChild(autoBtn);
+        box.appendChild(row);
+      });
+    }
+  } catch (e) {
+    box.innerHTML = '';
+    setStatus($('permissionsStatus'), e.message, 'err');
+  }
+  // Notification state, honestly: the in-app list always works; the
+  // system permission is the phone's, not Doom's to toggle.
+  const n = $('permissionsNotif');
+  if (n) {
+    const ln = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.LocalNotifications;
+    if (ln && ln.checkPermissions) {
+      ln.checkPermissions().then(r => {
+        n.textContent = 'Notifications: ' + ((r && r.display === 'granted')
+          ? 'system notifications are on — Doom replies, browser jobs, Gmail codes and queue flushes notify.'
+          : 'system notifications are off — the bell list in Doom still works.');
+      }).catch(() => {});
+    }
+  }
+}
+
 /* v3.1b Muse sidebar tabs. Main chat (data-view) opens Doom Chat — the
    working view. Tabs with no Doom equivalent carry data-inert and are
    visibly inert (muted, .inert): tapping one only says so in a toast,
@@ -4875,6 +5410,25 @@ function wireDoomPanels() {
   $('sideSettingsBtn').addEventListener('click', () => switchView('settings'));
   $('sideSearchBtn').addEventListener('click', () => toast("Search isn't part of Doom."));
   $('settingsLoginsBtn').addEventListener('click', () => switchView('logins'));
+  $('settingsPermissionsBtn').addEventListener('click', () => switchView('permissions'));
+  $('settingsNotifBtn').addEventListener('click', () => { switchView('doom'); openNotifPanel(); });
+  // v3.4: App lock toggle — ON by default; OFF means the app stays open
+  // on return, ON means fingerprint again on every return.
+  $('appLockToggle').addEventListener('click', () => {
+    const next = !isAppLockOn();
+    setAppLockOn(next);
+    toast(next ? 'App lock on — Doom will ask for your fingerprint when you come back.' : 'App lock off — Doom will stay open when you come back.');
+  });
+  // v3.4: every panel has a back control; the status view has three
+  // (back button, avatar, Escape) plus Android system back.
+  $('statusBackBtn').addEventListener('click', closeStatusView);
+  $('statusAvatarBtn').addEventListener('click', closeStatusView);
+  ['activity', 'approvals', 'upcoming'].forEach(t => {
+    $('statusTab-' + t).addEventListener('click', () => setStatusTab(t));
+  });
+  [['panelBackGmail', 'gmail'], ['panelBackBrowser', 'browser'], ['panelBackLogins', 'logins'], ['panelBackSettings', 'settings'], ['panelBackPermissions', 'permissions']].forEach(([id, view]) => {
+    $(id).addEventListener('click', () => doomCloseOverlay(view));
+  });
   document.querySelectorAll('.bottom-nav-btn').forEach(b => b.addEventListener('click', () => {
     if (b.dataset.nav === 'more') { openSidebar(); return; }
     switchView(b.dataset.nav);
@@ -4959,20 +5513,49 @@ function wireDoomPanels() {
     if (e.target === $('approvalOverlay')) closeApproval(false);
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && (!$('approvalOverlay').classList.contains('hidden') || approvalInlineNode)) closeApproval(false);
+    if (e.key !== 'Escape') return;
+    if (!$('approvalOverlay').classList.contains('hidden') || approvalInlineNode) { closeApproval(false); return; }
+    // v3.4: Escape closes the topmost overlay — status view, panel, drawer.
+    if (state.view === 'status') { closeStatusView(); return; }
+    if (['gmail', 'browser', 'logins', 'settings', 'permissions'].includes(state.view)) { doomCloseOverlay(state.view); return; }
+    if ($('sidebar').classList.contains('open')) closeSidebar();
   });
   $('keySaveBtn').addEventListener('click', saveKeyFromGate);
   $('keyBioBtn').addEventListener('click', () => { doomBioUnlock(); });
   $('keyInput').addEventListener('keydown', e => { if (e.key === 'Enter') saveKeyFromGate(); });
 }
 
-/* v3.2 (B9/F1/F4) + v3.3: tapping the avatar pill opens the status
+/* v3.2 (B9/F1/F4) + v3.3 + v3.4: tapping the avatar pill opens the status
    view — Activity list, with Approvals first when one is waiting
-   (Muse Android rule — renderStatusApprovals puts the pending
-   approval on top). v3.3: the status view is a panel, never a home
-   screen — it never becomes the landing view. */
+   (Muse Android rule). v3.4: the status view is a tabbed panel
+   (Activity / Approvals / Upcoming, Muse's Android tabs — no Identity
+   tab on Android) with a back control, so it can never trap the user:
+   back button, the avatar itself (the pill is hidden while the view is
+   open, so the avatar IS the pill-tap-again), Escape, and Android
+   system back (history entry) all return to the main chat. */
+let statusTab = 'activity';
+function setStatusTab(tab) {
+  statusTab = tab;
+  ['activity', 'approvals', 'upcoming'].forEach(t => {
+    const b = $('statusTab-' + t);
+    if (b) b.classList.toggle('active', t === tab);
+  });
+  const ap = $('statusApprovals');
+  if (ap) ap.classList.toggle('hidden', tab !== 'approvals');
+  const aw = $('activityWrap');
+  if (aw) aw.classList.toggle('hidden', tab !== 'activity');
+  const uw = $('upcomingWrap');
+  if (uw) uw.classList.toggle('hidden', tab !== 'upcoming');
+  if (tab === 'approvals') renderStatusApprovals();
+  if (tab === 'activity') renderActivityList();
+}
 function openStatusView() {
   switchView('status');
+  // Muse Android rule: Approvals first when one is waiting, else Activity.
+  setStatusTab(approvalPendingOpts ? 'approvals' : 'activity');
+}
+function closeStatusView() {
+  doomCloseOverlay('status');
 }
 
 function doomBoot() {
@@ -5005,7 +5588,7 @@ function doomBoot() {
    controlling / cacheWarm / cacheCheckedAt / version / lastError /
    attempts / bootErrors). No offline-AI claim anywhere: the AI work
    itself still needs the network; only entry + history are offline. */
-const DOOM_SW_VERSION = 'doom-v3-3';
+const DOOM_SW_VERSION = 'doom-v3-4';
 const DOOM_SW_URL = '/sw.js';
 const DOOM_SW_RETRY_MS = [0, 10000, 60000]; // attempts: immediate, 10s, 60s
 let doomSWRegistering = false;
@@ -5124,13 +5707,16 @@ function boot() {
   updateNetStatus();
   updateChatIndicators();
   wireCapacitorNetwork();
+  wireAppLock(); // v3.4: lock on background, fingerprint on return
+  window.addEventListener('popstate', doomOnPopState); // v3.4: Android back closes overlays
   registerApprovalNotificationActions();
   // Offline outbox: flush when the connection comes back, and re-check
   // every 30s in case an 'online' event was missed. A reconnect also
   // resumes interrupted jobs and re-verifies the offline-entry cache.
-  window.addEventListener('online', () => { updateNetStatus(); checkDoomHealth(); flushOutbox(); resumeInterruptedJobs(); if (isOnline()) verifyDoomSWCache(); });
+  window.addEventListener('online', () => { updateNetStatus(); checkDoomHealth(); flushOutbox({ rearm: true }); resumeInterruptedJobs(); if (isOnline()) verifyDoomSWCache(); });
   window.addEventListener('offline', () => { updateNetStatus(); toast('Offline — messages will queue'); });
   setInterval(() => { if (isOnline()) { if (loadOutbox().length) flushOutbox(); resumeInterruptedJobs(); verifyDoomSWCache(); } }, 30000);
+  rearmFailedOutbox(); // v3.4: a fresh launch is a new chance for items that gave up
   flushOutbox();
   resumeInterruptedJobs();
   if (isOnline()) verifyDoomSWCache();
