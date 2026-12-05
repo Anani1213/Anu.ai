@@ -1853,7 +1853,7 @@ async function callAgentGemini(messages, tools, timeoutMs, deadline) {
       logErr('agent-gemini', `key tired (HTTP ${r.status}) — resting ${GEMINI_COOLDOWN_MS / 1000}s`);
       continue;
     }
-    if (r.status === 400 && /invalid (api key|auth key)/i.test(r.raw || '')) {
+    if (r.status === 400 && /invalid (api key|auth key)|api key not valid|API_KEY_INVALID/i.test(r.raw || '')) {
       geminiInvalidKeys.add(key);
       logErr('agent-gemini', 'key invalid — disabled for good until redeploy');
       continue;
@@ -1969,7 +1969,7 @@ async function geminiApiCall(question, key) {
     logErr('gemini', `key tired (HTTP ${r.status}) — resting ${GEMINI_COOLDOWN_MS / 1000}s`);
     return null;
   }
-  if (r.status === 400 && /invalid (api key|auth key)/i.test(r.raw || '')) {
+  if (r.status === 400 && /invalid (api key|auth key)|api key not valid|API_KEY_INVALID/i.test(r.raw || '')) {
     geminiInvalidKeys.add(key);
     logErr('gemini', 'key invalid — disabled for good until redeploy');
     return null;
@@ -2043,7 +2043,7 @@ async function geminiSearchWithGrounding(query) {
         logErr('gemini-search', `key tired (HTTP ${r.status}) — resting ${GEMINI_COOLDOWN_MS / 1000}s`);
         continue;
       }
-      if (r.status === 400 && /invalid (api key|auth key)/i.test(r.raw || '')) {
+      if (r.status === 400 && /invalid (api key|auth key)|api key not valid|API_KEY_INVALID/i.test(r.raw || '')) {
         geminiInvalidKeys.add(key);
         logErr('gemini-search', 'key invalid — disabled for good until redeploy');
         continue;
