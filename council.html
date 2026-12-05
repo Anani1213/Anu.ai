@@ -1438,6 +1438,10 @@ input,textarea{ font-family:inherit; }
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
             <span>Clear history</span>
           </button>
+          <button class="menu-row" id="jobsBtn" type="button" title="Long Jobs — multi-step browser jobs">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+            <span>Long Jobs</span>
+          </button>
         </div>
       </div>
     </header>
@@ -5607,6 +5611,7 @@ function wireDoomPanels() {
     const b = e.target && e.target.closest ? e.target.closest('button') : null;
     if (!b) return;
     if (b.id === 'lockBtn') { $('moreMenu').classList.add('hidden'); return; }
+    if (b.id === 'jobsBtn') { $('moreMenu').classList.add('hidden'); window.location.href = '/jobs.html'; return; }
     if (b.id === 'clearBtn' && !b.classList.contains('armed')) $('moreMenu').classList.add('hidden');
   });
   $('notifMarkRead').addEventListener('click', markAllNotifRead);
@@ -5870,6 +5875,41 @@ async function verifyDoomSWCache() {
 /* ═══════════════════════════════════════════════════════
    BOOT
    ═══════════════════════════════════════════════════════ */
+/* v3.7 LONG JOBS — background advance loop. Chat-started long jobs
+   keep working while the app is open: every 15 s the dashboard lists
+   running jobs and advances each one with an agent resume turn (the
+   same re-invoke pattern as the codePending loop). One advance per
+   job at a time — a new turn never starts while the previous one is
+   still in flight, so a job can never double-advance. A failed
+   advance turn is not a failed job — the loop retries next cycle.
+   The full console lives on /jobs.html (menu: Long Jobs). */
+const longJobAdvancing = {}; // jobId -> true while an advance turn is in flight
+async function advanceLongJob(jobId) {
+  if (longJobAdvancing[jobId] || !isOnline() || !doomKey()) return;
+  longJobAdvancing[jobId] = true;
+  try {
+    await doomFetch('agent', {
+      message: 'Continue the long job',
+      history: [],
+      resumeLongJob: { jobId: String(jobId) },
+      requestId: 'adv-' + String(jobId) + '-' + Date.now().toString(36)
+    });
+  } catch (e) { /* retry next cycle */ }
+  finally { longJobAdvancing[jobId] = false; }
+}
+async function pollLongJobs() {
+  if (!isOnline() || !doomKey()) return;
+  let list = null;
+  try { list = await doomFetch('job-list', {}); } catch (e) { return; }
+  (list.jobs || []).forEach(function (j) {
+    if (j && j.status === 'running' && j.jobId) advanceLongJob(j.jobId);
+  });
+}
+function startLongJobLoop() {
+  pollLongJobs();
+  setInterval(pollLongJobs, 15000);
+}
+
 function boot() {
   // v3.2: service-worker registration FIRST, before any fallible wiring.
   registerDoomSW();
@@ -5909,6 +5949,7 @@ function boot() {
   rearmFailedOutbox(); // v3.4: a fresh launch is a new chance for items that gave up
   flushOutbox();
   resumeInterruptedJobs();
+  startLongJobLoop(); // v3.7: long jobs keep advancing while the app is open
   if (isOnline()) verifyDoomSWCache();
 }
 

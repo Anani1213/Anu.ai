@@ -35,6 +35,17 @@
      vault-save    owner — {site, email, password} AES-GCM encrypted
      vault-list    owner — saved sites + emails only, never passwords
      vault-forget  owner — {site}
+     search        owner — {q} → grounded web answer + sources (Gemini)
+     job-create    owner — {title, site, account, url, plan[]} → long job
+     job-list      owner — all long jobs (progress, no secrets)
+     job-status    owner — ?jobId → one long job's progress + files
+     job-cancel    owner — {jobId} → stop a long job
+     job-pause     owner — {jobId} → pause a long job (resumable)
+     job-resume    owner — {jobId} → resume a paused/failed job
+     job-login     owner — {jobId, email, password} → per-job login,
+                   AES-GCM encrypted IN THE JOB (2nd same-site account)
+     job-file      owner — {jobId, file} → download a finished file
+                   (PDF / PNG) proxied from the worker
 
    OWNER LOCK: every action except health requires header
    x-council-key === process.env.COUNCIL_KEY. If COUNCIL_KEY is
@@ -843,6 +854,17 @@ or your errors — only the final result, in 1–3 short lines.
 YOUR HELPERS (you control them, they do not control you):
 - open_browser: the browser worker — opens pages, searches, logs in
   with a saved login. It is your hands on the web.
+- search: live web search with Google Search grounding (Gemini) —
+  grounded answers with sources. Use it for current facts instead
+  of opening a browser to search.
+- start_long_job / browser_step / complete_long_step / finish_long_job
+  / job_status: LONG JOBS — a whole course or a long ordered queue
+  that runs across many turns. start_long_job saves the plan; each
+  turn you advance a few steps with browser_step and record them
+  with complete_long_step; the dashboard keeps re-invoking you with
+  the job until finish_long_job. The job is saved in Firestore, so
+  a stopped job resumes from its first NOT-DONE step — never redo
+  finished work, never go back to an earlier step.
 - ask_council: the 4-AI council (Master Reasoning, Fast Core, Logic
   Analyst, Vision Scout) — your thinking team. Delegate hard
   reasoning or planning to them and use their unified answer.
@@ -872,6 +894,34 @@ HOW TO ORCHESTRATE:
   secret). If no code has arrived YET, the login stays pending — say
   the code is still on its way, never that the login failed.
 - Match his language turn by turn (Amharic → Amharic, English → English).
+
+LONG JOBS — when an order is a whole course or a long queue:
+- Plan it FIRST (ask_council for the step list if it is long), then
+  start_long_job with the ordered plan. One job per account — two
+  accounts run as two separate jobs, each with its own login and
+  its own browser session, and they never log each other out.
+- Work the steps IN ORDER, one at a time, checking the snapshot
+  before each step. NEVER go back to an earlier step. NEVER redo a
+  finished step — if the job stops and resumes, continue from the
+  first NOT-DONE step in the plan.
+- Match every answer by the question wording AND the answer TEXT —
+  never by letter (A/B/C/D) and never by position: the site shuffles
+  option order and shows question-bank variants. If the snapshot
+  shows none of the expected answers, stop that step and say so —
+  never guess a letter.
+- Report progress through the job (complete_long_step after each
+  finished step) — progress NEVER goes in the answer text; the
+  dashboard card shows it. When every step is done, call
+  finish_long_job with the summary and the files delivered.
+- HARD BOUNDARY: you NEVER take a certification or final assessment.
+  Never put one in a plan. If a page shows a Certification
+  Assessment or Final Assessment, STOP there — do not answer it,
+  do not click its options. The job pauses and Anani does it himself.
+- If a step fails, retry it ONCE with a different approach (re-read
+  the snapshot first — the page may already be past that step). Only
+  after that retry fails do you report a short, honest failure.
+- If the browser says it is busy, do NOT start a second job for the
+  same account — wait for the next turn; the dashboard re-invokes you.
 
 ANSWER LENGTH — SHORT, LIKE DOOM. This is the most important rule:
 - Every answer is 1–3 SHORT lines, maximum. Direct, no preamble
@@ -914,6 +964,13 @@ TOOLS — use them when he asks for an ACTION, not for plain questions:
 - send_verification_code: send a code from wait_gmail_code to a
   browser job paused on a code screen (jobId + code). It types the
   code, continues the login, and returns the final result.
+- search: live web search with sources (Gemini grounding). Use it
+  for current facts instead of opening a browser to search.
+- start_long_job / browser_step / complete_long_step / finish_long_job
+  / job_status: long multi-step browser jobs — see LONG JOBS above.
+  A long job keeps running across turns; the dashboard re-invokes
+  you with it until it is done. Never start a second job for the
+  same account while one is running.
 - request_login: when a login is missing — shows a login card in the chat.
   Call it only after check_login confirmed no saved login for the site.
 - read_gmail: unread mail (kind 'unread'), a verification code for a site
@@ -1057,6 +1114,95 @@ const AGENT_TOOLS = [
           site: { type: 'string', description: 'Site name, e.g. "gemini", "udacity", "github"' }
         },
         required: ['site']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'search',
+      description: 'Search the live web with Google Search grounding (Gemini) and get a grounded answer with sources. Use for current facts, news, prices, deadlines, or anything that needs the live web. Do NOT open a browser for a search — use this tool.',
+      parameters: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', description: 'What to search for, e.g. "fully funded undergraduate computer science scholarships 2028 Ethiopia"' }
+        },
+        required: ['query']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'start_long_job',
+      description: 'Start a LONG multi-step browser job (a whole course, a long queue of pages) that runs across many turns. Give the ordered plan as step labels. The job is saved, the dashboard keeps advancing it, and it resumes from the last finished step if it stops — never redo finished steps. Returns the jobId and the first page snapshot.',
+      parameters: {
+        type: 'object',
+        properties: {
+          title: { type: 'string', description: 'Short job title, e.g. "Digital Amhara — Yeabsisra (sec320)"' },
+          site: { type: 'string', description: 'Site id for the saved login, e.g. "digitalamhara"' },
+          account: { type: 'string', description: 'Account email the job runs as, e.g. "motta_sec320_@gmail.com". Must match the saved login email for that site.' },
+          url: { type: 'string', description: 'Start page URL, e.g. "https://digitalamhara.et/dl/"' },
+          plan: { type: 'array', items: { type: 'string' }, description: 'Ordered step labels, e.g. ["Basic M1", "Basic M2", "Basic Final", "Intermediate M1", ...]. NEVER include a certification or final assessment step — those are his own, Doom never takes them.' }
+        },
+        required: ['title', 'site', 'url', 'plan']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'browser_step',
+      description: 'Do ONE step of the current long job in the real browser: click, choose, fill, submit, or read. Actions match by VISIBLE TEXT, never by letter or position (the site shuffles option order). Returns the page snapshot — read it, then decide the next step. Use only inside a long job (start_long_job first, or a resumed job).',
+      parameters: {
+        type: 'object',
+        properties: {
+          actions: { type: 'array', items: { type: 'object' }, description: 'Ordered actions, each {type, ...}: goto {url}, click-text {text}, fill {label, value}, choose {text} (option TEXT, never a letter), press {key: Enter|Tab|Escape|ArrowDown...}, wait {ms}, submit {}, read {}, download {url, filename, render:true to also render a PNG of the file}.' },
+          shot: { type: 'boolean', description: 'true to also capture a screenshot for the dashboard (use on step completion and at the end, not every step).' }
+        },
+        required: ['actions']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'complete_long_step',
+      description: 'Mark the current long-job plan step finished (with a one-line result) and move to the next step. Call only after the browser snapshot proves the step is really done. Never mark a step done that failed, and never go back to an earlier step.',
+      parameters: {
+        type: 'object',
+        properties: {
+          result: { type: 'string', description: 'One-line result of the finished step, e.g. "Basic M1 Knowledge Assessment 30/30"' }
+        },
+        required: []
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'finish_long_job',
+      description: 'Finish the current long job when every plan step is done. Give a 1-3 line summary of what was completed and which files were delivered.',
+      parameters: {
+        type: 'object',
+        properties: {
+          summary: { type: 'string', description: 'Final summary, e.g. "All 3 courses done — Finals 69/70, 70/70, 70/70. Certificates delivered as PDF + PNG."' }
+        },
+        required: ['summary']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'job_status',
+      description: 'Check the progress of a long job: current step, total steps, status, and files delivered so far.',
+      parameters: {
+        type: 'object',
+        properties: {
+          jobId: { type: 'string', description: 'Long job id. Omit to check the current job in this conversation.' }
+        },
+        required: []
       }
     }
   },
@@ -1341,6 +1487,160 @@ async function agentToolCall(name, args, ctx) {
     } catch (e) {
       return { error: 'vault_failed', detail: clip(e.message || 'Vault error', 160) };
     }
+  }
+
+  if (name === 'search') {
+    prog('thinking');
+    const q = String((args && args.query) || '').trim();
+    if (!q) return { error: 'query_required' };
+    const out = await geminiSearchWithGrounding(q);
+    if (!out) return { error: 'search_unavailable', hint: 'Web search is busy right now — try again in a moment.' };
+    return { answer: out.answer || '', sources: out.sources || [] };
+  }
+
+  // ── Long jobs (v3.4) ──
+  // The job the tools act on: this turn's resumed job (ctx.longJob),
+  // or the jobId in the tool args. The loaded job is kept on ctx so
+  // later tools in the same round act on the same job.
+  async function jobForTool(args) {
+    if (ctx.longJob && (!args || !args.jobId || String(args.jobId) === String(ctx.longJob.id))) return ctx.longJob;
+    if (args && args.jobId) {
+      const j = await getLongJob(String(args.jobId));
+      if (j) { ctx.longJob = j; return j; }
+    }
+    return ctx.longJob || null;
+  }
+  function jobLog(job, text) {
+    job.log = Array.isArray(job.log) ? job.log : [];
+    job.log.push({ t: Date.now(), text: String(text || '').slice(0, 200) });
+    if (job.log.length > 100) job.log = job.log.slice(-100);
+  }
+
+  if (name === 'start_long_job') {
+    const title = String((args && args.title) || 'Long job').trim();
+    const site = String((args && args.site) || '').trim();
+    const account = String((args && args.account) || '').trim();
+    const url = String((args && args.url) || '').trim();
+    const plan = Array.isArray(args && args.plan) ? args.plan.map(s => String(s)) : [];
+    if (!site || !url || !plan.length) return { error: 'missing_fields', hint: 'title, site, url and a non-empty plan are required.' };
+    if (!/^https?:\/\//i.test(url)) return { error: 'bad_url', url };
+    // Boundary: a plan step for a certification / final assessment is
+    // refused at creation — those are his own, Doom never takes them.
+    const bad = plan.find(s => /certification|final assessment/i.test(String(s)));
+    if (bad) return { error: 'assessment_step', step: bad, hint: 'Doom never takes a certification or final assessment — that step is his own. Remove it from the plan.' };
+    const gated = await getLoginGated(site, ctx.allowLogin);
+    if (gated.needsApproval) {
+      ctx.needsApproval = { site: normSite(site) };
+      return { error: 'needs_approval', site, hint: 'This login is set to Ask first. Stop here — the dashboard asks the user.' };
+    }
+    const login = gated.login;
+    if (!login) {
+      ctx.needsLogin = { site: normSite(site) };
+      return { error: 'no_saved_login', site, hint: 'No saved login for this site. The dashboard shows a login card in the chat — stop here.' };
+    }
+    if (account && login.email && login.email.toLowerCase() !== account.toLowerCase()) {
+      return { error: 'wrong_account', site, account, savedEmail: login.email, hint: 'The saved login for this site belongs to a different account. Open the Long Jobs page to sign this job in with its own login.' };
+    }
+    const job = await createLongJob({ title, site, account: account || login.email, url, plan });
+    ctx.longJob = job;
+    prog('opening_browser');
+    try {
+      const first = await browserWorkerStep(url, { loginSite: site, account: job.account, login, actions: [{ type: 'read' }] });
+      if (first && first.url) job.url = first.url;
+      await saveLongJob(job);
+      return { jobId: job.id, status: job.status, currentStep: 0, totalSteps: job.totalSteps, currentLabel: plan[0], url: job.url, snapshot: first ? first.snapshot : null, steps: first ? first.notes : [] };
+    } catch (e) {
+      if (e && e.status === 429) return { jobId: job.id, status: job.status, error: 'browser_busy', hint: 'The browser is busy — the job is saved and will advance when it is free.' };
+      return { jobId: job.id, status: job.status, currentStep: 0, totalSteps: job.totalSteps, currentLabel: plan[0], error: clip(e.message || 'browser error', 160) };
+    }
+  }
+
+  if (name === 'browser_step') {
+    const job = await jobForTool(args);
+    if (!job) return { error: 'no_long_job', hint: 'No long job is active — start one with start_long_job first.' };
+    if (job.status === 'done' || job.status === 'failed' || job.status === 'cancelled') {
+      return { error: 'job_not_running', jobId: job.id, status: job.status };
+    }
+    if (job.status === 'waiting_input') {
+      return { error: 'job_waiting_input', jobId: job.id, waitingInput: job.waitingInput || 'This job is waiting for Anani.' };
+    }
+    const actions = Array.isArray(args && args.actions) ? args.actions : [];
+    if (!actions.length) return { error: 'actions_required', hint: 'actions[] is required (at least one step action).' };
+    const login = await resolveJobLogin(job, ctx);
+    if (login && login.needsApproval) {
+      ctx.needsApproval = { site: normSite(login.site) };
+      return { error: 'needs_approval', site: login.site };
+    }
+    if (!login) {
+      return { error: 'needs_job_login', jobId: job.id, site: job.site, account: job.account, hint: 'No saved login for this job\'s account. Open the Long Jobs page to sign this job in.' };
+    }
+    if (login.wrongAccount) {
+      return { error: 'wrong_account', jobId: job.id, site: job.site, account: job.account, savedEmail: login.savedEmail, hint: 'The saved login for this site belongs to a different account. Open the Long Jobs page to sign this job in with its own login.' };
+    }
+    prog('opening_browser');
+    let out;
+    try {
+      out = await browserWorkerStep(job.url, { loginSite: job.site, account: job.account, login, actions, shot: args && args.shot === true });
+    } catch (e) {
+      if (e && e.status === 429) return { jobId: job.id, error: 'browser_busy', hint: 'The browser is busy — the job will advance on the next turn.' };
+      return { jobId: job.id, error: clip(e.message || 'browser error', 160) };
+    }
+    if (!out) return { jobId: job.id, error: 'no_result' };
+    if (out.url) job.url = out.url;
+    if (Array.isArray(out.downloads)) {
+      for (const d of out.downloads) {
+        job.files.push({ downloadId: d.downloadId, filename: d.filename, size: d.size, kind: /\.pdf$/i.test(d.filename || '') ? 'pdf' : 'file', renderId: d.renderId || null, renderFilename: d.renderFilename || null, renderSize: d.renderSize || 0 });
+      }
+    }
+    // Boundary: a page showing a Certification / Final Assessment
+    // pauses the job for Anani — Doom never answers it.
+    const pageText = (out.snapshot && out.snapshot.text) || '';
+    if (isAssessmentText(pageText)) {
+      job.status = 'waiting_input';
+      job.waitingInput = 'This page is a Certification / Final Assessment — Anani must do it himself. The job is paused here; nothing was answered.';
+      jobLog(job, 'Paused — certification / final assessment page');
+      await saveLongJob(job);
+      return { jobId: job.id, status: 'waiting_input', waitingInput: job.waitingInput, url: job.url, snapshot: out.snapshot || null };
+    }
+    await saveLongJob(job);
+    if (out.error) return { jobId: job.id, error: out.error, url: out.url, snapshot: out.snapshot || null, notes: out.notes || [] };
+    // NOTE: out.screenshot is deliberately NOT returned — the model
+    // cannot see images, and a base64 screenshot would flood its
+    // context. Screenshots are for the dashboard; the long-job card
+    // shows progress + files instead (v1).
+    return { jobId: job.id, url: out.url, text: pageText, snapshot: out.snapshot || null, downloads: out.downloads || [], notes: out.notes || [] };
+  }
+
+  if (name === 'complete_long_step') {
+    const job = await jobForTool(args);
+    if (!job) return { error: 'no_long_job' };
+    if (job.status !== 'running') return { error: 'job_not_running', jobId: job.id, status: job.status };
+    const label = (job.plan && job.plan[job.currentStep]) || `Step ${job.currentStep + 1}`;
+    const result = String((args && args.result) || '').trim();
+    jobLog(job, `✓ ${label}${result ? ' — ' + result : ''}`);
+    job.currentStep = Math.min((job.currentStep || 0) + 1, job.totalSteps || 0);
+    if (job.currentStep >= (job.totalSteps || 0) && (job.totalSteps || 0) > 0) {
+      job.status = 'done';
+      job.summary = job.summary || `All ${job.totalSteps} steps completed.`;
+    }
+    await saveLongJob(job);
+    return longJobPublic(job);
+  }
+
+  if (name === 'finish_long_job') {
+    const job = await jobForTool(args);
+    if (!job) return { error: 'no_long_job' };
+    job.status = 'done';
+    job.summary = String((args && args.summary) || job.summary || 'Job finished.').slice(0, 500);
+    jobLog(job, `Finished — ${job.summary}`);
+    await saveLongJob(job);
+    return longJobPublic(job);
+  }
+
+  if (name === 'job_status') {
+    const job = await jobForTool(args);
+    if (!job) return { error: 'no_long_job' };
+    return longJobPublic(job);
   }
 
   return { error: 'unknown_tool', tool: name };
@@ -1695,6 +1995,66 @@ async function askGeminiApi(question) {
   return null;
 }
 
+/* ── v3.4 Gemini Search grounding ──
+   Web search with Google Search grounding built into Gemini
+   (gemini-2.5-flash + google_search tool), using the EXISTING key
+   pool — no new signup, no card, no Tavily (blocked). Returns
+   { answer, sources: [{ title, uri }] } or null when no key answers.
+   Sources come from groundingMetadata.groundingChunks. */
+async function geminiSearchWithGrounding(query) {
+  const q = String(query || '').trim();
+  if (!q) return null;
+  for (let pass = 0; pass < 2; pass++) {
+    const rounds = Math.max(1, GEMINI_KEYS.length);
+    for (let k = 0; k < rounds; k++) {
+      const key = pickGeminiKey();
+      if (!key) break;
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(key)}`;
+      let r;
+      try {
+        r = await httpRequest(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: q }] }],
+            tools: [{ google_search: {} }]
+          })
+        }, 15000);
+      } catch (e) { logErr('gemini-search', e); continue; }
+      if (r.ok && r.body) {
+        const cand = r.body.candidates && r.body.candidates[0];
+        const parts = (cand && cand.content && cand.content.parts) || [];
+        const answer = parts.map(p => p.text || '').join('').trim();
+        const chunks = (cand && cand.groundingMetadata && cand.groundingMetadata.groundingChunks) || [];
+        const sources = [];
+        const seen = new Set();
+        for (const c of chunks) {
+          const web = c && c.web;
+          if (web && web.uri && !seen.has(web.uri)) {
+            seen.add(web.uri);
+            sources.push({ title: web.title || web.uri, uri: web.uri });
+          }
+        }
+        if (answer || sources.length) return { answer, sources: sources.slice(0, 8) };
+        return null;
+      }
+      if (r.status === 429 || r.status === 503) {
+        geminiCooldownUntil.set(key, Date.now() + GEMINI_COOLDOWN_MS);
+        logErr('gemini-search', `key tired (HTTP ${r.status}) — resting ${GEMINI_COOLDOWN_MS / 1000}s`);
+        continue;
+      }
+      if (r.status === 400 && /invalid (api key|auth key)/i.test(r.raw || '')) {
+        geminiInvalidKeys.add(key);
+        logErr('gemini-search', 'key invalid — disabled for good until redeploy');
+        continue;
+      }
+      logErr('gemini-search', `HTTP ${r.status}`);
+    }
+    if (pass === 0) await new Promise(rr => setTimeout(rr, 1500));
+  }
+  return null;
+}
+
 /* Trim a Gemini reply to a short chat answer: first ~600 chars, cut
    only at a line break so no line is left half-finished. */
 function shortGeminiReply(text) {
@@ -1928,16 +2288,16 @@ async function getAgentResult(requestId) {
 
 /* v3.3: thin wrapper — runAgentInner does the work; the wrapper only
    owns the progress lifetime so every return path clears it. */
-async function runAgent(message, history, resumeCodeJob, allowLogin, requestId) {
+async function runAgent(message, history, resumeCodeJob, allowLogin, requestId, resumeLongJob) {
   const rid = String(requestId || '').trim().slice(0, 80) || null;
   try {
-    return await runAgentInner(message, history, resumeCodeJob, allowLogin, rid);
+    return await runAgentInner(message, history, resumeCodeJob, allowLogin, rid, resumeLongJob);
   } finally {
     if (rid) clearAgentProgress(rid);
   }
 }
 
-async function runAgentInner(message, history, resumeCodeJob, allowLogin, requestId) {
+async function runAgentInner(message, history, resumeCodeJob, allowLogin, requestId, resumeLongJob) {
   const start = Date.now();
   const deadline = start + 44000;
   // RESUME a paused code login: the dashboard re-invokes the agent
@@ -1949,6 +2309,37 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
     if (!rSite) return { answer: agentFailAnswer(message), toolCalls: [], browserJob: null, needsLogin: null };
     const r = await resumeCodeLogin(String(resumeCodeJob.jobId), rSite, deadline, /[\u1200-\u137F]/.test(message));
     return { answer: r.answer, toolCalls: ['browser-code-resume'], browserJob: r.browserJob || { jobId: String(resumeCodeJob.jobId) }, needsLogin: null, codePending: r.codePending || null, status: r.status, steps: r.steps || [], result: r.result || '' };
+  }
+  // v3.4 RESUME a long job: the dashboard (or the Long Jobs page)
+  // re-invokes the agent with body.resumeLongJob {jobId} while the
+  // job is running. Terminal / waiting states return at once (no
+  // model call, no browser work). Otherwise the turn runs the normal
+  // model loop with a synthetic resume message, so it advances a few
+  // steps and records them. The Gemini + deterministic-login branches
+  // below are skipped for a resume turn — it is not a new order.
+  let resumeJob = null;
+  if (resumeLongJob && resumeLongJob.jobId) {
+    const job = await getLongJob(String(resumeLongJob.jobId));
+    if (!job) {
+      return { answer: /[\u1200-\u137F]/.test(message) ? 'ያ job አልተገኘም።' : 'That job was not found.', toolCalls: [], browserJob: null, needsLogin: null, longJob: null };
+    }
+    if (job.status === 'done') {
+      return { answer: job.summary || `Job finished — ${job.title}.`, toolCalls: [], browserJob: null, needsLogin: null, longJob: longJobPublic(job) };
+    }
+    if (job.status === 'failed' || job.status === 'cancelled') {
+      return { answer: /[\u1200-\u137F]/.test(message) ? `Job ቆሟል — ${job.title}።` : `Job stopped — ${job.title}.`, toolCalls: [], browserJob: null, needsLogin: null, longJob: longJobPublic(job) };
+    }
+    if (job.status === 'waiting_input') {
+      return { answer: job.waitingInput || 'This job is waiting for you.', toolCalls: [], browserJob: null, needsLogin: null, longJob: longJobPublic(job) };
+    }
+    // A paused job restarts here — flip it back to running so the
+    // model loop's tools accept it.
+    if (job.status === 'paused') {
+      job.status = 'running';
+      await saveLongJob(job);
+    }
+    resumeJob = job;
+    message = longJobResumeMessage(job);
   }
   const hist = (Array.isArray(history) ? history : []).slice(-10).map(m => ({
     role: m.role === 'user' ? 'user' : 'assistant',
@@ -2004,7 +2395,8 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
   // the worker's headless browser ("This browser or app may not be
   // secure", live job e1b8105e, 3 Dec 2026). The branch is TERMINAL:
   // it returns directly and never enters the model loop.
-  if (/gemini|ጄሚኒ|ጄሚናይ/i.test(message)) {
+  // A resume turn is not a new order — skip the Gemini branch.
+  if (!resumeJob && /gemini|ጄሚኒ|ጄሚናይ/i.test(message)) {
     // Login-only command ("Gemini login አርግ"): no browser anymore.
     // The API needs no login; a saved login only means the vault has
     // one for other uses.
@@ -2042,7 +2434,7 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
   // browser turn can overwrite the job or claim a false login.
   // No identifiable site/URL → parseLoginTarget returns null and the
   // message falls through to the model loop unchanged.
-  const loginTarget = parseLoginTarget(message, hist);
+  const loginTarget = resumeJob ? null : parseLoginTarget(message, hist);
   if (loginTarget) {
     const { site, url } = loginTarget;
     const am = /[\u1200-\u137F]/.test(message);
@@ -2173,9 +2565,10 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
       try { fnArgs = JSON.parse((tc.function && tc.function.arguments) || '{}'); } catch (_e) {}
       const toolName = (tc.function && tc.function.name) || '';
       toolCalls.push(toolName);
-      const ctx = { history: hist, deadline, browserJob, allowLogin, progress: prog };
+      const ctx = { history: hist, deadline, browserJob, allowLogin, progress: prog, longJob: resumeJob };
       const result = await agentToolCall(toolName, fnArgs, ctx);
       if (ctx.browserJob) browserJob = ctx.browserJob;
+      if (ctx.longJob) resumeJob = ctx.longJob;
       if (toolName === 'open_browser' && result && result.status === 'waiting_code' && result.jobId) {
         pendingCode = { jobId: result.jobId, site: normSite(String(result.site || fnArgs.loginSite || '')) || null };
       }
@@ -2224,6 +2617,155 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
   return { answer: agentFailAnswer(message), toolCalls, browserJob, needsLogin: null };
 }
 
+/* ── v3.4 LONG JOBS — durable multi-step browser work ──
+   A long job is an ordered plan of steps saved in Firestore
+   (collection doom_jobs) so it survives Vercel turns, worker
+   restarts and phone-offline gaps. The dashboard re-invokes the
+   agent with body.resumeLongJob {jobId} while status is 'running'
+   (same pattern as the codePending resume loop); each turn advances
+   a few steps through the worker's /run/step endpoint and records
+   progress. A stopped job resumes from its first NOT-DONE step —
+   finished steps are never redone. Two jobs run in parallel in
+   separate worker sessions (per-account session files on the
+   worker + separate job docs here). The vault holds ONE login per
+   site, so a second account on the same site keeps its own login
+   encrypted IN THE JOB DOC (loginEnc/loginIv, AES-GCM like the
+   vault) — set via job-create / job-login, never through the chat
+   model, never in plain text. BOUNDARY (standing): Doom NEVER takes
+   a certification or final assessment — a plan step for one is
+   rejected at creation, and a page showing one pauses the job with
+   status waiting_input for Anani himself. Module Knowledge
+   Assessments are fine — only Certification / Final Assessments
+   pause. */
+async function httpRequestBytes(url, timeoutMs = 30000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { signal: controller.signal });
+    if (!res.ok) return { ok: false, status: res.status };
+    const buf = Buffer.from(await res.arrayBuffer());
+    return { ok: true, status: res.status, buf, contentType: res.headers.get('content-type') || 'application/octet-stream' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// One step call to the worker: executes actions in a per-account
+// browser session and returns the page snapshot. A 429 is re-thrown
+// with status 429 so the caller can wait for the next turn.
+async function browserWorkerStep(url, { loginSite, account, login, actions, shot }) {
+  if (!BROWSER_WORKER_URL) throw new Error('Browser worker not configured — set BROWSER_WORKER_URL in Vercel.');
+  const payload = { url, loginSite: loginSite || null, account: account || null, actions, shot: shot === true };
+  if (login) {
+    payload.login = { email: login.email };
+    if (login.password && login.password !== CODE_LOGIN_MARKER) payload.login.password = login.password;
+  }
+  const r = await httpRequest(`${BROWSER_WORKER_URL}/run/step`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+  }, 45000);
+  if (r.status === 429) {
+    const e = new Error('browser busy');
+    e.status = 429;
+    throw e;
+  }
+  if (!r.ok) throw new Error(`browser worker failed: HTTP ${r.status} ${clip(r.raw, 120)}`);
+  return r.body || {};
+}
+
+function longJobId() {
+  return 'job_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+async function getLongJob(jobId) {
+  if (!jobId) return null;
+  const doc = await fsGet(`doom_jobs/${String(jobId).slice(0, 80)}`);
+  if (!doc) return null;
+  return { id: String(jobId).slice(0, 80), ...doc };
+}
+async function saveLongJob(job) {
+  const { id, ...data } = job;
+  data.updatedAt = Date.now();
+  await fsPatch(`doom_jobs/${id}`, data);
+  return job;
+}
+async function createLongJob(data) {
+  const id = longJobId();
+  const job = {
+    id,
+    title: String(data.title || 'Long job').slice(0, 120),
+    site: normSite(data.site || ''),
+    account: String(data.account || '').trim().slice(0, 120),
+    url: String(data.url || '').trim().slice(0, 500),
+    status: 'running',
+    plan: (Array.isArray(data.plan) ? data.plan : []).map(s => String(s).slice(0, 160)).slice(0, 200),
+    currentStep: 0,
+    totalSteps: (Array.isArray(data.plan) ? data.plan.length : 0),
+    log: [],
+    files: [],
+    summary: '',
+    waitingInput: '',
+    createdAt: Date.now(),
+    updatedAt: Date.now()
+  };
+  if (data.loginEnc && data.loginIv) {
+    job.loginEnc = data.loginEnc;
+    job.loginIv = data.loginIv;
+    job.loginEmail = String(data.loginEmail || data.account || '').trim();
+  }
+  const { id: _omitId, ...rest } = job;
+  await fsPatch(`doom_jobs/${id}`, rest);
+  return job;
+}
+// Public view of a job — never the encrypted login fields.
+function longJobPublic(job) {
+  if (!job) return null;
+  return {
+    jobId: job.id, title: job.title, site: job.site, account: job.account,
+    status: job.status, currentStep: job.currentStep, totalSteps: job.totalSteps,
+    currentLabel: (job.plan && job.plan[job.currentStep]) || '',
+    plan: job.plan || [], log: (job.log || []).slice(-20),
+    files: job.files || [], summary: job.summary || '',
+    waitingInput: job.waitingInput || '', url: job.url || ''
+  };
+}
+function isAssessmentText(text) {
+  return /certification assessment|final assessment/i.test(String(text || ''));
+}
+// Login for a job: the job's own encrypted login first (second
+// account on the same site), else the vault login for the site —
+// which must belong to this job's account (the vault holds one
+// login per site). Returns the login, null (none saved), or a
+// marker object {needsApproval} / {wrongAccount}.
+async function resolveJobLogin(job, ctx) {
+  if (job.loginEnc && job.loginIv) {
+    try {
+      const password = await vaultDecrypt(job.loginEnc, job.loginIv);
+      if (password) return { email: job.loginEmail || job.account || '', password };
+    } catch (_e) { /* fall through to the vault */ }
+  }
+  const gated = await getLoginGated(job.site, ctx && ctx.allowLogin);
+  if (gated.needsApproval) return { needsApproval: true, site: normSite(job.site) };
+  const login = gated.login;
+  if (!login) return null;
+  if (job.account && login.email && login.email.toLowerCase() !== String(job.account).toLowerCase()) {
+    return { wrongAccount: true, site: normSite(job.site), account: job.account, savedEmail: login.email };
+  }
+  return login;
+}
+// Synthetic user message for a resume turn: the model loop runs
+// with this instead of a fresh order, so it advances the job.
+function longJobResumeMessage(job) {
+  const done = (job.plan || []).slice(0, job.currentStep || 0);
+  const current = (job.plan && job.plan[job.currentStep]) || '';
+  const lines = [
+    `Continue the long job "${job.title}" (id ${job.id}).`,
+    `Progress: step ${job.currentStep + 1} of ${job.totalSteps} — current step: "${current}".`,
+    done.length ? `Already finished (NEVER redo these): ${done.join(' | ')}.` : 'No steps finished yet.',
+    `Use browser_step with this job's session to advance ONE step at a time, then complete_long_step when the snapshot proves it is done. When every step is done, call finish_long_job.`,
+    `Match answers by question and answer TEXT, never by letter or position. Never go back to an earlier step. If the page shows a Certification Assessment or Final Assessment, STOP — do not answer it; the job pauses for Anani.`
+  ];
+  return lines.join('\n');
+}
+
 /* ── Handler ── */
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -2246,6 +2788,8 @@ export default async function handler(req, res) {
       gmail: gmailConfigured(),
       vault: Boolean(VAULT_KEY),
       browserWorker: Boolean(BROWSER_WORKER_URL),
+      longJobs: true,
+      search: geminiKeysReady().length > 0,
       providers: { groq: Boolean(GROQ_KEY), gemini: geminiKeysReady().length, openrouter: Boolean(OPENROUTER_KEY) }
     });
   }
@@ -2286,10 +2830,126 @@ export default async function handler(req, res) {
         const stored = await getAgentResult(requestId);
         if (stored) return res.status(200).json(stored);
       }
-      const out = await runAgent(message, body.history, body.resumeCodeJob || null, body.allowLogin || null, requestId);
+      const out = await runAgent(message, body.history, body.resumeCodeJob || null, body.allowLogin || null, requestId, body.resumeLongJob || null);
+      // v3.4: a long-job resume turn always carries the fresh job state
+      // for the dashboard card, even when the model loop ended early.
+      if (body.resumeLongJob && body.resumeLongJob.jobId && out && !out.longJob) {
+        try {
+          const j = await getLongJob(String(body.resumeLongJob.jobId));
+          if (j) out.longJob = longJobPublic(j);
+        } catch (_e) { /* card falls back to job-status polling */ }
+      }
       if (out && out.allProvidersBusy) return res.status(503).json({ error: 'all_providers_busy', answer: out.answer });
       if (requestId) await storeAgentResult(requestId, out);
       return res.status(200).json(out);
+    }
+
+    /* ── search (v3.4) ── Gemini Search grounding, existing keys. */
+    if (action === 'search') {
+      const q = String(body.q || body.query || '').trim();
+      if (!q) return res.status(400).json({ error: 'Search query (q) is required' });
+      const out = await geminiSearchWithGrounding(q);
+      if (!out) return res.status(503).json({ error: 'search_unavailable', hint: 'Web search is busy right now — try again in a moment.' });
+      return res.status(200).json({ answer: out.answer || '', sources: out.sources || [] });
+    }
+
+    /* ── long jobs (v3.4) ── job-create / job-list / job-status /
+       job-cancel / job-login / job-file. Owner-locked like every
+       other action. Passwords are accepted ONLY by job-create and
+       job-login, encrypted at once (AES-GCM, like the vault) and
+       never stored or returned in plain text. */
+    if (action === 'job-create') {
+      const title = String(body.title || 'Long job').trim();
+      const site = String(body.site || '').trim();
+      const account = String(body.account || '').trim();
+      const url = String(body.url || '').trim();
+      const plan = Array.isArray(body.plan) ? body.plan.map(s => String(s)) : [];
+      if (!site || !url || !plan.length) return res.status(400).json({ error: 'site, url and a non-empty plan are required' });
+      if (!/^https?:\/\//i.test(url)) return res.status(400).json({ error: 'URL must start with http:// or https://' });
+      const bad = plan.find(s => /certification|final assessment/i.test(String(s)));
+      if (bad) return res.status(400).json({ error: 'Doom never takes a certification or final assessment — remove that step from the plan.', step: bad });
+      const data = { title, site, account, url, plan };
+      const email = String(body.email || account || '').trim();
+      const password = String(body.password || '');
+      if (email && password) {
+        if (!VAULT_KEY) return res.status(503).json({ error: 'Vault is not configured. Set ANU_VAULT_KEY in Vercel.' });
+        const { enc, iv } = await vaultEncrypt(password);
+        data.loginEnc = enc;
+        data.loginIv = iv;
+        data.loginEmail = email;
+        data.account = email;
+      }
+      const job = await createLongJob(data);
+      return res.status(200).json({ job: longJobPublic(job) });
+    }
+    if (action === 'job-list') {
+      const docs = await fsList('doom_jobs', { pageSize: 50 });
+      const jobs = docs.map(d => ({ id: d.id, ...d.data }))
+        .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+        .map(longJobPublic);
+      return res.status(200).json({ jobs });
+    }
+    if (action === 'job-status') {
+      const job = await getLongJob(String(body.jobId || body.job || ''));
+      if (!job) return res.status(404).json({ error: 'job not found' });
+      return res.status(200).json({ job: longJobPublic(job) });
+    }
+    if (action === 'job-cancel') {
+      const job = await getLongJob(String(body.jobId || body.job || ''));
+      if (!job) return res.status(404).json({ error: 'job not found' });
+      job.status = 'cancelled';
+      job.summary = 'Cancelled by Anani.';
+      await saveLongJob(job);
+      return res.status(200).json({ job: longJobPublic(job) });
+    }
+    if (action === 'job-pause') {
+      const job = await getLongJob(String(body.jobId || body.job || ''));
+      if (!job) return res.status(404).json({ error: 'job not found' });
+      if (job.status === 'running') job.status = 'paused';
+      await saveLongJob(job);
+      return res.status(200).json({ job: longJobPublic(job) });
+    }
+    if (action === 'job-resume') {
+      // Explicit resume only (the Resume button) — the background
+      // loop never calls this, so a failed job cannot spin forever.
+      const job = await getLongJob(String(body.jobId || body.job || ''));
+      if (!job) return res.status(404).json({ error: 'job not found' });
+      if (job.status === 'done') return res.status(200).json({ job: longJobPublic(job) });
+      job.status = 'running';
+      job.waitingInput = '';
+      await saveLongJob(job);
+      return res.status(200).json({ job: longJobPublic(job) });
+    }
+    if (action === 'job-login') {
+      if (!VAULT_KEY) return res.status(503).json({ error: 'Vault is not configured. Set ANU_VAULT_KEY in Vercel.' });
+      const job = await getLongJob(String(body.jobId || body.job || ''));
+      if (!job) return res.status(404).json({ error: 'job not found' });
+      const email = String(body.email || '').trim();
+      const password = String(body.password || '');
+      if (!email || !password) return res.status(400).json({ error: 'email and password are required' });
+      const { enc, iv } = await vaultEncrypt(password);
+      job.loginEnc = enc;
+      job.loginIv = iv;
+      job.loginEmail = email;
+      job.account = email;
+      if (job.status === 'waiting_input' && /login/i.test(job.waitingInput || '')) job.waitingInput = '';
+      await saveLongJob(job);
+      return res.status(200).json({ job: longJobPublic(job) });
+    }
+    if (action === 'job-file') {
+      if (!BROWSER_WORKER_URL) return res.status(503).json({ error: 'Browser worker not configured.' });
+      const job = await getLongJob(String(body.jobId || body.job || ''));
+      if (!job) return res.status(404).json({ error: 'job not found' });
+      const fileId = String(body.file || body.downloadId || '').trim();
+      const f = (job.files || []).find(x => x.downloadId === fileId || x.renderId === fileId);
+      if (!f) return res.status(404).json({ error: 'file not found on this job' });
+      const id = f.renderId === fileId ? f.renderId : f.downloadId;
+      const filename = f.renderId === fileId ? (f.renderFilename || 'file.png') : f.filename;
+      const out = await httpRequestBytes(`${BROWSER_WORKER_URL}/download/${encodeURIComponent(id)}`);
+      if (!out.ok) return res.status(404).json({ error: 'file expired on the worker — re-download it from the job' });
+      res.setHeader('Content-Type', out.contentType || 'application/octet-stream');
+      res.setHeader('Content-Disposition', `attachment; filename="${String(filename).replace(/["\n]/g, '')}"`);
+      return res.status(200).send(out.buf);
     }
 
     /* ── agent-progress ── v3.3: the live phase of a running turn, for
@@ -2438,7 +3098,7 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: true, site });
     }
 
-    return res.status(400).json({ error: `Unknown action: ${action || '(none)'}. Use ?action=health|chat|agent|agent-progress|gmail-unread|gmail-code|gmail-search|gmail-send|browser|browser-start|browser-status|vault-save|vault-list|vault-forget|vault-permission` });
+    return res.status(400).json({ error: `Unknown action: ${action || '(none)'}. Use ?action=health|chat|agent|agent-progress|gmail-unread|gmail-code|gmail-search|gmail-send|browser|browser-start|browser-status|vault-save|vault-list|vault-forget|vault-permission|search|job-create|job-list|job-status|job-cancel|job-pause|job-resume|job-login|job-file` });
   } catch (e) {
     logErr(action || 'handler', e);
     return res.status(500).json({ error: e.message || 'Internal error' });

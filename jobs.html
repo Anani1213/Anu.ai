@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Doom — Long Jobs</title>
+<style>
+/* Doom v4 palette — same as council.html. No new theme. */
+:root{
+  --obsidian:#050505; --surface:#1F1F1F; --surface-2:#1C1C1E;
+  --field:#1F1F1F; --line:#262626;
+  --accent:#007FF6;
+  --crystal:#F5F5F5; --muted:#9CA3AF; --dim:#8E8E93; --dim2:#6E6E73;
+  --danger:#E5484D; --ok:#34C759;
+}
+*{ margin:0; padding:0; box-sizing:border-box; }
+html,body{ height:100%; }
+body{
+  background:var(--obsidian); color:var(--crystal);
+  font-family:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;
+  font-size:15px; line-height:1.5; -webkit-font-smoothing:antialiased;
+}
+button{ font-family:inherit; cursor:pointer; }
+input,textarea,select{ font-family:inherit; }
+.hidden{ display:none !important; }
+a{ color:var(--accent); }
+.wrap{ max-width:720px; margin:0 auto; padding:calc(12px + env(safe-area-inset-top, 0px)) 14px calc(28px + env(safe-area-inset-bottom, 0px)); }
+header{ display:flex; align-items:center; gap:10px; padding:6px 0 14px; border-bottom:1px solid var(--line); margin-bottom:16px; }
+header h1{ font-size:18px; font-weight:700; letter-spacing:.2px; }
+header .sub{ color:var(--muted); font-size:13px; }
+header .spacer{ flex:1; }
+.back{ color:var(--muted); text-decoration:none; font-size:14px; border:1px solid var(--line); border-radius:8px; padding:6px 10px; }
+.back:active{ opacity:.6; }
+.card{ background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:12px; }
+.card h2{ font-size:15px; margin-bottom:10px; }
+label{ display:block; font-size:13px; color:var(--muted); margin:10px 0 4px; }
+.field{ width:100%; background:var(--field); border:1px solid var(--line); color:var(--crystal); border-radius:8px; padding:10px 12px; font-size:15px; }
+.field:focus{ outline:none; border-color:var(--accent); }
+textarea.field{ min-height:120px; resize:vertical; line-height:1.5; }
+.btn{ background:var(--accent); color:#fff; border:none; border-radius:8px; padding:10px 16px; font-size:15px; font-weight:600; }
+.btn:active{ opacity:.7; }
+.btn-ghost{ background:transparent; color:var(--crystal); border:1px solid var(--line); border-radius:8px; padding:8px 12px; font-size:14px; }
+.btn-ghost:active{ opacity:.6; }
+.btn-danger{ background:transparent; color:var(--danger); border:1px solid var(--danger); border-radius:8px; padding:8px 12px; font-size:14px; }
+.row{ display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+.pill{ display:inline-block; font-size:12px; font-weight:600; border-radius:20px; padding:2px 9px; }
+.pill.running{ background:#0A2A4A; color:#7CC4FF; }
+.pill.done{ background:#0B2E1B; color:#7BE3A8; }
+.pill.waiting_input{ background:#3A2A00; color:#FFD479; }
+.pill.paused{ background:#262626; color:#C7C7CC; }
+.pill.failed,.pill.cancelled{ background:#3A0D0F; color:#FF9A9E; }
+.progress{ height:8px; background:#262626; border-radius:8px; overflow:hidden; margin:10px 0 6px; }
+.progress > div{ height:100%; background:var(--accent); border-radius:8px; }
+.meta{ color:var(--muted); font-size:13px; }
+.log{ list-style:none; margin-top:8px; }
+.log li{ color:var(--muted); font-size:13px; padding:2px 0; border-top:1px solid #262626; }
+.log li:first-child{ border-top:none; }
+.files{ margin-top:10px; display:flex; flex-direction:column; gap:6px; }
+.filelink{ color:var(--accent); background:none; border:none; text-align:left; font-size:14px; padding:0; text-decoration:underline; }
+.notice{ background:#3A2A00; color:#FFD479; border-radius:8px; padding:8px 10px; font-size:13px; margin-top:10px; }
+.err{ background:#3A0D0F; color:#FF9A9E; border-radius:8px; padding:8px 10px; font-size:13px; margin-top:10px; }
+.hint{ color:var(--dim); font-size:13px; margin-top:6px; }
+details{ margin-top:10px; }
+details summary{ color:var(--muted); font-size:13px; cursor:pointer; }
+.gate{ text-align:center; padding:40px 0; }
+.gate input{ max-width:320px; margin:0 auto 10px; display:block; }
+.empty{ color:var(--muted); text-align:center; padding:24px 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Doom — Long Jobs</h1>
+      <div class="sub">Multi-step browser jobs that keep working across turns</div>
+    </div>
+    <div class="spacer"></div>
+    <a class="back" href="/council.html">← Chat</a>
+  </header>
+
+  <div id="gate" class="gate hidden">
+    <h2 style="margin-bottom:8px;">Owner key needed</h2>
+    <p class="meta" style="margin-bottom:14px;">Same key as the dashboard. It stays in this tab only.</p>
+    <input class="field" id="keyInput" type="password" placeholder="Owner key (COUNCIL_KEY)" autocomplete="off" />
+    <button class="btn" id="keyBtn" type="button">Unlock</button>
+    <p class="err hidden" id="gateErr"></p>
+  </div>
+
+  <div id="app" class="hidden">
+    <div class="card">
+      <h2>Start a long job</h2>
+      <label for="fTitle">Title</label>
+      <input class="field" id="fTitle" placeholder="e.g. Digital Amhara — Yeabsisra (sec320)" />
+      <label for="fSite">Site (login id)</label>
+      <input class="field" id="fSite" placeholder="e.g. digitalamhara" value="digitalamhara" />
+      <label for="fAccount">Account email (must match the saved login for that site)</label>
+      <input class="field" id="fAccount" placeholder="e.g. motta_sec320_@gmail.com" />
+      <label for="fUrl">Start page URL</label>
+      <input class="field" id="fUrl" placeholder="e.g. https://digitalamhara.et/dl/" value="https://digitalamhara.et/dl/" />
+      <label for="fPlan">Plan — one step per line, in order</label>
+      <textarea class="field" id="fPlan" placeholder="Basic M1&#10;Basic M2&#10;Basic Final&#10;Intermediate M1&#10;..."></textarea>
+      <p class="hint">Doom never takes a certification or final assessment — never put one in the plan. The job pauses there for Anani.</p>
+      <details>
+        <summary>Second account on the same site? Add its login here (optional)</summary>
+        <p class="hint">The vault holds one login per site. For a second account on the same site, its login is stored encrypted inside this job only — never in the vault, never in plain text.</p>
+        <label for="fEmail">Job login email</label>
+        <input class="field" id="fEmail" autocomplete="off" />
+        <label for="fPass">Job login password</label>
+        <input class="field" id="fPass" type="password" autocomplete="off" />
+      </details>
+      <div class="row" style="margin-top:14px;">
+        <button class="btn" id="createBtn" type="button">Start job</button>
+      </div>
+      <p class="err hidden" id="createErr"></p>
+    </div>
+
+    <div id="jobs"></div>
+    <p class="empty hidden" id="empty">No long jobs yet.</p>
+    <p class="hint" id="loopHint"></p>
+  </div>
+</div>
+
+<script>
+(function () {
+  var KEY_STORE = 'doom_council_key'; // sessionStorage only — same as council.html
+  var API = '/api/doom';
+  function key() { try { return sessionStorage.getItem(KEY_STORE) || ''; } catch (e) { return ''; } }
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+
+  async function doomFetch(action, body) {
+    var res = await fetch(API + '?action=' + encodeURIComponent(action), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-council-key': key() },
+      body: JSON.stringify(body || {})
+    });
+    var data = null;
+    try { data = await res.json(); } catch (e) {}
+    if (!res.ok) throw new Error((data && (data.error || data.hint)) || ('HTTP ' + res.status));
+    return data || {};
+  }
+  async function doomFetchBytes(action, body) {
+    var res = await fetch(API + '?action=' + encodeURIComponent(action), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-council-key': key() },
+      body: JSON.stringify(body || {})
+    });
+    if (!res.ok) {
+      var data = null;
+      try { data = await res.json(); } catch (e) {}
+      throw new Error((data && data.error) || ('HTTP ' + res.status));
+    }
+    return res.blob();
+  }
+
+  var jobs = {}; // jobId -> last known public job
+  var advancing = {}; // jobId -> true while an advance turn is in flight
+  var notices = {}; // jobId -> notice text from the last advance
+
+  function statusPill(s) {
+    var label = { running: 'Working…', done: 'Done', paused: 'Paused', waiting_input: 'Waiting for Anani', failed: 'Failed', cancelled: 'Cancelled' }[s] || s;
+    return '<span class="pill ' + esc(s) + '">' + esc(label) + '</span>';
+  }
+
+  function renderJobs() {
+    // Preserve what the user is typing (job-login fields) and which
+    // <details> are open — a 5 s refresh must never wipe them.
+    var box = $('jobs');
+    var savedInputs = {};
+    box.querySelectorAll('input[data-login-email], input[data-login-pass]').forEach(function (inp) {
+      savedInputs[(inp.getAttribute('data-login-email') || inp.getAttribute('data-login-pass')) + ':' + (inp.type === 'password' ? 'pass' : 'email')] = inp.value;
+    });
+    var openDetails = {};
+    box.querySelectorAll('details').forEach(function (d, i) { if (d.open) openDetails[i] = true; });
+    var list = Object.values(jobs).sort(function (a, b) { return (b.updatedAt || 0) - (a.updatedAt || 0); });
+    $('empty').classList.toggle('hidden', list.length > 0);
+    box.innerHTML = '';
+    list.forEach(function (job) {
+      var card = document.createElement('div');
+      card.className = 'card';
+      var pct = job.totalSteps ? Math.round(100 * job.currentStep / job.totalSteps) : 0;
+      var html = '<div class="row"><strong>' + esc(job.title) + '</strong><span style="flex:1"></span>' + statusPill(job.status) + '</div>';
+      html += '<div class="meta">' + esc(job.site || '') + (job.account ? ' · ' + esc(job.account) : '') + ' · step ' + job.currentStep + ' / ' + job.totalSteps + '</div>';
+      html += '<div class="progress"><div style="width:' + pct + '%"></div></div>';
+      if (job.currentLabel) html += '<div class="meta">Now: ' + esc(job.currentLabel) + '</div>';
+      if (job.summary) html += '<div class="meta">' + esc(job.summary) + '</div>';
+      if (notices[job.jobId]) html += '<div class="notice">' + esc(notices[job.jobId]) + '</div>';
+      if (job.waitingInput) html += '<div class="notice">' + esc(job.waitingInput) + '</div>';
+      if (job.files && job.files.length) {
+        html += '<div class="files">';
+        job.files.forEach(function (f, i) {
+          html += '<button type="button" class="filelink" data-file="' + esc(f.downloadId) + '" data-job="' + esc(job.jobId) + '">⬇ ' + esc(f.filename) + ' (' + Math.round((f.size || 0) / 1024) + ' KB)</button>';
+          if (f.renderId) html += '<button type="button" class="filelink" data-file="' + esc(f.renderId) + '" data-job="' + esc(job.jobId) + '">⬇ ' + esc(f.renderFilename || 'render.png') + ' (PNG)</button>';
+        });
+        html += '</div>';
+      }
+      if (job.log && job.log.length) {
+        html += '<ul class="log">';
+        job.log.slice(-5).forEach(function (l) { html += '<li>' + esc(l.text || '') + '</li>'; });
+        html += '</ul>';
+      }
+      html += '<div class="row" style="margin-top:12px;">';
+      if (job.status === 'running') {
+        html += '<button type="button" class="btn-ghost" data-act="pause" data-job="' + esc(job.jobId) + '">Pause</button>';
+      }
+      if (job.status === 'paused' || job.status === 'waiting_input' || job.status === 'failed' || job.status === 'cancelled') {
+        html += '<button type="button" class="btn-ghost" data-act="resume" data-job="' + esc(job.jobId) + '">Resume</button>';
+      }
+      html += '<button type="button" class="btn-ghost" data-act="refresh" data-job="' + esc(job.jobId) + '">Refresh</button>';
+      html += '</div>';
+      html += '<details><summary>Sign this job in with its own login</summary>'
+        + '<p class="hint">Only needed when this job runs as a second account on the same site (the vault holds one login per site).</p>'
+        + '<label>Email</label><input class="field" data-login-email="' + esc(job.jobId) + '" autocomplete="off" />'
+        + '<label>Password</label><input class="field" type="password" data-login-pass="' + esc(job.jobId) + '" autocomplete="off" />'
+        + '<div class="row" style="margin-top:10px;"><button type="button" class="btn-ghost" data-act="login" data-job="' + esc(job.jobId) + '">Save job login</button></div>'
+        + '</details>';
+      card.innerHTML = html;
+      box.appendChild(card);
+    });
+    box.querySelectorAll('[data-file]').forEach(function (btn) {
+      btn.addEventListener('click', async function () {
+        var jobId = btn.getAttribute('data-job');
+        var file = btn.getAttribute('data-file');
+        btn.textContent = 'Downloading…';
+        try {
+          var blob = await doomFetchBytes('job-file', { jobId: jobId, file: file });
+          var a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = btn.textContent.replace(/^⬇\s*/, '').replace(/\s*\(.*$/, '') || 'file';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
+        } catch (e) {
+          notices[jobId] = 'Download failed: ' + e.message + (e.message.indexOf('expired') >= 0 ? ' — the file expired on the worker; resume the job to re-download it.' : '');
+        }
+        renderJobs();
+      });
+    });
+    box.querySelectorAll('[data-act]').forEach(function (btn) {
+      btn.addEventListener('click', async function () {
+        var act = btn.getAttribute('data-act');
+        var jobId = btn.getAttribute('data-job');
+        if (act === 'pause' || act === 'resume') {
+          if (act === 'pause') {
+            await doomFetch('job-pause', { jobId: jobId }).catch(function () {});
+            var pj = jobs[jobId];
+            if (pj) { pj.status = 'paused'; renderJobs(); }
+          }
+          if (act === 'resume') {
+            try { await doomFetch('job-resume', { jobId: jobId }); } catch (e) {}
+            var rj = jobs[jobId];
+            if (rj) { rj.status = 'running'; rj.waitingInput = ''; renderJobs(); }
+            advanceJob(jobId);
+          }
+        } else if (act === 'refresh') {
+          refreshJob(jobId);
+        } else if (act === 'login') {
+          var em = box.querySelector('[data-login-email="' + jobId + '"]');
+          var pw = box.querySelector('[data-login-pass="' + jobId + '"]');
+          if (em && pw && em.value && pw.value) {
+            try {
+              var out = await doomFetch('job-login', { jobId: jobId, email: em.value.trim(), password: pw.value });
+              if (out.job) jobs[jobId] = out.job;
+              notices[jobId] = 'Job login saved (encrypted).';
+              em.value = ''; pw.value = '';
+            } catch (e) { notices[jobId] = 'Could not save job login: ' + e.message; }
+            renderJobs();
+          }
+        }
+        refreshJob(jobId);
+      });
+    });
+    // Restore what the user was typing and which <details> were open.
+    box.querySelectorAll('input[data-login-email], input[data-login-pass]').forEach(function (inp) {
+      var k = (inp.getAttribute('data-login-email') || inp.getAttribute('data-login-pass')) + ':' + (inp.type === 'password' ? 'pass' : 'email');
+      if (savedInputs[k] != null) inp.value = savedInputs[k];
+    });
+    box.querySelectorAll('details').forEach(function (d, i) { if (openDetails[i]) d.open = true; });
+  }
+
+  async function refreshJob(jobId) {
+    try {
+      var out = await doomFetch('job-status', { jobId: jobId });
+      if (out.job) { jobs[jobId] = out.job; renderJobs(); }
+    } catch (e) { /* keep the last known state */ }
+  }
+
+  async function refreshList() {
+    try {
+      var out = await doomFetch('job-list', {});
+      (out.jobs || []).forEach(function (j) { jobs[j.jobId] = j; });
+      renderJobs();
+    } catch (e) { /* key gate may have expired */ }
+  }
+
+  async function advanceJob(jobId) {
+    var job = jobs[jobId];
+    if (!job || job.status !== 'running' || advancing[jobId]) return;
+    advancing[jobId] = true;
+    try {
+      var out = await doomFetch('agent', {
+        message: 'Continue the long job',
+        history: [],
+        resumeLongJob: { jobId: jobId },
+        requestId: 'adv-' + jobId + '-' + Date.now().toString(36)
+      });
+      if (out && out.longJob) jobs[jobId] = out.longJob;
+      if (out && out.answer && /certification|final assessment/i.test(out.answer)) {
+        notices[jobId] = out.answer;
+      }
+      if (out && out.needsLogin) {
+        notices[jobId] = 'This job needs a login — sign it in below.';
+      }
+    } catch (e) {
+      // A failed advance turn is not a failed job — the loop retries.
+      if (!/all_providers_busy|browser busy/i.test(e.message || '')) notices[jobId] = 'Advance turn failed: ' + e.message + ' — retrying.';
+    } finally {
+      advancing[jobId] = false;
+      renderJobs();
+    }
+  }
+
+  function loop() {
+    refreshList();
+    Object.values(jobs).forEach(function (job) {
+      if (job.status === 'running') advanceJob(job.jobId);
+    });
+    var running = Object.values(jobs).filter(function (j) { return j.status === 'running'; }).length;
+    $('loopHint').textContent = running
+      ? running + ' job' + (running > 1 ? 's' : '') + ' running — this page keeps advancing them while it is open. The dashboard does the same while the app is open.'
+      : 'No job is running right now.';
+  }
+
+  $('createBtn').addEventListener('click', async function () {
+    var err = $('createErr');
+    err.classList.add('hidden');
+    var plan = $('fPlan').value.split('\n').map(function (s) { return s.trim(); }).filter(Boolean);
+    if (!$('fTitle').value.trim() || !$('fSite').value.trim() || !$('fUrl').value.trim() || !plan.length) {
+      err.textContent = 'Title, site, URL and at least one plan step are required.';
+      err.classList.remove('hidden');
+      return;
+    }
+    $('createBtn').disabled = true;
+    try {
+      var body = {
+        title: $('fTitle').value.trim(),
+        site: $('fSite').value.trim(),
+        account: $('fAccount').value.trim(),
+        url: $('fUrl').value.trim(),
+        plan: plan
+      };
+      if ($('fEmail').value.trim() && $('fPass').value) {
+        body.email = $('fEmail').value.trim();
+        body.password = $('fPass').value;
+      }
+      var out = await doomFetch('job-create', body);
+      if (out.job) {
+        jobs[out.job.jobId] = out.job;
+        $('fTitle').value = ''; $('fPlan').value = ''; $('fEmail').value = ''; $('fPass').value = '';
+        notices[out.job.jobId] = 'Job started — advancing now.';
+        renderJobs();
+        advanceJob(out.job.jobId);
+      }
+    } catch (e) {
+      err.textContent = e.message || 'Could not start the job.';
+      err.classList.remove('hidden');
+    } finally {
+      $('createBtn').disabled = false;
+    }
+  });
+
+  $('keyBtn').addEventListener('click', function () {
+    var v = $('keyInput').value.trim();
+    if (!v) return;
+    try { sessionStorage.setItem(KEY_STORE, v); } catch (e) {}
+    boot();
+  });
+  $('keyInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('keyBtn').click(); });
+
+  function boot() {
+    if (!key()) {
+      $('gate').classList.remove('hidden');
+      $('app').classList.add('hidden');
+      return;
+    }
+    $('gate').classList.add('hidden');
+    $('app').classList.remove('hidden');
+    loop();
+    setInterval(loop, 12000);
+    setInterval(refreshList, 5000);
+  }
+  boot();
+})();
+</script>
+</body>
+</html>
