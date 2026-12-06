@@ -1865,7 +1865,11 @@ function geminiContentsFrom(messages) {
         let args = {};
         try { args = JSON.parse(fn.arguments || '{}'); } catch (e) { args = {}; }
         toolNames[tc.id] = fn.name;
-        push('model', { functionCall: { name: fn.name, args } });
+        // v3.5.5: echo the thoughtSignature when we have one; a bare
+        // functionCall without it makes gemini-3.5-flash-lite 400. Calls
+        // from Groq/OpenRouter carry none, so render those as text.
+        if (tc.thoughtSignature) push('model', { functionCall: { name: fn.name, args }, thoughtSignature: tc.thoughtSignature });
+        else push('model', { text: '[tool call: ' + fn.name + ' ' + JSON.stringify(args) + ']' });
       });
       return;
     }
@@ -1892,7 +1896,11 @@ function geminiMessageFrom(data) {
   parts.forEach((p, i) => {
     if (p && typeof p.text === 'string') content += p.text;
     if (p && p.functionCall) {
-      toolCalls.push({ id: 'call_gemini_' + Date.now().toString(36) + '_' + i, type: 'function', function: { name: p.functionCall.name, arguments: JSON.stringify(p.functionCall.args || {}) } });
+      // v3.5.5 (6 Dec 2026): gemini-3.5-flash-lite 400s follow-up calls with
+      // "Function call is missing a thought_signature" - the model returns a
+      // thoughtSignature with each functionCall and requires it echoed back
+      // when that call is sent in the history. Capture it here.
+      toolCalls.push({ id: 'call_gemini_' + Date.now().toString(36) + '_' + i, type: 'function', function: { name: p.functionCall.name, arguments: JSON.stringify(p.functionCall.args || {}) }, thoughtSignature: p.thoughtSignature || null });
     }
   });
   return { content: content.trim(), tool_calls: toolCalls };
