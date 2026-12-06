@@ -2446,6 +2446,10 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
   let browserJob = null;
   let needsLogin = null;
   let lastBrowserResult = '';
+  // v3.5.3 (6 Dec 2026): whether this turn ran a browser_step. A step
+  // (~25s) plus the LLM calls fills the 60s budget, so a turn that did
+  // one ends right after it — no final summary LLM call (see below).
+  let didBrowserStep = false;
   // A code login still waiting on its code: the turn must NOT end in
   // failure — the dashboard resumes this job (action=browser-code)
   // and the code is sent the moment it lands in Gmail.
@@ -2629,7 +2633,12 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
   for (let round = 0; round < 3; round++) {
     if (Date.now() > start + 42000) break;
     prog('thinking'); // v3.3
-    const out = await callAgentWithFallback(messages, AGENT_TOOLS, 15000, deadline);
+    // v3.5.3 (6 Dec 2026): 15s -> 20s. Gemini's per-key cap is
+    // min(timeoutMs, 20000); at 15s slow calls aborted ("This operation
+    // was aborted") and each retry on another key burned another 15s
+    // (11:22 turn: 3 Gemini attempts, 2 aborted, 45s gone). Groq is
+    // fast or 429s at once, so a 20s cap costs it nothing.
+    const out = await callAgentWithFallback(messages, AGENT_TOOLS, 20000, deadline);
     if (!out.ok) {
       if (pendingCode) return codePendingAnswer();
       if (browserJob) {
@@ -2670,6 +2679,12 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
       if (toolName === 'open_browser' && result && typeof result.result === 'string' && result.result) {
         lastBrowserResult = result.result;
       }
+      // v3.5.3: remember a browser_step ran, and keep its page text so
+      // the turn can end on it without a final summary LLM call.
+      if (toolName === 'browser_step') {
+        didBrowserStep = true;
+        if (result && typeof result.text === 'string' && result.text) lastBrowserResult = result.text;
+      }
       if (ctx.needsLogin || (result && result.needsLogin)) {
         needsLogin = ctx.needsLogin || result.needsLogin;
         return { answer: needsLoginAnswer(needsLogin.site, message), toolCalls, browserJob, needsLogin };
@@ -2692,6 +2707,14 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
   // plain answer from everything the tools found. A code login still
   // waiting on its code never ends here: it stays pending for resume.
   if (pendingCode) return codePendingAnswer();
+  // v3.5.3 (6 Dec 2026): a turn that ran a browser_step ends HERE, with
+  // no final summary LLM call. The step (~25s) plus the deciding LLM
+  // call already fills the budget; the extra ~10-15s summary call is
+  // what pushed turns to 51s+ and 504s (11:22 turn). The step's page
+  // text is saved on the job, so the next turn resumes from it.
+  if (didBrowserStep) {
+    return { answer: firstLine(lastBrowserResult) || 'Browser step done — the job continues on the next turn.', toolCalls, browserJob, needsLogin: null };
+  }
   if (Date.now() < start + 48000) {
     prog('writing_reply'); // v3.3: final answer from the tools' findings
     const final = await callAgentWithFallback(messages, null, 10000, deadline);
