@@ -1621,9 +1621,26 @@ async function agentToolCall(name, args, ctx) {
       return { error: 'wrong_account', jobId: job.id, site: job.site, account: job.account, savedEmail: login.savedEmail, hint: 'The saved login for this site belongs to a different account. Open the Long Jobs page to sign this job in with its own login.' };
     }
     prog('opening_browser');
+    // v3.5.6 (6 Dec 2026): force the step URL when the job is not already
+    // inside a course/module page. The lite model reads the current page
+    // instead of going to the step's URL, so it never enters the course
+    // (three turns stuck on the site root). Once on a course or module
+    // page (e.g. mid-quiz), the agent's own actions drive navigation.
+    let baseUrl = job.url;
+    const stepLabel = (job.plan && job.plan[job.currentStep]) || '';
+    const stepUrlMatch = String(stepLabel).match(/https?:\/\/[^\s"')]+/);
+    if (stepUrlMatch) {
+      const cur = String(job.url || '');
+      const onModulePage = /\/mod\//.test(cur);
+      const onCoursePage = /\/course\/view\.php/.test(cur);
+      const stepId = (stepUrlMatch[0].match(/[?&]id=(\d+)/) || [])[1];
+      const curId = (cur.match(/course\/view\.php\?id=(\d+)/) || [])[1];
+      const wrongCourse = stepId && curId && stepId !== curId;
+      if (!onModulePage && (!onCoursePage || wrongCourse)) baseUrl = stepUrlMatch[0];
+    }
     let out;
     try {
-      out = await browserWorkerStep(job.url, { loginSite: job.site, account: job.account, login, actions, shot: args && args.shot === true });
+      out = await browserWorkerStep(baseUrl, { loginSite: job.site, account: job.account, login, actions, shot: args && args.shot === true });
     } catch (e) {
       if (e && e.status === 429) return { jobId: job.id, error: 'browser_busy', hint: 'The browser is busy — the job will advance on the next turn.' };
       return { jobId: job.id, error: clip(e.message || 'browser error', 160) };
