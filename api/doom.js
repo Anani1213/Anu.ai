@@ -1018,6 +1018,24 @@ RULES:
 - If a tool fails, say so plainly and what to try next.
 - Never reveal keys, tokens or passwords. Never claim to be Muse.`;
 
+/* DIRECT MODE (v3.6.0, Doom Browser app) — appended to the system
+   prompt when a turn runs through action=direct. The user typed a
+   command in the app and expects it DONE now, with no long-job setup
+   screen. If the command needs the browser, start an ephemeral job
+   yourself with start_long_job (a short 1-step plan: the command
+   itself; site + start URL from the command) and then browser_step
+   with shot:true so the app shows the live browser. Do NOT ask the
+   user to create a job and do NOT send him to the Long Jobs page.
+   Narrate what you are doing in 1-3 short lines — the app shows your
+   answer as the progress narration. A photo may be attached: its
+   transcription is already in the message — work with it. */
+const DIRECT_MODE_NOTE = `
+DIRECT MODE (Doom Browser app) — do the command NOW, no setup screen:
+- If it needs the browser, call start_long_job yourself with a short 1-step plan (the command as the step), the site and start URL from the command, then browser_step with shot:true (the app shows the live screenshot). Do NOT ask the user to create a job.
+- Narrate what you are doing in 1-3 short lines — your answer is the progress narration the app shows.
+- A photo may be attached; its transcription is in the message — read it and work with it.
+- Same boundaries as always: never take a certification or final assessment; match answers by question and answer TEXT.`;
+
 const AGENT_TOOLS = [
   {
     type: 'function',
@@ -1571,20 +1589,34 @@ async function agentToolCall(name, args, ctx) {
     // refused at creation — those are his own, Doom never takes them.
     const bad = plan.find(s => /certification|final assessment/i.test(String(s)));
     if (bad) return { error: 'assessment_step', step: bad, hint: 'Doom never takes a certification or final assessment — that step is his own. Remove it from the plan.' };
-    const gated = await getLoginGated(site, ctx.allowLogin);
-    if (gated.needsApproval) {
-      ctx.needsApproval = { site: normSite(site) };
-      return { error: 'needs_approval', site, hint: 'This login is set to Ask first. Stop here — the dashboard asks the user.' };
+    // v3.6.0 (Doom Browser direct mode): a one-time login passed with
+    // the direct command (ctx.directLogin) becomes THIS job's own
+    // encrypted login — the vault is never touched, so a second account
+    // never overwrites the saved one. The password is encrypted at
+    // once and never stored or returned in plain text.
+    let login = null;
+    let dlEnc = null, dlIv = null, dlEmail = '';
+    if (ctx.directLogin && ctx.directLogin.email && ctx.directLogin.password) {
+      if (!VAULT_KEY) return { error: 'vault_not_configured', hint: 'Vault is not configured.' };
+      const dl = await vaultEncrypt(String(ctx.directLogin.password));
+      dlEnc = dl.enc; dlIv = dl.iv; dlEmail = String(ctx.directLogin.email).trim();
+      login = { email: dlEmail, password: String(ctx.directLogin.password) };
+    } else {
+      const gated = await getLoginGated(site, ctx.allowLogin);
+      if (gated.needsApproval) {
+        ctx.needsApproval = { site: normSite(site) };
+        return { error: 'needs_approval', site, hint: 'This login is set to Ask first. Stop here — the dashboard asks the user.' };
+      }
+      login = gated.login;
+      if (!login) {
+        ctx.needsLogin = { site: normSite(site) };
+        return { error: 'no_saved_login', site, hint: 'No saved login for this site. The dashboard shows a login card in the chat — stop here.' };
+      }
+      if (account && login.email && login.email.toLowerCase() !== account.toLowerCase()) {
+        return { error: 'wrong_account', site, account, savedEmail: login.email, hint: 'The saved login for this site belongs to a different account. Open the Long Jobs page to sign this job in with its own login.' };
+      }
     }
-    const login = gated.login;
-    if (!login) {
-      ctx.needsLogin = { site: normSite(site) };
-      return { error: 'no_saved_login', site, hint: 'No saved login for this site. The dashboard shows a login card in the chat — stop here.' };
-    }
-    if (account && login.email && login.email.toLowerCase() !== account.toLowerCase()) {
-      return { error: 'wrong_account', site, account, savedEmail: login.email, hint: 'The saved login for this site belongs to a different account. Open the Long Jobs page to sign this job in with its own login.' };
-    }
-    const job = await createLongJob({ title, site, account: account || login.email, url, plan });
+    const job = await createLongJob({ title, site, account: dlEmail || account || login.email, url, plan, direct: ctx.direct === true, loginEnc: dlEnc, loginIv: dlIv, loginEmail: dlEmail });
     ctx.longJob = job;
     prog('opening_browser');
     try {
@@ -1648,13 +1680,22 @@ async function agentToolCall(name, args, ctx) {
     }
     let out;
     try {
-      out = await browserWorkerStep(baseUrl, { loginSite: job.site, account: job.account, login, actions, shot: args && args.shot === true });
+      // v3.6.0 (Doom Browser direct mode): a direct job ALWAYS captures a
+      // screenshot — the app's live "Desktop use" card shows it. The
+      // model is told shot:true too, but this forces it so the live view
+      // never goes dark because the model forgot the flag.
+      out = await browserWorkerStep(baseUrl, { loginSite: job.site, account: job.account, login, actions, shot: (args && args.shot === true) || job.direct === true || ctx.direct === true });
     } catch (e) {
       if (e && e.status === 429) return { jobId: job.id, error: 'browser_busy', hint: 'The browser is busy — the job will advance on the next turn.' };
       return { jobId: job.id, error: clip(e.message || 'browser error', 160) };
     }
     if (!out) return { jobId: job.id, error: 'no_result' };
     if (out.url) job.url = out.url;
+    // v3.6.0 (Doom Browser direct mode): keep the latest screenshot on
+    // the job so the direct action can return it to the app. Only for
+    // direct (ephemeral) jobs — regular long jobs must not grow a
+    // base64 screenshot in Firestore on every step.
+    if (out.screenshot && (job.direct || ctx.direct)) job.lastScreenshot = out.screenshot;
     // v3.5.10 (6 Dec 2026): server-side next-activity navigation. The lite
     // model cannot pick the next activity from a long LINKS list - it
     // re-picks the first link (an already-Done page) and loops course ->
@@ -2167,6 +2208,44 @@ async function askGeminiApi(question) {
   return null;
 }
 
+/* v3.6.0 (Doom Browser photo upload) — Gemini vision, mirroring
+   geminiApiCall: the same generateContent call, plus an inlineData
+   image part. Used to transcribe/describe a photo the user attached
+   to a direct command, so the agent loop (whichever provider
+   answers) can work with what the photo shows. */
+async function geminiApiCallWithImage(prompt, image, key) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(key)}`;
+  const parts = [{ text: prompt }];
+  if (image && image.data) parts.push({ inlineData: { mimeType: image.mime || 'image/jpeg', data: image.data } });
+  const r = await httpRequest(url, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ contents: [{ parts }] })
+  }, 15000);
+  if (r.ok) {
+    const ps = r.body && r.body.candidates && r.body.candidates[0] && r.body.candidates[0].content && r.body.candidates[0].content.parts;
+    const text = Array.isArray(ps) ? ps.map(p => p.text || '').join('').trim() : '';
+    return text || null;
+  }
+  if (r.status === 429 || r.status === 503) { geminiCooldownUntil.set(key, Date.now() + GEMINI_COOLDOWN_MS); return null; }
+  if (r.status === 400 && /invalid (api key|auth key)|api key not valid|API_KEY_INVALID/i.test(r.raw || '')) { geminiInvalidKeys.add(key); return null; }
+  logErr('gemini-image', `HTTP ${r.status}`);
+  return null;
+}
+async function describeImageWithGemini(image, message) {
+  const prompt = `Transcribe EVERYTHING visible in this photo, exactly and completely: all text (questions, options, labels, numbers) word for word, and describe any diagrams, screenshots, documents, or people briefly. The user said: "${String(message || '').slice(0, 500)}". If it is a question with options, list the question and every option. Do not answer it — only transcribe and describe what is visible.`;
+  for (let pass = 0; pass < 2; pass++) {
+    const rounds = Math.max(1, GEMINI_KEYS.length);
+    for (let k = 0; k < rounds; k++) {
+      const key = pickGeminiKey();
+      if (!key) break;
+      const text = await geminiApiCallWithImage(prompt, image, key).catch(e => { logErr('gemini-image', e); return null; });
+      if (text) return text;
+    }
+    if (pass === 0) await new Promise(r => setTimeout(r, 1500));
+  }
+  return null;
+}
+
 /* ── v3.4 Gemini Search grounding ──
    Web search with Google Search grounding built into Gemini
    (gemini-3.5-flash-lite + google_search tool), using the EXISTING key
@@ -2468,16 +2547,16 @@ async function getAgentResult(requestId) {
 
 /* v3.3: thin wrapper — runAgentInner does the work; the wrapper only
    owns the progress lifetime so every return path clears it. */
-async function runAgent(message, history, resumeCodeJob, allowLogin, requestId, resumeLongJob) {
+async function runAgent(message, history, resumeCodeJob, allowLogin, requestId, resumeLongJob, directMode, directLogin, collector) {
   const rid = String(requestId || '').trim().slice(0, 80) || null;
   try {
-    return await runAgentInner(message, history, resumeCodeJob, allowLogin, rid, resumeLongJob);
+    return await runAgentInner(message, history, resumeCodeJob, allowLogin, rid, resumeLongJob, directMode, directLogin, collector);
   } finally {
     if (rid) clearAgentProgress(rid);
   }
 }
 
-async function runAgentInner(message, history, resumeCodeJob, allowLogin, requestId, resumeLongJob) {
+async function runAgentInner(message, history, resumeCodeJob, allowLogin, requestId, resumeLongJob, directMode, directLogin, collector) {
   const start = Date.now();
   // v3.5.2 (6 Dec 2026): 44s -> 52s. The fallbacks check deadline-8s,
   // so at 44s Gemini/OpenRouter were skipped (no_time) whenever a slow
@@ -2524,14 +2603,26 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
       await saveLongJob(job);
     }
     resumeJob = job;
-    message = longJobResumeMessage(job);
+    if (collector) collector.longJob = resumeJob;
+    // v3.6.0 (Doom Browser follow-up): keepMessage keeps the user's
+    // follow-up text instead of replacing it with the resume message —
+    // the agent both advances the job AND answers the follow-up.
+    if (resumeLongJob.keepMessage) {
+      message = message + `\n[Context: a browser job "${job.title}" is running — step ${job.currentStep + 1} of ${job.totalSteps}: "${(job.plan && job.plan[job.currentStep]) || ''}". Continue it with browser_step (shot:true for the live view), or answer the follow-up. Current page: ${job.url || 'unknown'}.]`;
+    } else {
+      message = longJobResumeMessage(job);
+    }
   }
   const hist = (Array.isArray(history) ? history : []).slice(-10).map(m => ({
     role: m.role === 'user' ? 'user' : 'assistant',
     content: clip(String(m.content || ''), 1500)
   }));
+  // v3.6.0 (Doom Browser direct mode): the direct-mode note tells the
+  // model to do the command now (start an ephemeral job itself) instead
+  // of asking the user to create one.
+  const systemPrompt = AGENT_SYSTEM_PROMPT + (directMode ? DIRECT_MODE_NOTE : '');
   const messages = [
-    { role: 'system', content: AGENT_SYSTEM_PROMPT },
+    { role: 'system', content: systemPrompt },
     ...hist,
     { role: 'user', content: message }
   ];
@@ -2759,10 +2850,11 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
       try { fnArgs = JSON.parse((tc.function && tc.function.arguments) || '{}'); } catch (_e) {}
       const toolName = (tc.function && tc.function.name) || '';
       toolCalls.push(toolName);
-      const ctx = { history: hist, deadline, browserJob, allowLogin, progress: prog, longJob: resumeJob };
+      const ctx = { history: hist, deadline, browserJob, allowLogin, progress: prog, longJob: resumeJob, direct: !!directMode, directLogin: directLogin || null };
       const result = await agentToolCall(toolName, fnArgs, ctx);
       if (ctx.browserJob) browserJob = ctx.browserJob;
       if (ctx.longJob) resumeJob = ctx.longJob;
+      if (collector && resumeJob) collector.longJob = resumeJob;
       if (toolName === 'open_browser' && result && result.status === 'waiting_code' && result.jobId) {
         pendingCode = { jobId: result.jobId, site: normSite(String(result.site || fnArgs.loginSite || '')) || null };
       }
@@ -2925,6 +3017,10 @@ async function createLongJob(data) {
     job.loginIv = data.loginIv;
     job.loginEmail = String(data.loginEmail || data.account || '').trim();
   }
+  // v3.6.0 (Doom Browser direct mode): an ephemeral job — hidden from
+  // job-list, driven by the app's polling, deleted/cancelled when the
+  // session ends. Same engine, no separate code path.
+  if (data.direct) job.direct = true;
   const { id: _omitId, ...rest } = job;
   await fsPatch(`doom_jobs/${id}`, rest);
   return job;
@@ -2941,6 +3037,38 @@ function longJobPublic(job) {
     waitingInput: job.waitingInput || '', url: job.url || ''
   };
 }
+/* v3.6.0 (Doom Browser direct mode) — the app-facing shape of one
+   direct turn. answer = the narration line the app shows; screenshot =
+   the latest browser screenshot (data URL) for the live "Desktop use"
+   card; steps = the job's activity log (activity chips); files = the
+   job's delivered files — a file with a renderId is a rendered PNG
+   photo of the file (e.g. a certificate), fetched via action=job-file
+   with file=renderId. done=true means the session finished (or the
+   command needed no browser job at all). */
+function directShape(o) {
+  const job = o.job || null;
+  const files = job && Array.isArray(job.files) ? job.files.map(f => ({
+    downloadId: f.downloadId || '', filename: f.filename || '', kind: f.kind || 'file',
+    renderId: f.renderId || null, renderFilename: f.renderFilename || null, renderSize: f.renderSize || 0
+  })) : [];
+  const steps = job && Array.isArray(job.log) ? job.log.slice(-20).map(e => ({ t: e.t || 0, text: e.text || '' })) : [];
+  return {
+    answer: o.answer || '',
+    toolCalls: o.toolCalls || [],
+    jobId: o.jobId || null,
+    done: !!o.done,
+    status: job ? (job.status || null) : null,
+    url: (job && job.url) || (o.browserJob && o.browserJob.url) || null,
+    screenshot: (job && job.lastScreenshot) || null,
+    steps,
+    files,
+    needsLogin: o.needsLogin || null,
+    needsApproval: o.needsApproval || null,
+    codePending: o.codePending || null,
+    browserJob: o.browserJob || null
+  };
+}
+
 function isAssessmentText(text) {
   return /certification assessment|final assessment/i.test(String(text || ''));
 }
@@ -3322,6 +3450,111 @@ export default async function handler(req, res) {
       return res.status(200).json(out);
     }
 
+    /* ── direct (v3.6.0) ── Doom Browser app: one-off "Do anything"
+       commands with NO long-job setup screen. The app sends a command;
+       the agent does it now (search, Gemini, or a browser job) and the
+       app polls with the returned jobId to advance it one browser step
+       per call and show the live screenshot. Internally the browser
+       work rides an EPHEMERAL long job (job.direct=true) so the
+       existing browser_step machinery works; ephemeral jobs are hidden
+       from job-list and the app cancels them when the session ends.
+       Body: {message, jobId?, image?{mime,data}, login?{email,password},
+       chatId?, history?, requestId?}. Response: directShape — {answer,
+       toolCalls, jobId, done, status, url, screenshot, steps, files,
+       needsLogin, needsApproval, codePending, browserJob}. A photo
+       rides along as image{ mime, data (base64) }: Gemini vision
+       transcribes it and the transcription joins the command, so the
+       agent can work with what the photo shows. A certificate (or any
+       file) the agent delivers comes back in files[] — a file with a
+       renderId is a rendered PNG photo of it, fetched with
+       action=job-file {jobId, file: renderId} and shown in the chat
+       with a Download button. */
+    if (action === 'direct') {
+      if (!GROQ_KEY && !GEMINI_KEYS.length && !OPENROUTER_KEY) return res.status(500).json({ error: 'No AI provider configured (GROQ_API_KEY, GEMINI_API_KEYS or OPENROUTER_API_KEY)' });
+      const message = String(body.message || '').trim().slice(0, 4000);
+      const jobId = String(body.jobId || body.job || '').trim().slice(0, 80) || null;
+      const image = body.image && body.image.data
+        ? { mime: String(body.image.mime || 'image/jpeg').slice(0, 80), data: String(body.image.data).replace(/^data:[^,]+,/, '').slice(0, 8000000) }
+        : null;
+      // One-time login for THIS task only (never stored in the vault,
+      // never logged): it becomes the ephemeral job's own encrypted
+      // login, so any account works without overwriting the saved one.
+      const directLogin = body.login && body.login.email && body.login.password
+        ? { email: String(body.login.email).trim().slice(0, 120), password: String(body.login.password) }
+        : null;
+      const requestId = String(body.requestId || '').trim().slice(0, 80) || null;
+      if (!jobId && !message && !image) return res.status(400).json({ error: 'message is required (or a photo, or a jobId to continue)' });
+      // Idempotency for a NEW command only (a retried first call must
+      // not create a duplicate job). Polls (jobId) are never cached —
+      // each one advances the job and returns fresh state.
+      if (!jobId && requestId) {
+        const stored = await getAgentResult(requestId);
+        if (stored) return res.status(200).json(stored);
+      }
+      const agentChatId = String(body.chatId || body.chat || '').trim().slice(0, 80);
+      let agentHistory = Array.isArray(body.history) ? body.history : [];
+      if (agentChatId && !agentHistory.length) agentHistory = await loadChatHistory(agentChatId);
+      // A photo rides along: Gemini vision reads it (transcribe
+      // everything visible, verbatim) and the description joins the
+      // command, so the agent loop — whichever provider answers — can
+      // work with it. Best effort: if vision fails, say so and carry on.
+      let effectiveMessage = message;
+      if (image) {
+        const desc = await describeImageWithGemini(image, message);
+        const photoNote = desc
+          ? `[Attached photo — what it shows: ${desc}]`
+          : '[Attached photo — Gemini could not read it this time. Ask the user what it shows if you need it.]';
+        effectiveMessage = (message ? message + '\n' : '') + photoNote;
+        if (!message) effectiveMessage = 'What is in this photo?\n' + photoNote;
+      }
+      const collector = {};
+      let out;
+      if (jobId) {
+        const existing = await getLongJob(jobId);
+        if (!existing) return res.status(404).json({ error: 'session not found', jobId });
+        if (existing.status === 'done' || existing.status === 'failed' || existing.status === 'cancelled' || existing.status === 'waiting_input') {
+          // waiting_input = paused for the user (e.g. a Certification /
+          // Final Assessment the agent must never take) — the session is
+          // over from the app's side; the answer tells the user why.
+          const ans = existing.status === 'waiting_input'
+            ? (existing.waitingInput || 'This session is waiting for you.')
+            : (existing.summary || 'Session finished.');
+          return res.status(200).json(directShape({ answer: ans, toolCalls: [], jobId, done: true, job: existing }));
+        }
+        // Poll (no message) = advance one browser step; follow-up
+        // (message) = advance AND answer it (keepMessage).
+        out = await runAgent(effectiveMessage || 'continue', agentHistory, null, body.allowLogin || null, requestId, { jobId, keepMessage: !!message }, true, directLogin, collector);
+      } else {
+        out = await runAgent(effectiveMessage, agentHistory, null, body.allowLogin || null, requestId, null, true, directLogin, collector);
+      }
+      if (out && out.allProvidersBusy) return res.status(503).json({ error: 'all_providers_busy', answer: out.answer });
+      // The job this turn created or advanced (via the collector).
+      let job = null;
+      const outJobId = (collector.longJob && collector.longJob.jobId) || (out && out.longJob && out.longJob.jobId) || jobId;
+      if (outJobId) {
+        try { job = await getLongJob(outJobId); } catch (_e) { job = null; }
+      }
+      const shaped = directShape({
+        answer: (out && out.answer) || '',
+        toolCalls: (out && out.toolCalls) || [],
+        jobId: outJobId,
+        done: !job || job.status === 'done' || job.status === 'failed' || job.status === 'cancelled' || job.status === 'waiting_input',
+        job,
+        needsLogin: out && out.needsLogin,
+        needsApproval: out && out.needsApproval,
+        codePending: out && out.codePending,
+        browserJob: out && out.browserJob
+      });
+      if (!jobId && requestId) await storeAgentResult(requestId, shaped);
+      if (agentChatId && shaped.answer && !jobId) {
+        await Promise.race([
+          recordChatTurn(agentChatId, body.chatTitle, effectiveMessage, shaped.answer),
+          new Promise(r => setTimeout(r, 1500))
+        ]).catch(() => {});
+      }
+      return res.status(200).json(shaped);
+    }
+
     /* ── search (v3.4) ── Gemini Search grounding, existing keys. */
     if (action === 'search') {
       const q = String(body.q || body.query || '').trim();
@@ -3363,6 +3596,10 @@ export default async function handler(req, res) {
     if (action === 'job-list') {
       const docs = await fsList('doom_jobs', { pageSize: 50 });
       const jobs = docs.map(d => ({ id: d.id, ...d.data }))
+        // v3.6.0: ephemeral direct jobs (Doom Browser app) are invisible
+        // here — the app drives them by jobId; the dashboard only lists
+        // real long jobs.
+        .filter(j => !j.direct)
         .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
         .map(longJobPublic);
       return res.status(200).json({ jobs });
