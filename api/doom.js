@@ -2923,7 +2923,15 @@ function longJobResumeMessage(job) {
     `Continue the long job "${job.title}" (id ${job.id}).`,
     `Progress: step ${job.currentStep + 1} of ${job.totalSteps} — current step: "${current}".`,
     done.length ? `Already finished (NEVER redo these): ${done.join(' | ')}.` : 'No steps finished yet.',
-    urlMatch ? `FIRST: use browser_step with a goto action to open ${urlMatch[0]} - do NOT stay on the current page (${job.url || 'the job URL'}); go to that URL now, then work on the step there.` : '',
+    // v3.5.9 (6 Dec 2026): the agent loops on the course page because the
+    // step URL IS the course page - it is already there, so "goto the step
+    // URL" is a no-op and it just re-reads. When already on the step URL,
+    // order it to pick the next activity from the LINKS list instead.
+    // The LINKS list (v3.5.8) is in lastPageText below; each link is
+    // "title -> url". The page text marks completed items "Done".
+    (urlMatch && String(job.url || '') === urlMatch[0])
+      ? `You are ALREADY on the step page (${urlMatch[0]}). Do NOT re-read it. From the LINKS list below, use browser_step with a goto action to open the FIRST activity link for this step that is NOT marked Done in the page text (e.g. the next Session Overview or numbered page), then work on it there.`
+      : (urlMatch ? `FIRST: use browser_step with a goto action to open ${urlMatch[0]} - do NOT stay on the current page (${job.url || 'the job URL'}); go to that URL now, then work on the step there.` : ''),
     `Use browser_step with this job's session to advance ONE step at a time, then complete_long_step when the snapshot proves it is done. When every step is done, call finish_long_job.`,
     `Match answers by question and answer TEXT, never by letter or position. Never go back to an earlier step. If the page shows a Certification Assessment or Final Assessment, STOP — do not answer it; the job pauses for Anani.`
   ];
