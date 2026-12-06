@@ -2874,10 +2874,14 @@ async function resolveJobLogin(job, ctx) {
 function longJobResumeMessage(job) {
   const done = (job.plan || []).slice(0, job.currentStep || 0);
   const current = (job.plan && job.plan[job.currentStep]) || '';
+  // v3.5.4: the lite model stays on the current page unless told to move -
+  // pull the step's URL out and order a goto to it FIRST.
+  const urlMatch = String(current).match(/https?:\/\/[^\s"')]+/);
   const lines = [
     `Continue the long job "${job.title}" (id ${job.id}).`,
     `Progress: step ${job.currentStep + 1} of ${job.totalSteps} — current step: "${current}".`,
     done.length ? `Already finished (NEVER redo these): ${done.join(' | ')}.` : 'No steps finished yet.',
+    urlMatch ? `FIRST: use browser_step with a goto action to open ${urlMatch[0]} - do NOT stay on the current page (${job.url || 'the job URL'}); go to that URL now, then work on the step there.` : '',
     `Use browser_step with this job's session to advance ONE step at a time, then complete_long_step when the snapshot proves it is done. When every step is done, call finish_long_job.`,
     `Match answers by question and answer TEXT, never by letter or position. Never go back to an earlier step. If the page shows a Certification Assessment or Final Assessment, STOP — do not answer it; the job pauses for Anani.`
   ];
