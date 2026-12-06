@@ -1663,8 +1663,21 @@ async function agentToolCall(name, args, ctx) {
     // names the ONE next activity URL to goto. The agent goes activity ->
     // activity directly, never back to the course page.
     if (!Array.isArray(job.visitedUrls)) job.visitedUrls = [];
+    // v3.5.11 (6 Dec 2026): normalize visited URLs - Moodle appends
+    // &forceview=1 to some activity URLs, so "id=3" and "id=3&forceview=1"
+    // are the same activity. Without this the agent loops back to a page
+    // it just visited under a different query string.
+    const normActUrl = (u) => {
+      try {
+        const url = new URL(String(u));
+        url.searchParams.delete('forceview');
+        url.searchParams.delete('redirect');
+        url.hash = '';
+        return url.toString();
+      } catch (_) { return String(u).split('#')[0]; }
+    };
     if (out.url) {
-      const vu = String(out.url).split('#')[0];
+      const vu = normActUrl(out.url);
       if (!job.visitedUrls.includes(vu)) job.visitedUrls.push(vu);
     }
     const snapLinksForCourse = (out.snapshot && Array.isArray(out.snapshot.links)) ? out.snapshot.links : [];
@@ -1694,7 +1707,7 @@ async function agentToolCall(name, args, ctx) {
         seen.add(hu);
         if (isDoneInText(l.text)) return false;
         return true;
-      }).map(l => ({ title: String(l.text || '').trim(), href: String(l.href || '').split('#')[0] }));
+      }).map(l => ({ title: String(l.text || '').trim(), href: normActUrl(l.href) }));
     }
     // v3.5.2 (6 Dec 2026): save the page text on the job so the NEXT
     // turn resumes from it without re-reading the page. A turn does one
@@ -2967,9 +2980,18 @@ function longJobResumeMessage(job) {
   // and what this job has visited (job.visitedUrls), so it names the ONE
   // next activity URL here. The agent goes activity -> activity directly.
   // Guard: on a quiz page, the agent must STAY and answer it, not leave.
-  const visited = new Set((job.visitedUrls || []).map(u => String(u).split('#')[0]));
+  const normU = (u) => {
+    try {
+      const url = new URL(String(u));
+      url.searchParams.delete('forceview');
+      url.searchParams.delete('redirect');
+      url.hash = '';
+      return url.toString();
+    } catch (_) { return String(u).split('#')[0]; }
+  };
+  const visited = new Set((job.visitedUrls || []).map(u => normU(u)));
   const courseLinks = Array.isArray(job.courseLinks) ? job.courseLinks : [];
-  const nextAct = courseLinks.find(l => !visited.has(String(l.href || '').split('#')[0]));
+  const nextAct = courseLinks.find(l => !visited.has(normU(l.href || '')));
   const onQuizPage = /\/mod\/quiz\//.test(String(job.url || ''));
   const nextInstr = onQuizPage
     ? `You are ON a quiz page (${job.url}). STAY here: read the questions and answer them (match by question and answer TEXT), then submit. Do NOT leave the quiz for another activity yet.`
