@@ -1897,11 +1897,24 @@ function isRateLimitError(err) {
 async function callAgentRetry(messages, tools, timeoutMs, deadline) {
   let out = await callAgent(messages, tools, timeoutMs);
   if (!out.ok && isRateLimitError(out.error)) {
-    const m = /try again in ([\d.]+)s/i.exec(String(out.error || ''));
-    const waitMs = m ? Math.min(Math.ceil(parseFloat(m[1]) * 1000), 10000) : 0;
+    // v3.6.1 (6 Dec 2026, 20:45 EAT): parse retry-after robustly — Groq
+    // TPD (daily) errors say "try again in 16m24.96s" / "7m0.768s"
+    // (minutes), which the old /([\d.]+)s/ regex never matched, so the
+    // code wasted the turn on a Groq retry that 429s again, leaving
+    // Gemini no time (silent 'no_time' skip, no browser_step, job stuck).
+    // A daily TPD cap (retry-after > 60 s, or "tokens per day"/TPD in the
+    // error) is NOT retried at all — fall back to Gemini immediately so
+    // it has the full turn budget to issue the browser_step.
+    const waitSec = parseRetryAfterSec(out.error);
+    const isDailyCap = /tokens per day|TPD/i.test(String(out.error || '')) || (waitSec !== null && waitSec > 60);
+    if (isDailyCap) {
+      logErr('agent', `Groq 429 — daily TPD cap (retry-after ${waitSec !== null ? waitSec + 's' : 'unknown'}), skipping Groq retry, falling back to Gemini now`);
+      return out;
+    }
+    const waitMs = waitSec !== null ? Math.min(Math.ceil(waitSec * 1000), 10000) : 0;
     const enoughTime = !deadline || Date.now() + waitMs + 25000 < deadline;
     if (waitMs > 0 && enoughTime) {
-      logErr('agent', `Groq 429 — one retry after ${waitMs / 1000}s (retry-after ${m[1]}s)`);
+      logErr('agent', `Groq 429 — one retry after ${waitMs / 1000}s (retry-after ${waitSec}s)`);
       await new Promise(r => setTimeout(r, waitMs));
       out = await callAgent(messages, tools, timeoutMs);
     } else {
@@ -1909,6 +1922,17 @@ async function callAgentRetry(messages, tools, timeoutMs, deadline) {
     }
   }
   return out;
+}
+
+// Parse "try again in 16m24.96s" / "7m0.768s" (minutes+seconds) or
+// "try again in 6303s" (seconds) into total seconds. Returns null when
+// the error carries no retry-after.
+function parseRetryAfterSec(err) {
+  const m = /try again in (?:(\d+)m)?([\d.]+)s/i.exec(String(err || ''));
+  if (!m) return null;
+  const min = m[1] ? parseFloat(m[1]) : 0;
+  const sec = parseFloat(m[2]);
+  return min * 60 + sec;
 }
 
 /* ── v3.2 provider fallback: Groq → Gemini → OpenRouter ──
@@ -2037,7 +2061,10 @@ function geminiMessageFrom(data) {
 async function callAgentGemini(messages, tools, timeoutMs, deadline) {
   // One pass over the ready keys, bounded by the turn deadline.
   for (let k = 0; k < Math.max(1, GEMINI_KEYS.length); k++) {
-    if (deadline && Date.now() > deadline - 8000) return { ok: false, error: 'no_time' };
+    // v3.6.1 (6 Dec 2026): log the no_time skip — it was silent, so the
+    // logs showed "falling back to Gemini" and then nothing, hiding that
+    // Gemini never got a chance and no browser_step was issued.
+    if (deadline && Date.now() > deadline - 8000) { logErr('agent-gemini', 'skipped — no time left in this turn'); return { ok: false, error: 'no_time' }; }
     const key = pickGeminiKey();
     if (!key) break;
     const { systemText, contents } = geminiContentsFrom(messages);
