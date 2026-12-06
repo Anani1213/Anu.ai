@@ -1655,6 +1655,47 @@ async function agentToolCall(name, args, ctx) {
     }
     if (!out) return { jobId: job.id, error: 'no_result' };
     if (out.url) job.url = out.url;
+    // v3.5.10 (6 Dec 2026): server-side next-activity navigation. The lite
+    // model cannot pick the next activity from a long LINKS list - it
+    // re-picks the first link (an already-Done page) and loops course ->
+    // page -> course. So the server tracks what this job has visited and
+    // keeps the course's ordered activity list, and the resume message
+    // names the ONE next activity URL to goto. The agent goes activity ->
+    // activity directly, never back to the course page.
+    if (!Array.isArray(job.visitedUrls)) job.visitedUrls = [];
+    if (out.url) {
+      const vu = String(out.url).split('#')[0];
+      if (!job.visitedUrls.includes(vu)) job.visitedUrls.push(vu);
+    }
+    const snapLinksForCourse = (out.snapshot && Array.isArray(out.snapshot.links)) ? out.snapshot.links : [];
+    if (/\/course\/view\.php/.test(String(out.url || ''))) {
+      // On a course page: capture the ordered mod/page + mod/quiz activity
+      // links (document order = course order). Dedup by href. SKIP links
+      // the page text already marks "Done" (e.g. Session 1, finished in
+      // earlier turns before visitedUrls existed) so the agent is never
+      // sent back to a completed activity. The text shows e.g.
+      // "1.1 ... Page\n Done \n" right after the activity title.
+      // NOTE: pageTextForJob is defined below (v3.5.8 block); use the
+      // raw snapshot text here so this does not hit the TDZ.
+      const pageTextNorm = String((out.snapshot && out.snapshot.text) || '').replace(/\s+/g, ' ');
+      const isDoneInText = (title) => {
+        const t = String(title || '').replace(/\s+(Page|Quiz)\s*$/i, '').trim().replace(/\s+/g, ' ');
+        if (!t) return false;
+        const idx = pageTextNorm.indexOf(t);
+        if (idx < 0) return false;
+        return /Done/.test(pageTextNorm.slice(idx, idx + t.length + 60));
+      };
+      const seen = new Set();
+      job.courseLinks = snapLinksForCourse.filter(l => {
+        const h = String(l.href || '');
+        if (!/^https?:\/\/digitalamhara\.et\/dl\/mod\/(page|quiz)\/view\.php/i.test(h)) return false;
+        const hu = h.split('#')[0];
+        if (seen.has(hu)) return false;
+        seen.add(hu);
+        if (isDoneInText(l.text)) return false;
+        return true;
+      }).map(l => ({ title: String(l.text || '').trim(), href: String(l.href || '').split('#')[0] }));
+    }
     // v3.5.2 (6 Dec 2026): save the page text on the job so the NEXT
     // turn resumes from it without re-reading the page. A turn does one
     // browser_step (~25s on this slow site), so without this the next
@@ -2919,19 +2960,27 @@ function longJobResumeMessage(job) {
   // v3.5.4: the lite model stays on the current page unless told to move -
   // pull the step's URL out and order a goto to it FIRST.
   const urlMatch = String(current).match(/https?:\/\/[^\s"')]+/);
+  // v3.5.10 (6 Dec 2026): server-computed next activity. The lite model
+  // cannot pick the next activity from a LINKS list (it re-picks the first
+  // link, an already-Done page, and loops). The server knows the ordered
+  // course activity list (job.courseLinks, captured on the course page)
+  // and what this job has visited (job.visitedUrls), so it names the ONE
+  // next activity URL here. The agent goes activity -> activity directly.
+  // Guard: on a quiz page, the agent must STAY and answer it, not leave.
+  const visited = new Set((job.visitedUrls || []).map(u => String(u).split('#')[0]));
+  const courseLinks = Array.isArray(job.courseLinks) ? job.courseLinks : [];
+  const nextAct = courseLinks.find(l => !visited.has(String(l.href || '').split('#')[0]));
+  const onQuizPage = /\/mod\/quiz\//.test(String(job.url || ''));
+  const nextInstr = onQuizPage
+    ? `You are ON a quiz page (${job.url}). STAY here: read the questions and answer them (match by question and answer TEXT), then submit. Do NOT leave the quiz for another activity yet.`
+    : nextAct
+      ? `NEXT ACTIVITY: use browser_step with a goto action to open ${nextAct.href}${nextAct.title ? ` (${nextAct.title})` : ''} — this is the next activity for the current step. Go DIRECTLY there now; do NOT go back to the course page first.`
+      : (urlMatch ? `FIRST: use browser_step with a goto action to open ${urlMatch[0]} - do NOT stay on the current page (${job.url || 'the job URL'}); go to that URL now, then work on the step there.` : '');
   const lines = [
     `Continue the long job "${job.title}" (id ${job.id}).`,
     `Progress: step ${job.currentStep + 1} of ${job.totalSteps} — current step: "${current}".`,
     done.length ? `Already finished (NEVER redo these): ${done.join(' | ')}.` : 'No steps finished yet.',
-    // v3.5.9 (6 Dec 2026): the agent loops on the course page because the
-    // step URL IS the course page - it is already there, so "goto the step
-    // URL" is a no-op and it just re-reads. When already on the step URL,
-    // order it to pick the next activity from the LINKS list instead.
-    // The LINKS list (v3.5.8) is in lastPageText below; each link is
-    // "title -> url". The page text marks completed items "Done".
-    (urlMatch && String(job.url || '') === urlMatch[0])
-      ? `You are ALREADY on the step page (${urlMatch[0]}). Do NOT re-read it. From the LINKS list below, use browser_step with a goto action to open the FIRST activity link for this step that is NOT marked Done in the page text (e.g. the next Session Overview or numbered page), then work on it there.`
-      : (urlMatch ? `FIRST: use browser_step with a goto action to open ${urlMatch[0]} - do NOT stay on the current page (${job.url || 'the job URL'}); go to that URL now, then work on the step there.` : ''),
+    nextInstr,
     `Use browser_step with this job's session to advance ONE step at a time, then complete_long_step when the snapshot proves it is done. When every step is done, call finish_long_job.`,
     `Match answers by question and answer TEXT, never by letter or position. Never go back to an earlier step. If the page shows a Certification Assessment or Final Assessment, STOP — do not answer it; the job pauses for Anani.`
   ];
