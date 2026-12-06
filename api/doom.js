@@ -1781,7 +1781,7 @@ async function callAgentRetry(messages, tools, timeoutMs, deadline) {
    hour; the chain below means a provider outage never surfaces as a
    refusal while any provider is still up.
    - Groq first (callAgentRetry, as before — same model, same tools).
-   - Gemini second: the EXISTING key pool (gemini-2.5-flash), same
+   - Gemini second: the EXISTING key pool (gemini-3.5-flash-lite), same
      cooldown rotation. The agent's OpenAI-format messages/tools are
      translated to Gemini generateContent (functionCall parts become
      tool_calls, so the agent loop keeps working).
@@ -1863,9 +1863,16 @@ function geminiContentsFrom(messages) {
       return;
     }
     if (m.role === 'tool') {
+      // v3.5.1 (6 Dec 2026): tool results are sent as role 'user', NOT
+      // 'function'. gemini-3.8-flash rejects role 'function' outright —
+      // "Role 'function' is not supported. Please use a valid role: user,
+      // model." — which 400s every key on any follow-up call after a tool
+      // round (11:00 turn: 8× 400 in 0.8s, all keys). The functionResponse
+      // part still carries the tool name + result, so the model sees it
+      // as the tool's answer; only the role changes.
       let obj = {};
       try { obj = JSON.parse(String(m.content || '{}')); } catch (e) { obj = { result: String(m.content || '') }; }
-      push('function', { functionResponse: { name: toolNames[m.tool_call_id] || 'tool', response: { result: obj } } });
+      push('user', { functionResponse: { name: toolNames[m.tool_call_id] || 'tool', response: { result: obj } } });
       return;
     }
   });
@@ -1914,12 +1921,12 @@ async function callAgentGemini(messages, tools, timeoutMs, deadline) {
       logErr('agent-gemini', `…${key.slice(-4)} key invalid — disabled for good until redeploy`);
       continue;
     }
-    // NOTE 6 Dec 2026: 4 keys answer a bare HTTP 400 whose body carries
-    // no invalid-key text, so the regex above never fires and those keys
-    // are retried every turn. Whether the 400 is a bad key or a bad
-    // request body is being settled by a per-key test (models.list);
-    // do NOT widen this to "any 400 disables" until that lands — if the
-    // body is at fault, the good keys are the ones answering 400.
+    // SETTLED 6 Dec 2026 (11:00 turn logs): the bare 400s were NOT bad
+    // keys — the per-key test proved all 9 keys valid, and the logs show
+    // the 400 body is "Role 'function' is not supported. Please use a
+    // valid role: user, model." The request carried a 'function'-role
+    // tool result (see geminiContentsFrom v3.5.1 fix). Keep the 400-
+    // disable rule regex-gated; do NOT widen it to "any 400 disables".
     logErr('agent-gemini', `…${key.slice(-4)} HTTP ${r.status} (body: ${String(r.raw || '').slice(0, 200)})`);
   }
   return { ok: false, error: 'gemini_unavailable' };
@@ -1985,7 +1992,7 @@ const GEMINI_KEYS = [
   ...(process.env.GEMINI_API_KEYS || '').split(',').map(s => s.trim()).filter(Boolean),
   ...((process.env.GEMINI_API_KEY || '').trim() ? [process.env.GEMINI_API_KEY.trim()] : [])
 ].filter((k, i, a) => a.indexOf(k) === i);
-const GEMINI_MODEL = (process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim() || 'gemini-2.5-flash';
+const GEMINI_MODEL = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim() || 'gemini-3.5-flash-lite';
 const GEMINI_COOLDOWN_MS = 60 * 1000;
 let geminiNextKey = 0;
 const geminiCooldownUntil = new Map(); // key -> timestamp
@@ -2059,7 +2066,7 @@ async function askGeminiApi(question) {
 
 /* ── v3.4 Gemini Search grounding ──
    Web search with Google Search grounding built into Gemini
-   (gemini-2.5-flash + google_search tool), using the EXISTING key
+   (gemini-3.5-flash-lite + google_search tool), using the EXISTING key
    pool — no new signup, no card, no Tavily (blocked). Returns
    { answer, sources: [{ title, uri }] } or null when no key answers.
    Sources come from groundingMetadata.groundingChunks. */
@@ -2460,7 +2467,7 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
   // DETERMINISTIC Gemini routing — before the model loop. A message
   // mentioning Gemini (English or Amharic ጄሚኒ/ጄሚናይ) never reaches
   // the model undecided, and NEVER opens a browser: "ask Gemini" is
-  // answered by the Gemini API directly (gemini-2.5-flash, same key
+  // answered by the Gemini API directly (gemini-3.5-flash-lite, same key
   // pool Anu uses). The Gemini WEBSITE route is dead — Google blocks
   // the worker's headless browser ("This browser or app may not be
   // secure", live job e1b8105e, 3 Dec 2026). The branch is TERMINAL:
