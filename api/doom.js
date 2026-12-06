@@ -1630,6 +1630,13 @@ async function agentToolCall(name, args, ctx) {
     }
     if (!out) return { jobId: job.id, error: 'no_result' };
     if (out.url) job.url = out.url;
+    // v3.5.2 (6 Dec 2026): save the page text on the job so the NEXT
+    // turn resumes from it without re-reading the page. A turn does one
+    // browser_step (~25s on this slow site), so without this the next
+    // turn would re-read the same page and never reach the answers.
+    // The resume message carries this text back to the model.
+    const pageTextForJob = (out.snapshot && out.snapshot.text) || '';
+    if (pageTextForJob) job.lastPageText = clip(String(pageTextForJob), 8000);
     if (Array.isArray(out.downloads)) {
       for (const d of out.downloads) {
         job.files.push({ downloadId: d.downloadId, filename: d.filename, size: d.size, kind: /\.pdf$/i.test(d.filename || '') ? 'pdf' : 'file', renderId: d.renderId || null, renderFilename: d.renderFilename || null, renderSize: d.renderSize || 0 });
@@ -2376,7 +2383,12 @@ async function runAgent(message, history, resumeCodeJob, allowLogin, requestId, 
 
 async function runAgentInner(message, history, resumeCodeJob, allowLogin, requestId, resumeLongJob) {
   const start = Date.now();
-  const deadline = start + 44000;
+  // v3.5.2 (6 Dec 2026): 44s -> 52s. The fallbacks check deadline-8s,
+  // so at 44s Gemini/OpenRouter were skipped (no_time) whenever a slow
+  // Groq call + a ~25s browser_step ate the first ~36s of the turn
+  // (11:10 turn). 52s leaves 8s for the reply + final Firestore writes
+  // before Vercel's 60s kill.
+  const deadline = start + 52000;
   // RESUME a paused code login: the dashboard re-invokes the agent
   // with body.resumeCodeJob {jobId, site} while a code is pending.
   // No model call, no new browser job — just Gmail + the worker.
@@ -2668,6 +2680,12 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
       }
       messages.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(result) });
     }
+    // v3.5.2 (6 Dec 2026): ONE browser_step per turn. A second slow step
+    // (~25s on this site) plus the LLM calls blows Vercel's 60s budget
+    // (11:00 turn: 504). The step's page text is saved on the job, so
+    // the next turn resumes from it and does the next action instead of
+    // re-reading. A complete_long_step in the same round still ran above.
+    if (calls.some(tc => (tc.function && tc.function.name) === 'browser_step')) break;
   }
 
   // Fell out of the loop (3 tool rounds, or out of time) — one last
@@ -2840,6 +2858,10 @@ function longJobResumeMessage(job) {
     `Use browser_step with this job's session to advance ONE step at a time, then complete_long_step when the snapshot proves it is done. When every step is done, call finish_long_job.`,
     `Match answers by question and answer TEXT, never by letter or position. Never go back to an earlier step. If the page shows a Certification Assessment or Final Assessment, STOP — do not answer it; the job pauses for Anani.`
   ];
+  // v3.5.2: carry the last page the previous turn saw, so this turn can
+  // act on it (e.g. answer the quiz) without spending a whole browser
+  // step re-reading the same page.
+  if (job.lastPageText) lines.push(`Last page seen at ${job.url || 'the job URL'} (do NOT re-read it unless it changed — act on it):\n${clip(String(job.lastPageText), 6000)}`);
   return lines.join('\n');
 }
 
