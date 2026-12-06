@@ -1607,17 +1607,25 @@ async function agentToolCall(name, args, ctx) {
     if (job.status === 'waiting_input') {
       return { error: 'job_waiting_input', jobId: job.id, waitingInput: job.waitingInput || 'This job is waiting for Anani.' };
     }
-    const actions = Array.isArray(args && args.actions) ? args.actions : [];
-    if (!actions.length) return { error: 'actions_required', hint: 'actions[] is required (at least one step action).' };
+    // v3.5.7 (6 Dec 2026): the lite model calls browser_step with no
+    // actions (it cannot formulate them), which used to reject with
+    // 'actions_required' and never reach the worker - while the turn
+    // still reported "Browser step done". Default to a read of the step
+    // URL instead, so any browser_step call makes progress. Log the
+    // early-return errors so they are visible in Vercel logs.
+    const actions = Array.isArray(args && args.actions) && args.actions.length ? args.actions : [{ type: 'read' }];
     const login = await resolveJobLogin(job, ctx);
     if (login && login.needsApproval) {
+      logErr('agent', 'browser_step needs_approval for ' + login.site);
       ctx.needsApproval = { site: normSite(login.site) };
       return { error: 'needs_approval', site: login.site };
     }
     if (!login) {
+      logErr('agent', 'browser_step needs_job_login for job ' + job.id + ' site ' + job.site + ' account ' + job.account);
       return { error: 'needs_job_login', jobId: job.id, site: job.site, account: job.account, hint: 'No saved login for this job\'s account. Open the Long Jobs page to sign this job in.' };
     }
     if (login.wrongAccount) {
+      logErr('agent', 'browser_step wrong_account for job ' + job.id + ' (job account ' + job.account + ', saved ' + login.savedEmail + ')');
       return { error: 'wrong_account', jobId: job.id, site: job.site, account: job.account, savedEmail: login.savedEmail, hint: 'The saved login for this site belongs to a different account. Open the Long Jobs page to sign this job in with its own login.' };
     }
     prog('opening_browser');
