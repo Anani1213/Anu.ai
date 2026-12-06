@@ -1660,8 +1660,17 @@ async function agentToolCall(name, args, ctx) {
     // browser_step (~25s on this slow site), so without this the next
     // turn would re-read the same page and never reach the answers.
     // The resume message carries this text back to the model.
+    // v3.5.8 (6 Dec 2026): also carry the page's LINKS into lastPageText.
+    // The resume message only carries lastPageText, and the worker's page
+    // TEXT is clipped to 2000 chars - it never shows Session 2/3/4's
+    // activities, so the agent kept re-reading the course page and could
+    // never find the next activity. The snapshot links (now including
+    // hidden/collapsed ones, worker v3.7.3) give it the exact URLs to goto.
     const pageTextForJob = (out.snapshot && out.snapshot.text) || '';
-    if (pageTextForJob) job.lastPageText = clip(String(pageTextForJob), 8000);
+    const snapLinks = (out.snapshot && Array.isArray(out.snapshot.links)) ? out.snapshot.links : [];
+    const linksText = snapLinks.slice(0, 60).map(l => `- ${(l.text || '').trim()} -> ${l.href || ''}`).join('\n');
+    const combined = [pageTextForJob, linksText ? `LINKS on this page (use browser_step goto with one of these URLs - do NOT guess):\n${linksText}` : ''].filter(Boolean).join('\n\n');
+    if (combined) job.lastPageText = clip(String(combined), 8000);
     if (Array.isArray(out.downloads)) {
       for (const d of out.downloads) {
         job.files.push({ downloadId: d.downloadId, filename: d.filename, size: d.size, kind: /\.pdf$/i.test(d.filename || '') ? 'pdf' : 'file', renderId: d.renderId || null, renderFilename: d.renderFilename || null, renderSize: d.renderSize || 0 });
