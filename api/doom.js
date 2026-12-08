@@ -1697,6 +1697,43 @@ async function agentToolCall(name, args, ctx) {
       const wrongCourse = stepId && curId && stepId !== curId;
       if (!onModulePage && (!onCoursePage || wrongCourse)) baseUrl = stepUrlMatch[0];
     }
+    // v3.5.11 (6 Dec 2026): normalize visited URLs - Moodle appends
+    // &forceview=1 to some activity URLs, so "id=3" and "id=3&forceview=1"
+    // are the same activity. Without this the agent loops back to a page
+    // it just visited under a different query string. (Hoisted above the
+    // worker call in v3.6.4 so the server-goto below can use it.)
+    const normActUrl = (u) => {
+      try {
+        const url = new URL(String(u));
+        url.searchParams.delete('forceview');
+        url.searchParams.delete('redirect');
+        url.hash = '';
+        return url.toString();
+      } catch (_) { return String(u).split('#')[0]; }
+    };
+    // v3.6.4 (8 Dec 2026): SERVER-SIDE next-activity goto. The lite
+    // model calls browser_step with no actions (or a plain read) even
+    // when the resume message names the ONE next activity URL — so it
+    // re-reads the current page forever (sec244 stuck on id=315 for
+    // two days while the next activity, id=316, was never reached;
+    // v3.5.7's read-default only re-reads the same page). When the job
+    // is NOT on a quiz page (where the agent must STAY and answer) and
+    // the model's actions contain no goto, the server overrides them
+    // with a goto to the first unvisited course activity. The server
+    // drives navigation; the model answers quizzes when it gets to one.
+    // A model-issued goto (or any non-read action) is left alone.
+    const onQuizPage = /\/mod\/quiz\//.test(String(job.url || ''));
+    const hasGoto = actions.some(a => a && (a.type === 'goto' || a.type === 'navigate'));
+    if (!onQuizPage && !hasGoto) {
+      const visitedSet = new Set((job.visitedUrls || []).map(u => normActUrl(u)));
+      const courseLinksArr = Array.isArray(job.courseLinks) ? job.courseLinks : [];
+      const nextAct = courseLinksArr.find(l => !visitedSet.has(normActUrl(l.href || '')));
+      if (nextAct && nextAct.href) {
+        logErr('agent', `browser_step server-goto next activity ${nextAct.href} (job ${job.id}, was on ${job.url})`);
+        actions = [{ type: 'goto', url: nextAct.href }];
+        baseUrl = nextAct.href;
+      }
+    }
     let out;
     try {
       // v3.6.0 (Doom Browser direct mode): a direct job ALWAYS captures a
@@ -1723,19 +1760,8 @@ async function agentToolCall(name, args, ctx) {
     // names the ONE next activity URL to goto. The agent goes activity ->
     // activity directly, never back to the course page.
     if (!Array.isArray(job.visitedUrls)) job.visitedUrls = [];
-    // v3.5.11 (6 Dec 2026): normalize visited URLs - Moodle appends
-    // &forceview=1 to some activity URLs, so "id=3" and "id=3&forceview=1"
-    // are the same activity. Without this the agent loops back to a page
-    // it just visited under a different query string.
-    const normActUrl = (u) => {
-      try {
-        const url = new URL(String(u));
-        url.searchParams.delete('forceview');
-        url.searchParams.delete('redirect');
-        url.hash = '';
-        return url.toString();
-      } catch (_) { return String(u).split('#')[0]; }
-    };
+    // (normActUrl is hoisted above the worker call in v3.6.4 — same
+    // function, reused here for visitedUrls.)
     if (out.url) {
       const vu = normActUrl(out.url);
       if (!job.visitedUrls.includes(vu)) job.visitedUrls.push(vu);
