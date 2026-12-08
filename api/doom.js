@@ -1397,8 +1397,15 @@ async function agentToolCall(name, args, ctx) {
     // polling by jobId for the live card regardless.
     let last = null;
     let seenSeq = 0;
+    // v3.6.2 (8 Dec 2026): track the latest screenshot across polls.
+    // The worker returns screenshot:null whenever ?since matches the
+    // current screenshotSeq (bandwidth saving), so the FINAL poll
+    // usually has no screenshot even though an earlier poll did —
+    // keeping only `last.screenshot` lost it every time.
+    let lastScreenshot = null;
     while (Date.now() < ctx.deadline) {
       const st = await browserWorkerStatus(jobId, String(seenSeq));
+      if (st && st.screenshot) lastScreenshot = st.screenshot;
       if (st && typeof st.screenshotSeq === 'number') seenSeq = st.screenshotSeq;
       last = st;
       // waiting_code also returns control: the caller fetches the
@@ -1413,10 +1420,14 @@ async function agentToolCall(name, args, ctx) {
     // (NOT in the returned result — a base64 screenshot in the tool
     // result JSON would flood the model's context, the same reason
     // browser_step deliberately omits it). runAgentInner stores it on
-    // the job so the direct response shows the live browser card
-    // thumbnail, like Muse. Before this fix open_browser returned no
-    // screenshot at all, so the app could never show the browser work.
-    if (last.screenshot) ctx.openBrowserScreenshot = last.screenshot;
+    // the job, and it also rides on ctx.browserJob so a direct command
+    // with NO job (a plain "open this page") still returns it — before
+    // this fix open_browser returned no screenshot at all, so the app
+    // could never show the browser work, like Muse's browser card.
+    if (lastScreenshot) {
+      ctx.openBrowserScreenshot = lastScreenshot;
+      if (ctx.browserJob) ctx.browserJob.screenshot = lastScreenshot;
+    }
     if (last.status === 'waiting_code') {
       prog('waiting_code'); // v3.3: the pill says 'Waiting for code'
       // First sighting of the code screen — the code email was sent
@@ -3090,7 +3101,10 @@ function directShape(o) {
     done: !!o.done,
     status: job ? (job.status || null) : null,
     url: (job && job.url) || (o.browserJob && o.browserJob.url) || null,
-    screenshot: (job && job.lastScreenshot) || null,
+    // v3.6.2: also read the screenshot off browserJob — a plain
+    // "open this page" direct command creates NO job, so there is no
+    // job.lastScreenshot; the screenshot rides on browserJob instead.
+    screenshot: (job && job.lastScreenshot) || (o.browserJob && o.browserJob.screenshot) || null,
     steps,
     files,
     needsLogin: o.needsLogin || null,
