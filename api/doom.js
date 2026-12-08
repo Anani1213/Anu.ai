@@ -1664,7 +1664,10 @@ async function agentToolCall(name, args, ctx) {
     // still reported "Browser step done". Default to a read of the step
     // URL instead, so any browser_step call makes progress. Log the
     // early-return errors so they are visible in Vercel logs.
-    const actions = Array.isArray(args && args.actions) && args.actions.length ? args.actions : [{ type: 'read' }];
+    // v3.6.5: `let`, not `const` — the server-goto below reassigns it
+    // (v3.6.4 declared it const and the reassignment would have thrown
+    // "Assignment to constant variable" whenever the branch ran).
+    let actions = Array.isArray(args && args.actions) && args.actions.length ? args.actions : [{ type: 'read' }];
     const login = await resolveJobLogin(job, ctx);
     if (login && login.needsApproval) {
       logErr('agent', 'browser_step needs_approval for ' + login.site);
@@ -1716,15 +1719,20 @@ async function agentToolCall(name, args, ctx) {
     // when the resume message names the ONE next activity URL — so it
     // re-reads the current page forever (sec244 stuck on id=315 for
     // two days while the next activity, id=316, was never reached;
-    // v3.5.7's read-default only re-reads the same page). When the job
-    // is NOT on a quiz page (where the agent must STAY and answer) and
-    // the model's actions contain no goto, the server overrides them
-    // with a goto to the first unvisited course activity. The server
-    // drives navigation; the model answers quizzes when it gets to one.
-    // A model-issued goto (or any non-read action) is left alone.
+    // v3.5.7's read-default only re-reads the same page).
+    // v3.6.5 (8 Dec 2026): UNCONDITIONAL on a non-quiz page. The 15:59
+    // turn proved the model DOES sometimes include a goto — but to the
+    // WRONG URL (it re-gotoed id=315 instead of the named next activity
+    // id=316), so the v3.6.4 "only when no goto" guard never fired and
+    // the job still did not advance. On a content page there is nothing
+    // to answer — the agent only views it and moves on — so the server
+    // ALWAYS drives navigation to the first unvisited course activity,
+    // whatever the model asked. On a quiz page (where the agent must
+    // STAY and answer) the model's actions are left alone, and when
+    // there is no next activity (courseLinks not yet captured) the
+    // model's actions are used as-is.
     const onQuizPage = /\/mod\/quiz\//.test(String(job.url || ''));
-    const hasGoto = actions.some(a => a && (a.type === 'goto' || a.type === 'navigate'));
-    if (!onQuizPage && !hasGoto) {
+    if (!onQuizPage) {
       const visitedSet = new Set((job.visitedUrls || []).map(u => normActUrl(u)));
       const courseLinksArr = Array.isArray(job.courseLinks) ? job.courseLinks : [];
       const nextAct = courseLinksArr.find(l => !visitedSet.has(normActUrl(l.href || '')));
