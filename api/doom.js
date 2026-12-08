@@ -1409,6 +1409,14 @@ async function agentToolCall(name, args, ctx) {
     }
     if (!last) return { jobId, url, status: 'running', steps: [] };
     const steps = Array.isArray(last.steps) ? last.steps.map(s => s.text) : [];
+    // v3.6.2 (8 Dec 2026): keep the worker's latest screenshot on ctx
+    // (NOT in the returned result — a base64 screenshot in the tool
+    // result JSON would flood the model's context, the same reason
+    // browser_step deliberately omits it). runAgentInner stores it on
+    // the job so the direct response shows the live browser card
+    // thumbnail, like Muse. Before this fix open_browser returned no
+    // screenshot at all, so the app could never show the browser work.
+    if (last.screenshot) ctx.openBrowserScreenshot = last.screenshot;
     if (last.status === 'waiting_code') {
       prog('waiting_code'); // v3.3: the pill says 'Waiting for code'
       // First sighting of the code screen — the code email was sent
@@ -1895,31 +1903,18 @@ function isRateLimitError(err) {
 }
 
 async function callAgentRetry(messages, tools, timeoutMs, deadline) {
-  let out = await callAgent(messages, tools, timeoutMs);
+  // v3.6.2 (8 Dec 2026): NO Groq retry at all. Groq's free tier is
+  // 8,000 TPM and 200,000 TPD, and each agent turn requests ~5-6k
+  // tokens — so one turn nearly exhausts the per-minute budget, and a
+  // retry after 8-10 s 429s again (the budget refills ~133 tokens/s,
+  // far short of the ~6k requested). The retry only burned ~15 s of
+  // the 52 s turn that Gemini needs to issue the browser_step, which
+  // is why jobs stalled with "falling back to Gemini" and then
+  // nothing. Groq is now tried exactly once; on a 429 we fall back to
+  // Gemini immediately. (v3.6.1's TPD-specific skip is subsumed.)
+  const out = await callAgent(messages, tools, timeoutMs);
   if (!out.ok && isRateLimitError(out.error)) {
-    // v3.6.1 (6 Dec 2026, 20:45 EAT): parse retry-after robustly — Groq
-    // TPD (daily) errors say "try again in 16m24.96s" / "7m0.768s"
-    // (minutes), which the old /([\d.]+)s/ regex never matched, so the
-    // code wasted the turn on a Groq retry that 429s again, leaving
-    // Gemini no time (silent 'no_time' skip, no browser_step, job stuck).
-    // A daily TPD cap (retry-after > 60 s, or "tokens per day"/TPD in the
-    // error) is NOT retried at all — fall back to Gemini immediately so
-    // it has the full turn budget to issue the browser_step.
-    const waitSec = parseRetryAfterSec(out.error);
-    const isDailyCap = /tokens per day|TPD/i.test(String(out.error || '')) || (waitSec !== null && waitSec > 60);
-    if (isDailyCap) {
-      logErr('agent', `Groq 429 — daily TPD cap (retry-after ${waitSec !== null ? waitSec + 's' : 'unknown'}), skipping Groq retry, falling back to Gemini now`);
-      return out;
-    }
-    const waitMs = waitSec !== null ? Math.min(Math.ceil(waitSec * 1000), 10000) : 0;
-    const enoughTime = !deadline || Date.now() + waitMs + 25000 < deadline;
-    if (waitMs > 0 && enoughTime) {
-      logErr('agent', `Groq 429 — one retry after ${waitMs / 1000}s (retry-after ${waitSec}s)`);
-      await new Promise(r => setTimeout(r, waitMs));
-      out = await callAgent(messages, tools, timeoutMs);
-    } else {
-      logErr('agent', 'Groq 429 — skipping retries, falling back now (retry-after too long / turn almost over)');
-    }
+    logErr('agent', `Groq 429 — no retry, falling back to Gemini immediately (v3.6.2)`);
   }
   return out;
 }
@@ -2893,6 +2888,15 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
       }
       if (toolName === 'open_browser' && result && typeof result.result === 'string' && result.result) {
         lastBrowserResult = result.result;
+      }
+      // v3.6.2 (8 Dec 2026): open_browser now captures its screenshot
+      // on ctx — keep it on the job so the direct response (directShape)
+      // shows the live browser card thumbnail, like Muse. (browser_step
+      // already does this in its handler.) The screenshot never enters
+      // the tool-result JSON, so the model's context stays clean.
+      if (toolName === 'open_browser' && ctx.openBrowserScreenshot && resumeJob) {
+        resumeJob.lastScreenshot = ctx.openBrowserScreenshot;
+        if (collector) collector.longJob = resumeJob;
       }
       // v3.5.3: remember a browser_step ran, and keep its page text so
       // the turn can end on it without a final summary LLM call.
