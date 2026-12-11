@@ -1,5 +1,5 @@
 /* ============================================================
-   Doom v3.7.0 — Ananya's personal AI, built on the Anu Council
+   Doom v3.7.1 — Ananya's personal AI, built on the Anu Council
    Vercel serverless, Node 20+, ESM, native fetch only.
    NO npm packages. maxDuration 60.
 
@@ -1641,6 +1641,13 @@ async function agentToolCall(name, args, ctx) {
     try {
       const first = await browserWorkerStep(url, { loginSite: site, account: job.account, login, actions: [{ type: 'read' }] });
       if (first && first.url) job.url = first.url;
+      // v3.7.1: site in maintenance on the very first read — pause
+      // with the reason instead of leaving a running job to retry.
+      if (first && first.snapshot && isMaintenanceText(first.snapshot.text)) {
+        job.status = 'waiting_input';
+        job.waitingInput = 'The site is down for maintenance right now, so Doom paused instead of retrying. Resume the job when the site is back.';
+        jobLog(job, 'Paused — site in maintenance');
+      }
       await saveLongJob(job);
       return { jobId: job.id, status: job.status, currentStep: 0, totalSteps: job.totalSteps, currentLabel: plan[0], url: job.url, snapshot: first ? first.snapshot : null, steps: first ? first.notes : [] };
     } catch (e) {
@@ -1659,7 +1666,6 @@ async function agentToolCall(name, args, ctx) {
      pause with a clear waiting_input instead of silently looping. */
   const antiStallNavClick = (a) => a && a.type === 'click-text' &&
     /^(skip to main content|skip to content|main content|home|dashboard|my courses|courses|navigation|menu)$/i.test(String(a.text || '').trim());
-  const antiStallHash = (t) => { let h = 0; const str = String(t || ''); for (let i = 0; i < str.length; i++) h = ((h << 5) - h + str.charCodeAt(i)) | 0; return String(h); };
   const quizAttemptKey = (u) => { const m = String(u || '').match(/attempt=(\d+)/); return m ? m[1] : String(u || ''); };
 
   if (name === 'browser_step') {
@@ -1878,21 +1884,37 @@ async function agentToolCall(name, args, ctx) {
         job.files.push({ downloadId: d.downloadId, filename: d.filename, size: d.size, kind: /\.pdf$/i.test(d.filename || '') ? 'pdf' : 'file', renderId: d.renderId || null, renderFilename: d.renderFilename || null, renderSize: d.renderSize || 0 });
       }
     }
-    /* v3.7.0 post-step stall accounting. Progress = URL changed,
-       page text changed, or plan step changed. Same URL+text+step
-       repeatedly: quiz -> count toward loop-break above; elsewhere
-       -> after 4 identical steps pause waiting_input with the exact
-       reason (Muse-like: surface, never silently loop). */
+    /* v3.7.1: maintenance page on a fresh snapshot — pause at once
+       with the reason (Muse surfaces "site is down" and waits; it
+       does not retry a down site). Checked before stall accounting
+       because the maintenance wording varies per load, which used
+       to defeat the identical-page guard. Assessment boundary is
+       untouched: an assessment page still pauses below, unanswered. */
+    if (isMaintenanceText(pageTextForJob) && !isAssessmentText(pageTextForJob)) {
+      job.status = 'waiting_input';
+      job.waitingInput = 'The site is down for maintenance right now, so Doom paused instead of retrying. Resume the job when the site is back.';
+      jobLog(job, 'Paused — site in maintenance');
+      await saveLongJob(job);
+      return { jobId: job.id, status: 'waiting_input', waitingInput: job.waitingInput, url: job.url, snapshot: out.snapshot || null, maintenance: true };
+    }
+    /* v3.7.0 post-step stall accounting, v3.7.1 similarity-based.
+       Progress = URL changed, page text changed, or plan step
+       changed. Same URL+near-identical text+step repeatedly: quiz
+       -> count toward loop-break above; elsewhere -> after 4 such
+       steps pause waiting_input with the exact reason (Muse-like:
+       surface, never silently loop). */
     {
-      const sig = [normActUrl(out.url || job.url || ''), antiStallHash(pageTextForJob), String(job.currentStep || 0)].join('|');
-      if (job.stallSig === sig) job.stallCount = (job.stallCount || 0) + 1;
-      else { job.stallSig = sig; job.stallCount = 1; }
+      const normText = normalizePageText(pageTextForJob).slice(0, 3000);
+      const sigBase = [normActUrl(out.url || job.url || ''), String(job.currentStep || 0)].join('|');
+      if (job.stallSigBase === sigBase && job.stallNormText && samePageText(job.stallNormText, normText, 0.9)) job.stallCount = (job.stallCount || 0) + 1;
+      else { job.stallSigBase = sigBase; job.stallCount = 1; }
+      job.stallNormText = normText;
       if (/\/mod\/quiz\//.test(String(out.url || ''))) {
         const aKey = quizAttemptKey(out.url);
         if (job.quizAttemptKey !== aKey) { job.quizAttemptKey = aKey; job.quizSameCount = 1; job.quizRecoveryTried = 0; }
-        else if (job.quizLastHash === antiStallHash(pageTextForJob)) job.quizSameCount = (job.quizSameCount || 0) + 1;
+        else if (job.quizLastNorm && samePageText(job.quizLastNorm, normText, 0.95)) job.quizSameCount = (job.quizSameCount || 0) + 1;
         else job.quizSameCount = 1;
-        job.quizLastHash = antiStallHash(pageTextForJob);
+        job.quizLastNorm = normText;
         if ((job.quizSameCount || 0) >= 6 && (job.quizRecoveryTried || 0) >= 2 && !isAssessmentText(pageTextForJob)) {
           job.status = 'waiting_input';
           job.waitingInput = 'Doom paused instead of looping: this quiz attempt stayed on the same page after automatic Next/Finish/Submit recovery tries. Open the attempt, check the unanswered question or submit it, then resume the job.';
@@ -3235,6 +3257,42 @@ function directShape(o) {
 function isAssessmentText(text) {
   return /certification assessment|final assessment/i.test(String(text || ''));
 }
+// v3.7.1 (11 Dec 2026): maintenance / site-down detection. Live test:
+// digitalamhara.et served a maintenance page whose wording varied
+// slightly per load, so Doom reported it in chat but kept retrying
+// (status stayed running, waitingInput empty) instead of pausing
+// like Muse. A fresh snapshot matching these EN/Amharic maintenance
+// phrases now pauses the job waiting_input. Short-page guard: a long
+// lesson that merely mentions maintenance must not pause the job.
+function isMaintenanceText(text) {
+  const s = String(text || '');
+  if (!s || s.length > 4000) return false;
+  if (/finish attempt|submit all and finish/i.test(s)) return false;
+  return /(down for (?:scheduled )?maintenance|scheduled maintenance|under maintenance|maintenance mode|site (?:is )?(?:currently )?down|we(?:'re| are) upgrading|upgrading our (?:system|servers?)|system (?:is )?(?:being )?upgrad|temporarily unavailable|service unavailable|በማሻሻያ|እያሻሻልን|ለጊዜው አይገኝም|በጥገና ላይ|ጥገና እየተደረገ)/i.test(s);
+}
+// v3.7.1: stall comparison must survive slightly-varying page text
+// (timestamps, counters, a reworded banner). Normalize dynamic bits
+// away, then compare token similarity instead of an exact hash.
+function normalizePageText(text) {
+  return String(text || '').toLowerCase()
+    .replace(/https?:\/\/\S+/g, ' ')
+    .replace(/\b\d{1,2}:\d{2}(?::\d{2})?\s*(?:am|pm)?\b/g, ' ')
+    .replace(/\b\d+\s*(?:seconds?|minutes?|hours?|days?)\s+ago\b/g, ' ')
+    .replace(/\b(?:19|20)\d{2}[-/]\d{1,2}[-/]\d{1,2}\b/g, ' ')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .replace(/\s+/g, ' ').trim();
+}
+function pageTextSimilarity(a, b) {
+  const A = new Set(normalizePageText(a).split(' ').filter(Boolean));
+  const B = new Set(normalizePageText(b).split(' ').filter(Boolean));
+  if (!A.size || !B.size) return A.size === B.size ? 1 : 0;
+  let inter = 0;
+  for (const t of A) if (B.has(t)) inter++;
+  return inter / (A.size + B.size - inter);
+}
+function samePageText(a, b, threshold) {
+  return pageTextSimilarity(a, b) >= (threshold || 0.9);
+}
 // Login for a job: the job's own encrypted login first (second
 // account on the same site), else the vault login for the site —
 // which must belong to this job's account (the vault holds one
@@ -3795,6 +3853,9 @@ export default async function handler(req, res) {
       if (job.status === 'done') return res.status(200).json({ job: longJobPublic(job) });
       job.status = 'running';
       job.waitingInput = '';
+      // v3.7.1: a deliberate resume starts stall accounting fresh.
+      job.stallCount = 0; job.stallSigBase = ''; job.stallNormText = '';
+      job.quizSameCount = 0; job.quizRecoveryTried = 0; job.quizLastNorm = '';
       await saveLongJob(job);
       return res.status(200).json({ job: longJobPublic(job) });
     }
