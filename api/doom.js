@@ -1,5 +1,5 @@
 /* ============================================================
-   Doom — Ananya's personal AI, built on the Anu Council
+   Doom v3.7.0 — Ananya's personal AI, built on the Anu Council
    Vercel serverless, Node 20+, ESM, native fetch only.
    NO npm packages. maxDuration 60.
 
@@ -1649,6 +1649,19 @@ async function agentToolCall(name, args, ctx) {
     }
   }
 
+  /* v3.7.0 (11 Dec 2026) ANTI-STALL — Doom must never loop forever.
+     sec448 proved three loops: (1) quiz attempt answered ~10 questions
+     but never submitted, (2) course page + model clicking the
+     "Skip to main content" skip-link, (3) same URL for 23 resumes.
+     Server now owns recovery: strip nav/skip clicks, force a link
+     capture read on a course page with no captured activities, submit
+     a finished quiz, break a repeated quiz page with Next/Finish, and
+     pause with a clear waiting_input instead of silently looping. */
+  const antiStallNavClick = (a) => a && a.type === 'click-text' &&
+    /^(skip to main content|skip to content|main content|home|dashboard|my courses|courses|navigation|menu)$/i.test(String(a.text || '').trim());
+  const antiStallHash = (t) => { let h = 0; const str = String(t || ''); for (let i = 0; i < str.length; i++) h = ((h << 5) - h + str.charCodeAt(i)) | 0; return String(h); };
+  const quizAttemptKey = (u) => { const m = String(u || '').match(/attempt=(\d+)/); return m ? m[1] : String(u || ''); };
+
   if (name === 'browser_step') {
     const job = await jobForTool(args);
     if (!job) return { error: 'no_long_job', hint: 'No long job is active — start one with start_long_job first.' };
@@ -1668,6 +1681,9 @@ async function agentToolCall(name, args, ctx) {
     // (v3.6.4 declared it const and the reassignment would have thrown
     // "Assignment to constant variable" whenever the branch ran).
     let actions = Array.isArray(args && args.actions) && args.actions.length ? args.actions : [{ type: 'read' }];
+    // v3.7.0: never let a skip/nav click count as progress.
+    actions = actions.filter(a => !antiStallNavClick(a));
+    if (!actions.length) actions = [{ type: 'read' }];
     const login = await resolveJobLogin(job, ctx);
     if (login && login.needsApproval) {
       logErr('agent', 'browser_step needs_approval for ' + login.site);
@@ -1732,7 +1748,37 @@ async function agentToolCall(name, args, ctx) {
     // there is no next activity (courseLinks not yet captured) the
     // model's actions are used as-is.
     const onQuizPage = /\/mod\/quiz\//.test(String(job.url || ''));
-    if (!onQuizPage) {
+    const onCoursePageNow = /\/course\/view\.php/.test(String(job.url || ''));
+    const lastText = String(job.lastPageText || '');
+    if (onQuizPage) {
+      /* Quiz recovery, server-owned. A finished attempt (summary /
+         submit control visible, or every question marked answered)
+         is submitted by the server — the model no longer has to
+         remember Finish. A repeated identical quiz page is broken
+         with Next/Finish once, then paused clearly, never looped. */
+      const aKey = quizAttemptKey(job.url);
+      if (job.quizAttemptKey !== aKey) { job.quizAttemptKey = aKey; job.quizSameCount = 0; job.quizRecoveryTried = 0; job.quizLastHash = ''; }
+      const submitVisible = /submit all and finish/i.test(lastText);
+      const finishVisible = /finish attempt/i.test(lastText);
+      const summaryVisible = /summary of attempt|review your attempt|attempt summary/i.test(lastText);
+      const allAnswered = /(?:answered|complete)\s*(?:\d+\s*\/\s*\d+|\d+\s+of\s+\d+)/i.test(lastText) &&
+        (() => { const m = lastText.match(/(\d+)\s*(?:\/|of)\s*(\d+)\s*(?:answered|complete|questions)/i) || lastText.match(/(?:answered|complete)[^\d]*(\d+)\s*(?:\/|of)\s*(\d+)/i); return !!(m && Number(m[1]) >= Number(m[2]) && Number(m[2]) > 0); })();
+      if ((submitVisible || summaryVisible || allAnswered) && !isAssessmentText(lastText)) {
+        logErr('agent', `browser_step quiz auto-submit (job ${job.id}, attempt ${aKey})`);
+        actions = [{ type: 'click-text', text: 'Submit all and finish' }];
+        job.quizRecoveryTried = (job.quizRecoveryTried || 0) + 1;
+      } else if ((job.quizSameCount || 0) >= 3 && finishVisible && !isAssessmentText(lastText)) {
+        logErr('agent', `browser_step quiz loop break -> Finish attempt (job ${job.id}, attempt ${aKey}, same=${job.quizSameCount})`);
+        actions = [{ type: 'click-text', text: 'Finish attempt' }];
+        job.quizRecoveryTried = (job.quizRecoveryTried || 0) + 1;
+        job.quizSameCount = 0;
+      } else if ((job.quizSameCount || 0) >= 3 && /next page/i.test(lastText)) {
+        logErr('agent', `browser_step quiz loop break -> Next page (job ${job.id}, attempt ${aKey})`);
+        actions = [{ type: 'click-text', text: 'Next page' }];
+        job.quizRecoveryTried = (job.quizRecoveryTried || 0) + 1;
+        job.quizSameCount = 0;
+      }
+    } else {
       const visitedSet = new Set((job.visitedUrls || []).map(u => normActUrl(u)));
       const courseLinksArr = Array.isArray(job.courseLinks) ? job.courseLinks : [];
       const nextAct = courseLinksArr.find(l => !visitedSet.has(normActUrl(l.href || '')));
@@ -1740,6 +1786,14 @@ async function agentToolCall(name, args, ctx) {
         logErr('agent', `browser_step server-goto next activity ${nextAct.href} (job ${job.id}, was on ${job.url})`);
         actions = [{ type: 'goto', url: nextAct.href }];
         baseUrl = nextAct.href;
+      } else if (onCoursePageNow) {
+        /* Course page but no next activity known: the model must not
+           click around (that was the Skip-link loop). Force one read
+           so courseLinks are captured; the NEXT resume server-gotos.
+           If repeated captures still yield nothing, the post-step
+           stall guard pauses the job with a clear reason. */
+        actions = [{ type: 'read' }];
+        baseUrl = job.url;
       }
     }
     let out;
@@ -1822,6 +1876,36 @@ async function agentToolCall(name, args, ctx) {
     if (Array.isArray(out.downloads)) {
       for (const d of out.downloads) {
         job.files.push({ downloadId: d.downloadId, filename: d.filename, size: d.size, kind: /\.pdf$/i.test(d.filename || '') ? 'pdf' : 'file', renderId: d.renderId || null, renderFilename: d.renderFilename || null, renderSize: d.renderSize || 0 });
+      }
+    }
+    /* v3.7.0 post-step stall accounting. Progress = URL changed,
+       page text changed, or plan step changed. Same URL+text+step
+       repeatedly: quiz -> count toward loop-break above; elsewhere
+       -> after 4 identical steps pause waiting_input with the exact
+       reason (Muse-like: surface, never silently loop). */
+    {
+      const sig = [normActUrl(out.url || job.url || ''), antiStallHash(pageTextForJob), String(job.currentStep || 0)].join('|');
+      if (job.stallSig === sig) job.stallCount = (job.stallCount || 0) + 1;
+      else { job.stallSig = sig; job.stallCount = 1; }
+      if (/\/mod\/quiz\//.test(String(out.url || ''))) {
+        const aKey = quizAttemptKey(out.url);
+        if (job.quizAttemptKey !== aKey) { job.quizAttemptKey = aKey; job.quizSameCount = 1; job.quizRecoveryTried = 0; }
+        else if (job.quizLastHash === antiStallHash(pageTextForJob)) job.quizSameCount = (job.quizSameCount || 0) + 1;
+        else job.quizSameCount = 1;
+        job.quizLastHash = antiStallHash(pageTextForJob);
+        if ((job.quizSameCount || 0) >= 6 && (job.quizRecoveryTried || 0) >= 2 && !isAssessmentText(pageTextForJob)) {
+          job.status = 'waiting_input';
+          job.waitingInput = 'Doom paused instead of looping: this quiz attempt stayed on the same page after automatic Next/Finish/Submit recovery tries. Open the attempt, check the unanswered question or submit it, then resume the job.';
+          jobLog(job, 'Paused — quiz loop guard (same attempt page after recovery tries)');
+          await saveLongJob(job);
+          return { jobId: job.id, status: 'waiting_input', waitingInput: job.waitingInput, url: job.url, snapshot: out.snapshot || null };
+        }
+      } else if ((job.stallCount || 0) >= 4) {
+        job.status = 'waiting_input';
+        job.waitingInput = 'Doom paused instead of looping: the same page (' + String(job.url || 'unknown') + ') did not change after repeated automatic navigation tries. Check the page or login, then resume the job.';
+        jobLog(job, 'Paused — anti-stall guard (same page, no progress)');
+        await saveLongJob(job);
+        return { jobId: job.id, status: 'waiting_input', waitingInput: job.waitingInput, url: job.url, snapshot: out.snapshot || null };
       }
     }
     // Boundary: a page showing a Certification / Final Assessment
@@ -3201,7 +3285,7 @@ function longJobResumeMessage(job) {
   const nextAct = courseLinks.find(l => !visited.has(normU(l.href || '')));
   const onQuizPage = /\/mod\/quiz\//.test(String(job.url || ''));
   const nextInstr = onQuizPage
-    ? `You are ON a quiz page (${job.url}). STAY here: read the questions and answer them (match by question and answer TEXT), then submit. Do NOT leave the quiz for another activity yet.`
+    ? `You are ON a quiz page (${job.url}). STAY here: read the questions and answer them (match by question and answer TEXT). After the last question ALWAYS click Finish attempt, then Submit all and finish on the summary page — never leave an attempt unsubmitted and never re-read the same question page. Do NOT leave the quiz for another activity yet.`
     : nextAct
       ? `NEXT ACTIVITY: use browser_step with a goto action to open ${nextAct.href}${nextAct.title ? ` (${nextAct.title})` : ''} — this is the next activity for the current step. Go DIRECTLY there now; do NOT go back to the course page first.`
       : (urlMatch ? `FIRST: use browser_step with a goto action to open ${urlMatch[0]} - do NOT stay on the current page (${job.url || 'the job URL'}); go to that URL now, then work on the step there.` : '');
