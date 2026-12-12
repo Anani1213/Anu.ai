@@ -529,11 +529,17 @@ function redact(input) {
   return s;
 }
 
+const errorLogRing = []; // {at, tag, message} redacted, newest last
+const errorCounts = new Map(); // tag -> count (this warm instance)
 function logErr(tag, error) {
   const msg = error && error.name === 'AbortError'
     ? 'request timed out (AbortError)'
     : (error && error.message) || String(error);
-  console.error(`[Doom] ${tag}:`, redact(msg));
+  const clean = clip(redact(msg), 300);
+  console.error(`[Doom] ${tag}:`, clean);
+  errorCounts.set(String(tag), (errorCounts.get(String(tag)) || 0) + 1);
+  errorLogRing.push({ at: Date.now(), tag: String(tag), message: clean });
+  if (errorLogRing.length > 100) errorLogRing.splice(0, errorLogRing.length - 100);
 }
 
 async function httpRequest(url, options = {}, timeoutMs = 15000, as = 'json') {
@@ -2263,7 +2269,7 @@ async function agentToolCall(name, args, ctx) {
     prog('thinking');
     const q = String((args && args.query) || '').trim();
     if (!q) return { error: 'query_required' };
-    const out = await geminiSearchWithGrounding(q);
+    const out = await webSearch(q, ctx && ctx.deadline);
     if (!out || out.error) return { error: 'search_unavailable', status: (out && out.status) || 0, hint: 'Web search is unavailable right now — answer from knowledge and say search is down, or try again in a moment.' };
     // v3.10.0: sources ride on ctx so the final answer carries a
     // real, server-appended source list the model cannot drop.
@@ -2275,6 +2281,7 @@ async function agentToolCall(name, args, ctx) {
     return {
       answer: sanitizeAnswer(out.answer || ''),
       sources: out.sources || [],
+      via: out.via || 'gemini-grounding',
       hint: 'Cite sources inline as [1], [2] in order. The server appends the source list — do not invent URLs.'
     };
   }
@@ -3284,6 +3291,53 @@ async function geminiSearchWithGrounding(query) {
     else break;
   }
   return { answer: '', sources: [], error: 'search_unavailable', status: lastStatus, detail: redact(lastDetail) };
+}
+
+/* v3.10.0 audit: grounding quota can 429 on every key (separate
+   free quota — live 12 Dec 2026). Search must still work: fall
+   back to the browser worker's Bing search, extract real result
+   URLs as sources, and say which route answered. */
+async function webSearch(query, deadline) {
+  const grounded = await geminiSearchWithGrounding(query);
+  if (grounded && !grounded.error && (grounded.answer || (grounded.sources || []).length)) {
+    return { ...grounded, via: 'gemini-grounding' };
+  }
+  if (!BROWSER_WORKER_URL) return grounded;
+  try {
+    const q = String(query || '').trim();
+    const url = 'https://www.bing.com/search?q=' + encodeURIComponent(q);
+    const jobId = await browserWorkerStart(url, 'search ' + q, null, null);
+    const until = Math.min(Date.now() + 25000, deadline ? deadline - 5000 : Date.now() + 25000);
+    let last = null;
+    while (Date.now() < until) {
+      const st = await browserWorkerStatus(jobId, '0');
+      last = st;
+      if (st && (st.status === 'done' || st.status === 'failed')) break;
+      await sleepMs(1500);
+    }
+    const text = stripSearchChrome(String((last && last.result) || ''));
+    if (!text || text.startsWith('⚠️')) return grounded;
+    const sources = [];
+    const seen = new Set();
+    for (const m of text.matchAll(/https?:\/\/[^\s]+/g)) {
+      const uri = m[0].replace(/[),.]+$/, '');
+      if (seen.has(uri) || /bing\.com|microsoft\.com/.test(uri)) continue;
+      seen.add(uri);
+      let host = uri;
+      try { host = new URL(uri).hostname.replace(/^www\./, ''); } catch (_e) {}
+      sources.push({ title: host, uri });
+      if (sources.length >= 8) break;
+    }
+    return {
+      answer: clip(text, 2500),
+      sources,
+      via: 'bing-worker',
+      note: 'Gemini grounding quota is exhausted right now; these are Bing results via the browser worker.'
+    };
+  } catch (e) {
+    logErr('web-search-fallback', e);
+    return grounded;
+  }
 }
 
 /* Trim a Gemini reply to a short chat answer: first ~600 chars, cut
@@ -5340,18 +5394,40 @@ export default async function handler(req, res) {
     });
   }
   const givenKey = String(req.headers['x-council-key'] || '');
-  const isOwner = Boolean(givenKey) && givenKey === COUNCIL_KEY;
+  const timingSafeEq = (a, b) => {
+    const ba = Buffer.from(String(a || '')), bb = Buffer.from(String(b || ''));
+    if (!ba.length || ba.length !== bb.length) return false;
+    let diff = 0;
+    for (let i = 0; i < ba.length; i++) diff |= ba[i] ^ bb[i];
+    return diff === 0;
+  };
+  const isOwner = timingSafeEq(givenKey, COUNCIL_KEY);
   // v3.9.1: worker callbacks authenticate with a scoped capability
   // token instead of the owner key. Everything else is unchanged.
   if (!isOwner && (action === 'drive-tick' || action === 'schedule-tick')) {
     const scope = action === 'schedule-tick' ? 'schedules' : 'job:' + String(body.jobId || body.job || '');
     const expected = await driveToken(scope);
     const given = String(req.headers['x-doom-drive-token'] || '');
-    if (!given || given !== expected) {
+    if (!given || !timingSafeEq(given, expected)) {
       return res.status(401).json({ ok: false, stop: true, error: 'bad drive token' });
     }
   } else if (!isOwner) {
     return res.status(401).json({ error: 'Wrong or missing owner key.' });
+  }
+
+  // v3.10.0 audit: per-instance rate limit on expensive actions so
+  // a retry loop cannot burn provider quota / his data. Background
+  // ticks and polling are exempt.
+  {
+    const expensive = ['chat', 'agent', 'direct', 'search', 'run-code', 'make-file'];
+    if (expensive.includes(action)) {
+      const nowMs = Date.now();
+      globalThis.__doomRate = (globalThis.__doomRate || []).filter(t => nowMs - t < 60000);
+      if (globalThis.__doomRate.length >= 60) {
+        return res.status(429).json({ ok: false, error: 'rate_limited', hint: 'Too many requests this minute — wait a moment and retry.' });
+      }
+      globalThis.__doomRate.push(nowMs);
+    }
   }
 
   try {
@@ -5407,7 +5483,9 @@ export default async function handler(req, res) {
         chatId: id, title: String(doc.title || 'New Doom Chat'),
         pinned: Boolean(doc.pinned), archived: Boolean(doc.archived),
         createdAt: Number(doc.createdAt || 0), updatedAt: Number(doc.updatedAt || 0),
-        messages: Array.isArray(doc.messages) ? doc.messages : []
+        messages: Array.isArray(doc.messages)
+          ? doc.messages.slice(-Math.min(100, Math.max(1, Number(body.limit) || 100)))
+          : []
       } });
     }
     if (action === 'chat-meta') {
@@ -5698,9 +5776,9 @@ export default async function handler(req, res) {
     if (action === 'search') {
       const q = String(body.q || body.query || '').trim();
       if (!q) return res.status(400).json({ error: 'Search query (q) is required' });
-      const out = await geminiSearchWithGrounding(q);
+      const out = await webSearch(q);
       if (!out || out.error) return res.status(503).json({ ok: false, error: 'search_unavailable', status: (out && out.status) || 0, detail: (out && out.detail) || '', hint: 'Web search is unavailable right now — try again in a moment.' });
-      return res.status(200).json({ ok: true, answer: sanitizeAnswer(out.answer || ''), sources: out.sources || [] });
+      return res.status(200).json({ ok: true, answer: clip(sanitizeAnswer(out.answer || ''), 6000), sources: out.sources || [], via: out.via || 'gemini-grounding', ...(out.note ? { note: out.note } : {}) });
     }
 
     /* ── long jobs (v3.4) ── job-create / job-list / job-status /
@@ -5718,6 +5796,12 @@ export default async function handler(req, res) {
       if (!/^https?:\/\//i.test(url)) return res.status(400).json({ error: 'URL must start with http:// or https://' });
       const bad = plan.find(s => /certification|final assessment/i.test(String(s)));
       if (bad) return res.status(400).json({ error: 'Doom never takes a certification or final assessment — remove that step from the plan.', step: bad });
+      const idemKey = String(body.idempotencyKey || '').trim().slice(0, 80);
+      if (idemKey) {
+        const existingJobs = await fsList('doom_jobs', { pageSize: 50 }).catch(() => []);
+        const dupe = existingJobs.map(d => ({ id: d.id, ...d.data })).find(j => j.idempotencyKey === idemKey);
+        if (dupe) return res.status(200).json({ job: longJobPublic(dupe), deduped: true });
+      }
       const data = { title, site, account, url, plan, chatId: String(body.chatId || body.chat || '').trim().slice(0, 80) || null };
       const email = String(body.email || account || '').trim();
       const password = String(body.password || '');
@@ -5730,6 +5814,7 @@ export default async function handler(req, res) {
         data.account = email;
       }
       const job = await createLongJob(data);
+      if (idemKey) { job.idempotencyKey = idemKey; await saveLongJob(job).catch(() => {}); }
       await ensureBackgroundDrive(job).catch(() => {});
       return res.status(200).json({ job: longJobPublic(job) });
     }
@@ -6245,6 +6330,18 @@ export default async function handler(req, res) {
           do { due.at = Number(due.at) + step; } while (Number(due.at) <= Date.now());
           due.done = false;
         } else { due.done = true; due.doneAt = Date.now(); }
+        due.attempts = 0;
+      } catch (e) {
+        // A failing schedule must not retry forever every tick.
+        due.attempts = Number(due.attempts || 0) + 1;
+        logErr('schedule-tick', e);
+        if (due.attempts >= 3) {
+          due.done = true; due.doneAt = Date.now();
+          await recordChatTurn(due.chatId || 'doom-activity',
+            due.chatId ? undefined : 'Doom activity', due.text,
+            '⚠️ Scheduled task failed 3 times and was stopped: ' + clip(due.text, 200)).catch(() => {});
+          await sendPush('Doom schedule failed', clip(due.text, 200), { kind: 'schedule-failed' }).catch(() => {});
+        }
       } finally {
         await saveSchedules(items, { until: 0, holder: '' }).catch(() => {});
       }
@@ -6293,6 +6390,8 @@ export default async function handler(req, res) {
       const kind = ['morning-briefing', 'watch'].includes(String(body.kind || '').toLowerCase())
         ? String(body.kind).toLowerCase() : 'reminder';
       const state = await loadSchedules();
+      const dupe = state.items.find(i => !i.done && i.text === text && Number(i.at) === at && (i.kind || 'reminder') === kind);
+      if (dupe) return res.status(200).json({ ok: true, schedule: dupe, deduped: true });
       const item = {
         id: 'sched_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
         text, at, repeat, kind,
@@ -6348,7 +6447,68 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: out.sent === true, ...out });
     }
 
-    return res.status(400).json({ error: `Unknown action: ${action || '(none)'}. Use ?action=health|chat|agent|agent-progress|gmail-unread|gmail-code|gmail-search|gmail-send|browser|browser-start|browser-status|browser-list|browser-code|browser-takeover|browser-input|browser-screenshot|browser-handback|browser-stop|vault-save|vault-list|vault-forget|vault-permission|search|job-create|job-list|job-status|job-cancel|job-pause|job-resume|job-login|job-file|chat-list|chat-get|chat-meta|chat-delete|connectors|direct|drive-tick|schedule-sync|schedule-tick|schedule-create|memory-list|memory-save|memory-delete|memory-clear|briefing|calendar-list|drive-search|gmail-health|run-code|make-file|push-register|push-status|push-test` });
+
+    /* ── v3.10.0 audit: export/backup (no secrets, ever) ── */
+    if (action === 'export' || action === 'backup') {
+      const [chatDocs, jobDocs, facts, sched] = await Promise.all([
+        fsList('doom_chats', { pageSize: 100 }).catch(() => []),
+        fsList('doom_jobs', { pageSize: 50 }).catch(() => []),
+        loadMemoryFacts().catch(() => []),
+        loadSchedules().catch(() => ({ items: [] }))
+      ]);
+      const chats = chatDocs
+        .filter(d => !['memory-owner', 'schedules-owner', 'push-owner'].includes(d.id))
+        .map(d => ({
+          chatId: d.id, title: String(d.data.title || ''),
+          pinned: Boolean(d.data.pinned), archived: Boolean(d.data.archived),
+          createdAt: Number(d.data.createdAt || 0), updatedAt: Number(d.data.updatedAt || 0),
+          messages: Array.isArray(d.data.messages) ? d.data.messages : []
+        }));
+      const jobs = jobDocs.map(d => longJobPublic({ id: d.id, ...d.data }));
+      return res.status(200).json({
+        ok: true, exportedAt: Date.now(), version: '3.10.0',
+        note: 'Backup excludes vault logins, push tokens and all keys by design.',
+        chats, memory: facts, schedules: sched.items || [], jobs
+      });
+    }
+
+    /* ── v3.10.0 audit: search inside chats ── */
+    if (action === 'chat-search') {
+      const q = String(body.q || body.query || '').trim().toLowerCase();
+      if (!q) return res.status(400).json({ ok: false, error: 'q is required' });
+      const docs = await fsList('doom_chats', { pageSize: 100 });
+      const hits = [];
+      for (const d of docs) {
+        if (['memory-owner', 'schedules-owner', 'push-owner'].includes(d.id)) continue;
+        const messages = Array.isArray(d.data.messages) ? d.data.messages : [];
+        messages.forEach((m, idx) => {
+          const content = String((m && m.content) || '');
+          const at = content.toLowerCase().indexOf(q);
+          if (at >= 0 && hits.length < 50) {
+            hits.push({
+              chatId: d.id, title: String(d.data.title || ''),
+              role: m.role || '', messageIndex: idx, at: Number(m.at || 0),
+              snippet: clip(content.slice(Math.max(0, at - 60), at + q.length + 120), 220)
+            });
+          }
+        });
+      }
+      return res.status(200).json({ ok: true, query: q, count: hits.length, hits });
+    }
+
+    /* ── v3.10.0 audit: structured error log ── */
+    if (action === 'error-log') {
+      const limit = Math.min(100, Math.max(1, Number(body.limit) || 50));
+      return res.status(200).json({
+        ok: true,
+        note: 'Per warm Vercel instance; resets on cold start. Messages are redacted.',
+        counts: Object.fromEntries(errorCounts),
+        total: errorLogRing.length,
+        recent: errorLogRing.slice(-limit).reverse()
+      });
+    }
+
+    return res.status(400).json({ error: `Unknown action: ${action || '(none)'}. Use ?action=health|chat|agent|agent-progress|gmail-unread|gmail-code|gmail-search|gmail-send|browser|browser-start|browser-status|browser-list|browser-code|browser-takeover|browser-input|browser-screenshot|browser-handback|browser-stop|vault-save|vault-list|vault-forget|vault-permission|search|job-create|job-list|job-status|job-cancel|job-pause|job-resume|job-login|job-file|chat-list|chat-get|chat-meta|chat-delete|connectors|direct|drive-tick|schedule-sync|schedule-tick|schedule-create|memory-list|memory-save|memory-delete|memory-clear|briefing|calendar-list|drive-search|gmail-health|run-code|make-file|push-register|push-status|push-test|export|backup|chat-search|error-log` });
   } catch (e) {
     logErr(action || 'handler', e);
     const msg = e.message || 'Internal error';
