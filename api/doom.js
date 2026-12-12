@@ -3635,7 +3635,14 @@ export default async function handler(req, res) {
     if (action === 'agent') {
       if (!GROQ_KEY && !GEMINI_KEYS.length && !OPENROUTER_KEY) return res.status(500).json({ error: 'No AI provider configured (GROQ_API_KEY, GEMINI_API_KEYS or OPENROUTER_API_KEY)' });
       const message = String(body.message || '').trim().slice(0, 4000);
-      if (!message) return res.status(400).json({ error: 'message is required' });
+      // v3.7.2 Muse-parity: main-chat photo attachments and the user's
+      // SOUL / MEMORY / agent-name edits actually reach the agent
+      // (before, photos were shown locally only and SOUL/MEMORY were
+      // dead text on the phone).
+      const agentImage = body.image && body.image.data
+        ? { mime: String(body.image.mime || 'image/jpeg').slice(0, 80), data: String(body.image.data).replace(/^data:[^,]+,/, '').slice(0, 8000000) }
+        : null;
+      if (!message && !agentImage) return res.status(400).json({ error: 'message is required' });
       console.log('[Doom] agent:', clip(message, 80));
       // v3.3: a repeated requestId returns the stored answer instead of
       // re-running the agent — the resume path for a response lost
@@ -3651,7 +3658,22 @@ export default async function handler(req, res) {
       const agentChatId = String(body.chatId || body.chat || '').trim().slice(0, 80);
       let agentHistory = Array.isArray(body.history) ? body.history : [];
       if (agentChatId && !agentHistory.length) agentHistory = await loadChatHistory(agentChatId);
-      const out = await runAgent(message, agentHistory, body.resumeCodeJob || null, body.allowLogin || null, requestId, body.resumeLongJob || null);
+      let effectiveMessage = message || 'Look at the attached photo and answer about it.';
+      const ctx = body.context && typeof body.context === 'object' ? body.context : {};
+      const ctxParts = [];
+      if (ctx.name) ctxParts.push('Your name is ' + String(ctx.name).slice(0, 40) + '.');
+      if (ctx.soul) ctxParts.push('SOUL (how you should behave): ' + String(ctx.soul).slice(0, 2000));
+      if (ctx.memory) ctxParts.push('MEMORY (what you should remember about the user): ' + String(ctx.memory).slice(0, 4000));
+      if (ctxParts.length && !(body.resumeLongJob && body.resumeLongJob.jobId)) {
+        effectiveMessage = '[Doom context — follow this]\n' + ctxParts.join('\n') + '\n[User message]\n' + effectiveMessage;
+      }
+      if (agentImage && !(body.resumeLongJob && body.resumeLongJob.jobId)) {
+        const desc = await describeImageWithGemini(agentImage, message);
+        effectiveMessage += desc
+          ? '\n\n[Attached photo — transcribed/described by vision]\n' + desc.slice(0, 6000)
+          : '\n\n[Attached photo: vision could not read it right now — say so honestly and ask the user to describe it or retry.]';
+      }
+      const out = await runAgent(effectiveMessage, agentHistory, body.resumeCodeJob || null, body.allowLogin || null, requestId, body.resumeLongJob || null);
       // v3.4: a long-job resume turn always carries the fresh job state
       // for the dashboard card, even when the model loop ended early.
       if (body.resumeLongJob && body.resumeLongJob.jobId && out && !out.longJob) {
