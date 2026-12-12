@@ -95,7 +95,7 @@
    ============================================================ */
 
 import vm from 'node:vm';
-import { createSign } from 'node:crypto';
+import { createSign, createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 
 export const config = { maxDuration: 60 };
@@ -3355,16 +3355,30 @@ async function webSearch(query, deadline) {
       .replace(/^Skip to content\n?/i, '').replace(/^Accessibility Feedback\n?/i, '').trim();
     // Thin read (page still rendering): wait once and re-read.
     if (text.length < 300 && (!deadline || Date.now() < deadline - 20000)) {
+      // Bing sometimes serves the worker a near-empty page (bot
+      // mitigation, live 12 Dec 2026). DuckDuckGo HTML still
+      // returns real results — try it before giving up.
       const again = await browserWorkerRun(
-        'https://www.bing.com/search?q=' + encodeURIComponent(q),
+        'https://html.duckduckgo.com/html/?q=' + encodeURIComponent(q),
         'search ' + q, null, null).catch(() => null);
-      const text2 = stripSearchChrome(String((again && again.result) || ''))
-        .replace(/^Skip to content\n?/i, '').replace(/^Accessibility Feedback\n?/i, '').trim();
+      let text2 = stripSearchChrome(String((again && again.result) || ''));
+      const pastYear = text2.indexOf('Past Year');
+      if (pastYear >= 0) text2 = text2.slice(pastYear + 'Past Year'.length).trim();
       if (text2.length > text.length) text = text2;
     }
     if (!text || text.startsWith('⚠️')) return grounded;
     const sources = [];
     const seen = new Set();
+    // DuckDuckGo shows result URLs scheme-less on their own line.
+    for (const m of text.matchAll(/^\s*((?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s]*)?)\s*$/gim)) {
+      const uri = 'https://' + m[1];
+      if (seen.has(uri) || /duckduckgo\.com|bing\.com/.test(uri)) continue;
+      seen.add(uri);
+      let host = uri;
+      try { host = new URL(uri).hostname.replace(/^www\./, ''); } catch (_e) {}
+      sources.push({ title: host, uri });
+      if (sources.length >= 8) break;
+    }
     for (const m of text.matchAll(/https?:\/\/[^\s]+/g)) {
       const uri = m[0].replace(/[),.]+$/, '');
       if (seen.has(uri) || /bing\.com|microsoft\.com/.test(uri)) continue;
@@ -3378,7 +3392,7 @@ async function webSearch(query, deadline) {
       answer: clip(text, 2500),
       sources,
       via: 'bing-worker',
-      note: 'Gemini grounding quota is exhausted right now; these are Bing results via the browser worker.'
+      note: 'Gemini grounding quota is exhausted right now; these are web results via the browser worker (Bing/DuckDuckGo).'
     };
   } catch (e) {
     logErr('web-search-fallback', e);
@@ -5401,6 +5415,46 @@ async function sendPush(title, body, data) {
   return { sent: sentCount > 0, sentCount, devices: devices.length, ...(errors.length ? { errors } : {}) };
 }
 
+
+/* ── v3.10.0 APP UPDATE (Settings → Update) ──────────────────────
+   app-manifest: backend + frontend (OTA bundle) + APK versions.
+   OTA bundle: index.html chunked base64 in Firestore
+   (doom_chats/app-bundle-<n>, ≤400KB/doc), sha256 in the manifest;
+   the app reassembles parts and verifies the hash before applying,
+   and only applies when version > current. Cap 3MB. */
+const APP_MANIFEST_DEFAULTS = {
+  frontend: { version: '5.12', hash: '', size: 0, changelog: '', updatedAt: 0, chunks: 0 },
+  apk: {
+    version: '5.12', versionCode: 22, size: 80030117,
+    url: 'https://github.com/Anani1213/doom-app/releases/download/latest/doom.apk',
+    changelog: ''
+  }
+};
+async function loadAppManifest() {
+  const doc = await fsGet('doom_chats/app-manifest-owner').catch(() => null);
+  let frontend = { ...APP_MANIFEST_DEFAULTS.frontend };
+  let apk = { ...APP_MANIFEST_DEFAULTS.apk };
+  try { if (doc && doc.frontendJson) frontend = { ...frontend, ...JSON.parse(doc.frontendJson) }; } catch (_e) {}
+  try { if (doc && doc.apkJson) apk = { ...apk, ...JSON.parse(doc.apkJson) }; } catch (_e) {}
+  return { frontend, apk, updatedAt: Number((doc && doc.updatedAt) || 0) };
+}
+async function saveAppManifest(manifest) {
+  await fsPatch('doom_chats/app-manifest-owner', {
+    frontendJson: JSON.stringify(manifest.frontend),
+    apkJson: JSON.stringify(manifest.apk),
+    updatedAt: Date.now()
+  });
+}
+function appManifestPublic(manifest) {
+  return {
+    ok: true,
+    backendVersion: '3.10.0',
+    frontend: manifest.frontend,
+    apk: manifest.apk,
+    updatedAt: manifest.updatedAt || 0
+  };
+}
+
 /* ── Handler ── */
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -5513,7 +5567,7 @@ export default async function handler(req, res) {
        (chat-list + chat-get) with localStorage as fallback. */
     if (action === 'chat-list') {
       const docs = await fsList('doom_chats', { pageSize: 100 });
-      const chats = docs.filter(d => !['memory-owner', 'schedules-owner', 'push-owner'].includes(d.id)).map(d => ({ id: d.id, ...d.data }))
+      const chats = docs.filter(d => !['memory-owner', 'schedules-owner', 'push-owner', 'app-manifest-owner'].includes(d.id) && !d.id.startsWith('app-bundle-')).map(d => ({ id: d.id, ...d.data }))
         .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
         .map(c => ({
           chatId: c.id, title: String(c.title || 'New Doom Chat'),
@@ -6510,7 +6564,7 @@ export default async function handler(req, res) {
         loadSchedules().catch(() => ({ items: [] }))
       ]);
       const chats = chatDocs
-        .filter(d => !['memory-owner', 'schedules-owner', 'push-owner'].includes(d.id))
+        .filter(d => !['memory-owner', 'schedules-owner', 'push-owner', 'app-manifest-owner'].includes(d.id) && !d.id.startsWith('app-bundle-'))
         .map(d => ({
           chatId: d.id, title: String(d.data.title || ''),
           pinned: Boolean(d.data.pinned), archived: Boolean(d.data.archived),
@@ -6532,7 +6586,7 @@ export default async function handler(req, res) {
       const docs = await fsList('doom_chats', { pageSize: 100 });
       const hits = [];
       for (const d of docs) {
-        if (['memory-owner', 'schedules-owner', 'push-owner'].includes(d.id)) continue;
+        if (['memory-owner', 'schedules-owner', 'push-owner', 'app-manifest-owner'].includes(d.id) || d.id.startsWith('app-bundle-')) continue;
         const messages = Array.isArray(d.data.messages) ? d.data.messages : [];
         messages.forEach((m, idx) => {
           const content = String((m && m.content) || '');
@@ -6561,7 +6615,101 @@ export default async function handler(req, res) {
       });
     }
 
-    return res.status(400).json({ error: `Unknown action: ${action || '(none)'}. Use ?action=health|chat|agent|agent-progress|gmail-unread|gmail-code|gmail-search|gmail-send|browser|browser-start|browser-status|browser-list|browser-code|browser-takeover|browser-input|browser-screenshot|browser-handback|browser-stop|vault-save|vault-list|vault-forget|vault-permission|search|job-create|job-list|job-status|job-cancel|job-pause|job-resume|job-login|job-file|chat-list|chat-get|chat-meta|chat-delete|connectors|direct|drive-tick|schedule-sync|schedule-tick|schedule-create|memory-list|memory-save|memory-delete|memory-clear|briefing|calendar-list|drive-search|gmail-health|run-code|make-file|push-register|push-status|push-test|export|backup|chat-search|error-log` });
+
+    /* ── v3.10.0 app update / OTA ── */
+    if (action === 'app-manifest') {
+      return res.status(200).json(appManifestPublic(await loadAppManifest()));
+    }
+    if (action === 'app-manifest-set') {
+      const manifest = await loadAppManifest();
+      const pick = (src, keys) => {
+        const out = {};
+        if (src && typeof src === 'object') {
+          for (const k of keys) if (src[k] !== undefined) out[k] = src[k];
+        }
+        return out;
+      };
+      const fe = pick(body.frontend, ['version', 'hash', 'size', 'changelog', 'chunks']);
+      const apk = pick(body.apk, ['version', 'versionCode', 'size', 'url', 'changelog']);
+      if (fe.version !== undefined) fe.version = String(fe.version).slice(0, 30);
+      if (fe.hash !== undefined) fe.hash = String(fe.hash).slice(0, 128);
+      if (fe.size !== undefined) fe.size = Math.max(0, Number(fe.size) || 0);
+      if (fe.chunks !== undefined) fe.chunks = Math.max(0, Math.min(20, Number(fe.chunks) || 0));
+      if (fe.changelog !== undefined) fe.changelog = String(fe.changelog).slice(0, 1000);
+      if (apk.version !== undefined) apk.version = String(apk.version).slice(0, 30);
+      if (apk.versionCode !== undefined) apk.versionCode = Math.max(0, Number(apk.versionCode) || 0);
+      if (apk.size !== undefined) apk.size = Math.max(0, Number(apk.size) || 0);
+      if (apk.url !== undefined) {
+        apk.url = String(apk.url).slice(0, 500);
+        if (!/^https:\/\//i.test(apk.url)) return res.status(400).json({ ok: false, error: 'apk.url must be https' });
+      }
+      if (apk.changelog !== undefined) apk.changelog = String(apk.changelog).slice(0, 1000);
+      manifest.frontend = { ...manifest.frontend, ...fe, updatedAt: Date.now() };
+      manifest.apk = { ...manifest.apk, ...apk };
+      await saveAppManifest(manifest);
+      return res.status(200).json(appManifestPublic(await loadAppManifest()));
+    }
+    if (action === 'app-bundle-publish') {
+      const version = String(body.version || '').trim().slice(0, 30);
+      const html = String(body.html ?? '');
+      if (!version) return res.status(400).json({ ok: false, error: 'version is required' });
+      if (!html) return res.status(400).json({ ok: false, error: 'html is required' });
+      const bytes = Buffer.from(html, 'utf8');
+      if (bytes.length > 3 * 1024 * 1024) {
+        return res.status(400).json({ ok: false, error: 'bundle_too_large', size: bytes.length, cap: 3 * 1024 * 1024 });
+      }
+      const hash = createHash('sha256').update(bytes).digest('hex');
+      const CHUNK_RAW = 300 * 1024; // base64 -> ~400KB per doc
+      const chunks = Math.ceil(bytes.length / CHUNK_RAW);
+      for (let i = 0; i < chunks; i++) {
+        await fsPatch(`doom_chats/app-bundle-${i}`, {
+          index: i, version, hash,
+          data: bytes.subarray(i * CHUNK_RAW, (i + 1) * CHUNK_RAW).toString('base64'),
+          updatedAt: Date.now()
+        });
+      }
+      const manifest = await loadAppManifest();
+      manifest.frontend = {
+        version, hash, size: bytes.length, chunks,
+        changelog: String(body.changelog || '').slice(0, 1000),
+        updatedAt: Date.now()
+      };
+      await saveAppManifest(manifest);
+      // Verify by reading the manifest back.
+      const back = await loadAppManifest();
+      return res.status(200).json({
+        ok: back.frontend.hash === hash, version, hash,
+        size: bytes.length, chunks, verified: back.frontend.hash === hash
+      });
+    }
+    if (action === 'app-bundle') {
+      const manifest = await loadAppManifest();
+      const fe = manifest.frontend;
+      if (!fe.hash || !fe.chunks) {
+        return res.status(200).json({ ok: false, error: 'no_bundle', frontend: fe });
+      }
+      const parts = [];
+      for (let i = 0; i < fe.chunks; i++) {
+        const doc = await fsGet(`doom_chats/app-bundle-${i}`).catch(() => null);
+        if (!doc || typeof doc.data !== 'string') {
+          return res.status(500).json({ ok: false, error: 'bundle_chunk_missing', chunk: i });
+        }
+        parts.push(doc.data);
+      }
+      const bytes = Buffer.concat(parts.map(p => Buffer.from(p, 'base64')));
+      const hash = createHash('sha256').update(bytes).digest('hex');
+      if (hash !== fe.hash || bytes.length !== fe.size) {
+        return res.status(500).json({ ok: false, error: 'bundle_hash_mismatch', expected: fe.hash, actual: hash });
+      }
+      const out = {
+        ok: true, version: fe.version, hash: fe.hash, size: fe.size,
+        changelog: fe.changelog || '', encoding: 'base64-utf8', parts
+      };
+      if (fe.size <= 900 * 1024) out.html = bytes.toString('utf8');
+      return res.status(200).json(out);
+    }
+
+    return res.status(400).json({ error: `Unknown action: ${action || '(none)'}. Use ?action=health|chat|agent|agent-progress|gmail-unread|gmail-code|gmail-search|gmail-send|browser|browser-start|browser-status|browser-list|browser-code|browser-takeover|browser-input|browser-screenshot|browser-handback|browser-stop|vault-save|vault-list|vault-forget|vault-permission|search|job-create|job-list|job-status|job-cancel|job-pause|job-resume|job-login|job-file|chat-list|chat-get|chat-meta|chat-delete|connectors|direct|drive-tick|schedule-sync|schedule-tick|schedule-create|memory-list|memory-save|memory-delete|memory-clear|briefing|calendar-list|drive-search|gmail-health|run-code|make-file|push-register|push-status|push-test|export|backup|chat-search|error-log|app-manifest|app-manifest-set|app-bundle-publish|app-bundle` });
   } catch (e) {
     logErr(action || 'handler', e);
     const msg = e.message || 'Internal error';
