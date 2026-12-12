@@ -454,7 +454,16 @@ async function getLogin(site) {
   if (fromEnv) return fromEnv;
   if (!VAULT_KEY) return null;
   try {
-    const doc = await fsGet(`anu_logins/${normSite(site)}`);
+    let doc = await fsGet(`anu_logins/${normSite(site)}`);
+    if (!doc || !doc.enc || !doc.iv) {
+      // Site-key variants: a login saved as "example.com" must match
+      // a login order parsed as site "example" (and vice versa).
+      const docs = await fsList('anu_logins').catch(() => []);
+      const hit = docs.find(d => d.data && d.data.enc &&
+        (normSite(d.id) === normSite(site) || siteFromHost(d.id) === normSite(site) ||
+         normSite(d.id).startsWith(normSite(site))));
+      doc = hit ? hit.data : null;
+    }
     if (!doc || !doc.enc || !doc.iv) return null;
     const password = await vaultDecrypt(doc.enc, doc.iv);
     return { email: typeof doc.email === 'string' ? doc.email : '', password, source: 'vault', auto: doc.auto !== false };
