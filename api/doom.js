@@ -249,7 +249,7 @@ function poolMarkSuccess(entry) {
   entry.consecutiveErrors = 0;
   if (!entry.disabled) entry.cooldownUntil = 0;
 }
-function poolMarkError(entry, status, raw, headers) {
+function poolMarkError(entry, status, raw, headers, opts = {}) {
   if (!entry) return;
   entry.errors++;
   entry.consecutiveErrors++;
@@ -259,6 +259,7 @@ function poolMarkError(entry, status, raw, headers) {
     return;
   }
   if (status === 429 || status === 503) {
+    if (opts.noCooldown) return; // e.g. grounding-quota 429 must not poison normal calls
     const ra = retryAfterSecFrom(raw, headers);
     const backoff = Math.min(15 * 60, Math.max(5,
       ra !== null && Number.isFinite(ra) ? ra : 30 * Math.pow(2, Math.min(4, entry.consecutiveErrors - 1))));
@@ -3320,7 +3321,7 @@ async function geminiSearchWithGrounding(query) {
       // Only key-level failures cool/disable the key; a 400/404
       // across all models is a grounding/model issue, not the key.
       if (r.status === 429 || r.status === 503 || isInvalidAuthError(r.status, r.raw)) {
-        poolMarkError(entry, r.status, r.raw, r.headers);
+        poolMarkError(entry, r.status, r.raw, r.headers, { noCooldown: r.status === 429 || r.status === 503 });
       }
       logErr('gemini-search', `key #${entry.index} HTTP ${r.status}`);
       if (r.status === 400 || r.status === 404) break; // same for every key
@@ -3343,22 +3344,20 @@ async function webSearch(query, deadline) {
   if (!BROWSER_WORKER_URL) return grounded;
   try {
     const q = String(query || '').trim();
-    const url = 'https://www.bing.com/search?q=' + encodeURIComponent(q);
-    const jobId = await browserWorkerStart(url, 'search ' + q, null, null);
-    const until = Math.min(Date.now() + 25000, deadline ? deadline - 5000 : Date.now() + 25000);
-    let last = null;
-    while (Date.now() < until) {
-      const st = await browserWorkerStatus(jobId, '0');
-      last = st;
-      if (st && (st.status === 'done' || st.status === 'failed')) break;
-      await sleepMs(1500);
-    }
+    // Sync worker run waits for Bing results to render (the async
+    // poll read the page too early and returned nav chrome only).
+    if (deadline && Date.now() > deadline - 20000) return grounded;
+    const runOut = await browserWorkerRun(
+      'https://www.bing.com/search?q=' + encodeURIComponent(q),
+      'search ' + q, null, null);
+    const last = { result: (runOut && runOut.result) || '' };
     let text = stripSearchChrome(String((last && last.result) || ''))
       .replace(/^Skip to content\n?/i, '').replace(/^Accessibility Feedback\n?/i, '').trim();
     // Thin read (page still rendering): wait once and re-read.
-    if (text.length < 300 && Date.now() < until) {
-      await sleepMs(3000);
-      const again = await browserWorkerStatus(jobId, '0');
+    if (text.length < 300 && (!deadline || Date.now() < deadline - 20000)) {
+      const again = await browserWorkerRun(
+        'https://www.bing.com/search?q=' + encodeURIComponent(q),
+        'search ' + q, null, null).catch(() => null);
       const text2 = stripSearchChrome(String((again && again.result) || ''))
         .replace(/^Skip to content\n?/i, '').replace(/^Accessibility Feedback\n?/i, '').trim();
       if (text2.length > text.length) text = text2;
