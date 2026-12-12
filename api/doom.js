@@ -1,5 +1,5 @@
 /* ============================================================
-   Doom v3.9.0 — Ananya's personal AI, built on the Anu Council
+   Doom v3.9.1 — Ananya's personal AI, built on the Anu Council
    Vercel serverless, Node 20+, ESM, native fetch only.
    NO npm packages. maxDuration 60.
 
@@ -225,7 +225,7 @@ function clip(value, max) {
 }
 
 
-/* v3.9.0: strip leaked tool-call syntax from every user-visible
+/* v3.9.1: strip leaked tool-call syntax from every user-visible
    answer. The Gemini history conversion used to render prior tool
    calls as model text ('[tool call: name {args}]'), and the model
    echoed that syntax into answers. Sanitise at the source: every
@@ -263,6 +263,28 @@ function sanitizeAnswer(text) {
   s = s.replace(/\s*\[\s*(?:tool|function)[^\]]*$/i, '');
   s = s.replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').replace(/[ \t]+\n/g, '\n').trim();
   return s;
+}
+
+
+/* v3.9.1: never show raw Playwright errors / call logs in the app.
+   Map browser failure text to a human message at every proxy. */
+function humanBrowserError(text) {
+  const s = String((text && text.message) || text || '');
+  if (/page crashed|target (page|closed)|browser has been closed|context.*closed|page.*closed/i.test(s))
+    return 'The page crashed — Doom reopened it, try again.';
+  if (/timeout|timed out/i.test(s)) return 'That page took too long — tap Reload.';
+  if (/net::ERR_|ERR_NAME_NOT_RESOLVED|ERR_CONNECTION|ERR_INTERNET/i.test(s))
+    return 'The page could not load — check the connection and tap Reload.';
+  if (/navigation.*interrupt|interrupted by another navigation/i.test(s))
+    return 'The page was still loading — try again.';
+  if (/locator\.|waiting for|strict mode|element is not|not visible|not stable/i.test(s))
+    return 'That part of the page was not found — try again.';
+  if (/page\.|Call log:|playwright/i.test(s))
+    return 'Something went wrong in the browser — try again.';
+  return s.split('\n')[0].slice(0, 200) || 'Something went wrong in the browser — try again.';
+}
+function looksRawBrowserError(text) {
+  return /page\.(goto|click|fill|locator|waitFor)|Call log:|locator\.|net::ERR_|TimeoutError|Target page, context or browser has been closed/i.test(String(text || ''));
 }
 
 function redact(input) {
@@ -671,7 +693,7 @@ async function browserWorkerTakeover(jobId, verb, payload) {
   }, verb === 'takeover' ? 45000 : 20000);
   if (r.status === 429) { const e = new Error('browser busy'); e.status = 429; throw e; }
   if (!r.ok) {
-    const e = new Error((r.body && r.body.error) || `browser worker failed: HTTP ${r.status}`);
+    const e = new Error(humanBrowserError((r.body && r.body.error) || `browser worker failed: HTTP ${r.status}`));
     e.status = r.status;
     e.body = r.body || null;
     throw e;
@@ -2307,7 +2329,7 @@ function geminiContentsFrom(messages) {
         // functionCall without it makes gemini-3.5-flash-lite 400. Calls
         // from Groq/OpenRouter carry none, so render those as text.
         if (tc.thoughtSignature) push('model', { functionCall: { name: fn.name, args }, thoughtSignature: tc.thoughtSignature });
-        else push('model', { text: '(previous action completed)' }); // v3.9.0: never render tool calls as model text — the model echoed that syntax into answers
+        else push('model', { text: '(previous action completed)' }); // v3.9.1: never render tool calls as model text — the model echoed that syntax into answers
       });
       return;
     }
@@ -2865,6 +2887,7 @@ async function runAgent(message, history, resumeCodeJob, allowLogin, requestId, 
     const out = await runAgentInner(message, history, resumeCodeJob, allowLogin, rid, resumeLongJob, directMode, directLogin, collector, chatId);
     if (out && typeof out.answer === 'string') {
       out.answer = sanitizeAnswer(out.answer);
+      if (looksRawBrowserError(out.answer)) out.answer = humanBrowserError(out.answer);
       if (!out.answer) out.answer = 'Done.';
     }
     if (out && typeof out.result === 'string') out.result = sanitizeAnswer(out.result);
@@ -3371,7 +3394,7 @@ async function createLongJob(data) {
   // session ends. Same engine, no separate code path.
   if (data.direct) job.direct = true;
   if (data.chatId) job.chatId = String(data.chatId).slice(0, 80);
-  // v3.9.0: a job with no account and no encrypted login is a public/
+  // v3.9.1: a job with no account and no encrypted login is a public/
   // anonymous job (e.g. example.com) — browser_step must not demand a
   // login for it. Account jobs keep the exact old login gate.
   if (data.anonymous || (!job.account && !job.loginEnc)) job.anonymous = true;
@@ -3532,7 +3555,7 @@ function longJobResumeMessage(job) {
     `Progress: step ${job.currentStep + 1} of ${job.totalSteps} — current step: "${current}".`,
     done.length ? `Already finished (NEVER redo these): ${done.join(' | ')}.` : 'No steps finished yet.',
     nextInstr,
-    `Use browser_step with this job's session to advance ONE step at a time, then complete_long_step when the snapshot proves it is done. When every step is done, call finish_long_job.`,
+    `Use browser_step with this job's session to advance ONE step at a time, then complete_long_step when the snapshot proves it is done. When every step is done, call finish_long_job. If the last page seen or the already-finished steps already prove the current step (e.g. a report step whose answer is already known), call complete_long_step and finish_long_job WITHOUT another browser_step — do not click around a page you have already read.`,
     `Match answers by question and answer TEXT, never by letter or position. Never go back to an earlier step. If the page shows a Certification Assessment or Final Assessment, STOP — do not answer it; the job pauses for Anani.`
   ];
   // v3.5.2: carry the last page the previous turn saw, so this turn can
@@ -3697,7 +3720,7 @@ async function listConnectors() {
 }
 
 
-/* ── v3.9.0 BACKGROUND WORK (worker-driven callbacks) ──
+/* ── v3.9.1 BACKGROUND WORK (worker-driven callbacks) ──
    Leaving/closing the app must not stall jobs. The always-on worker
    holds a callback registry and POSTs drive-tick / schedule-tick
    here on an interval; each tick advances ONE agent turn server-side
@@ -3840,7 +3863,7 @@ export default async function handler(req, res) {
   }
   const givenKey = String(req.headers['x-council-key'] || '');
   const isOwner = Boolean(givenKey) && givenKey === COUNCIL_KEY;
-  // v3.9.0: worker callbacks authenticate with a scoped capability
+  // v3.9.1: worker callbacks authenticate with a scoped capability
   // token instead of the owner key. Everything else is unchanged.
   if (!isOwner && (action === 'drive-tick' || action === 'schedule-tick')) {
     const scope = action === 'schedule-tick' ? 'schedules' : 'job:' + String(body.jobId || body.job || '');
@@ -4012,7 +4035,7 @@ export default async function handler(req, res) {
         ]).catch(() => {});
       }
       if (out && out.allProvidersBusy) return res.status(503).json({ error: 'all_providers_busy', answer: sanitizeAnswer(out.answer) });
-      // v3.9.0: a turn leaving a running long job hands it to the
+      // v3.9.1: a turn leaving a running long job hands it to the
       // background driver — closing the app no longer stalls it.
       try {
         const driveJobId = (collector.longJob && collector.longJob.id) ||
@@ -4341,7 +4364,7 @@ export default async function handler(req, res) {
       if (!/^https?:\/\//i.test(url)) return res.status(400).json({ error: 'URL must start with http:// or https://' });
       console.log('[Doom] browser:', clip(url, 100));
       const out = await browserWorkerRun(url, instruction || 'Open this page and report what you see.', loginSite, login, body.allowLogin || null);
-      return res.status(200).json({ result: stripSearchChrome(out.result || ''), screenshotUrl: out.screenshotUrl || null });
+      return res.status(200).json({ result: looksRawBrowserError(out.result) ? '⚠️ ' + humanBrowserError(out.result) : sanitizeAnswer(stripSearchChrome(out.result || '')), screenshotUrl: out.screenshotUrl || null });
     }
 
     /* ── browser-start (live card: async job) ── */
@@ -4377,6 +4400,8 @@ export default async function handler(req, res) {
           steps: Array.isArray(out.steps) ? out.steps.slice(-10).map(s => clip(String((s && s.text) || s || ''), 200)) : []
         }).catch(() => {});
       }
+      if (out && looksRawBrowserError(out.result)) out.result = '⚠️ ' + humanBrowserError(out.result);
+      else if (out && typeof out.result === 'string') out.result = sanitizeAnswer(out.result);
       return res.status(200).json(out);
     }
 
@@ -4465,7 +4490,7 @@ export default async function handler(req, res) {
         return res.status(200).json(out);
       } catch (e) {
         if (e && e.status === 429) return res.status(429).json({ error: 'browser busy' });
-        if (e && e.status === 409) return res.status(409).json({ error: e.message, ...(e.body || {}) });
+        if (e && e.status === 409) return res.status(409).json({ error: humanBrowserError(e.message), ...(e.body || {}) });
         if (e && e.status === 404) return res.status(404).json({ error: 'browser job not found — it may have expired; retry the browser task' });
         throw e;
       }
@@ -4525,7 +4550,7 @@ export default async function handler(req, res) {
     }
 
 
-    /* ── drive-tick (v3.9.0) — worker callback advancing ONE long
+    /* ── drive-tick (v3.9.1) — worker callback advancing ONE long
        job turn in the background. Auth already checked above
        (capability token or owner key). */
     if (action === 'drive-tick') {
@@ -4560,7 +4585,7 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: true, stop: true, status: job.status, currentStep: job.currentStep, totalSteps: job.totalSteps, updatedAt: job.updatedAt });
     }
 
-    /* ── schedule-sync (v3.9.0, owner) — the app syncs its schedule
+    /* ── schedule-sync (v3.9.1, owner) — the app syncs its schedule
        list; the server stores it and the worker ticks it, so a
        schedule fires with the app closed. Payload:
        {schedules:[{id, text, at (epoch ms or ISO), repeat:
@@ -4593,7 +4618,7 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: true, count: items.length, pending });
     }
 
-    /* ── schedule-tick (v3.9.0) — worker callback running due
+    /* ── schedule-tick (v3.9.1) — worker callback running due
        schedules server-side (one per tick, so a tick fits the
        turn budget), delivering into the item's chat thread. */
     if (action === 'schedule-tick') {
@@ -4631,6 +4656,7 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: `Unknown action: ${action || '(none)'}. Use ?action=health|chat|agent|agent-progress|gmail-unread|gmail-code|gmail-search|gmail-send|browser|browser-start|browser-status|browser-list|browser-code|browser-takeover|browser-input|browser-screenshot|browser-handback|browser-stop|vault-save|vault-list|vault-forget|vault-permission|search|job-create|job-list|job-status|job-cancel|job-pause|job-resume|job-login|job-file|chat-list|chat-get|chat-meta|chat-delete|connectors|direct|drive-tick|schedule-sync|schedule-tick` });
   } catch (e) {
     logErr(action || 'handler', e);
-    return res.status(500).json({ error: e.message || 'Internal error' });
+    const msg = e.message || 'Internal error';
+    return res.status(500).json({ error: looksRawBrowserError(msg) ? humanBrowserError(msg) : msg });
   }
 }
