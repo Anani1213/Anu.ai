@@ -1,5 +1,5 @@
 /* ============================================================
-   Doom v3.9.4 — Ananya's personal AI, built on the Anu Council
+   Doom v3.9.5 — Ananya's personal AI, built on the Anu Council
    Vercel serverless, Node 20+, ESM, native fetch only.
    NO npm packages. maxDuration 60.
 
@@ -4021,7 +4021,7 @@ export default async function handler(req, res) {
     return res.status(200).json({
       ok: true,
       agent: 'doom',
-      version: '3.9.4',
+      version: '3.9.5',
       background: true,
       keySet: Boolean(COUNCIL_KEY),
       gmail: gmailConfigured(),
@@ -4869,7 +4869,13 @@ export default async function handler(req, res) {
       await saveSchedules(items, { until: now + DRIVE_LEASE_MS, holder });
       try {
         const history = due.chatId ? await loadChatHistory(due.chatId) : [];
-        const out = await runAgent(due.text, history, null, null, null, null, false, null, {}, due.chatId || null);
+        // v3.9.5: the chat history contains the ORIGINAL "schedule
+        // this in N minutes" order, so a bare due.text made the
+        // model answer "scheduled" again instead of executing
+        // (live 12 Dec). Mark it due-now, execute-don't-reschedule.
+        const out = await runAgent(
+          '[Scheduled task — due NOW. Execute it now and report the result. Do NOT schedule it again.]\n' + due.text,
+          history, null, null, null, null, false, null, {}, due.chatId || null);
         const answer = sanitizeAnswer((out && out.answer) || 'Done.');
         await recordChatTurn(due.chatId || 'doom-activity',
           due.chatId ? undefined : 'Doom activity', due.text, answer);
