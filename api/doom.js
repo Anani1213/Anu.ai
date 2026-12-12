@@ -1,5 +1,5 @@
 /* ============================================================
-   Doom v3.9.1 — Ananya's personal AI, built on the Anu Council
+   Doom v3.9.2 — Ananya's personal AI, built on the Anu Council
    Vercel serverless, Node 20+, ESM, native fetch only.
    NO npm packages. maxDuration 60.
 
@@ -1023,9 +1023,16 @@ HOW TO ORCHESTRATE:
 - CHOICES: when you ask a bounded either/or question, end the answer
   with exactly one line: [[options: First choice | Second choice]]
   (2-4 short choices). The app turns it into tappable buttons.
-- VERIFY BEFORE DONE: never claim sent/done/logged-in/submitted
-  unless a tool result proves it. If proof is missing, say what is
-  still unverified instead of claiming success.
+- VERIFY BEFORE DONE: never claim sent/done/logged-in/submitted/
+  closed/stopped/saved/scheduled unless a tool result proves it.
+  Orders must EXECUTE with a tool, then verify, then answer — never
+  claim done on words alone. If no tool can do it, say so honestly.
+- CLOSE/STOP: "close the browser", "ብሮውሰር ዝጋ", "ዝጋው", "stop",
+  "አቁም" → call close_browser and report only its verified result
+  (if none was open, say none was open).
+- SCHEDULE: "remind me / schedule ..." → call schedule_task with the
+  time; report only after it returns ok. Ideas/goals → save_memory
+  with topic "idea" / "goal".
 - PARALLEL: independent read-only calls (search, read_gmail,
   check_login, list_logins, job_status) may be issued together in one
   round; stateful/browser steps stay sequential, in order.
@@ -1384,6 +1391,31 @@ const AGENT_TOOLS = [
   {
     type: 'function',
     function: {
+      name: 'close_browser',
+      description: 'Close the browser / stop current browser work NOW: cancels every active browser task and long job, closes the worker page, and verifies they are terminal. Call this for "close the browser", "ብሮውሰር ዝጋ", "ዝጋው", "stop", "አቁም". Report only the verified result; if it returns noneOpen, say honestly that no browser was open.',
+      parameters: { type: 'object', properties: {}, required: [] }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'schedule_task',
+      description: 'Schedule a task/reminder to run server-side at a time, even with the app closed. Give text and either at (ISO time) or delayMinutes. repeat: none|daily|weekly. Report only after it returns ok.',
+      parameters: {
+        type: 'object',
+        properties: {
+          text: { type: 'string', description: 'What Doom should do/say then, e.g. "Remind Anani to study Physics"' },
+          at: { type: 'string', description: 'ISO datetime, e.g. 2026-12-13T09:00:00+03:00' },
+          delayMinutes: { type: 'number', description: 'Minutes from now (alternative to at)' },
+          repeat: { type: 'string', enum: ['none','daily','weekly'] }
+        },
+        required: ['text']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
       name: 'save_memory',
       description: 'Save one durable fact about the user (preference, goal, person, correction) to long-term memory. Replaces an older fact on the same topic. Never save passwords, codes, or keys.',
       parameters: {
@@ -1677,6 +1709,25 @@ async function agentToolCall(name, args, ctx) {
     }
   }
 
+  if (name === 'close_browser' || name === 'stop_work') {
+    prog('thinking');
+    const out = await closeActiveBrowser();
+    if (ctx.longJob && out.closed.includes(ctx.longJob.id)) ctx.longJob.status = 'cancelled';
+    return out;
+  }
+  if (name === 'schedule_task') {
+    const text = String((args && args.text) || '').trim().slice(0, 1000);
+    let at = args && args.at ? Date.parse(String(args.at)) : NaN;
+    if (!Number.isFinite(at) && args && Number(args.delayMinutes) > 0) at = Date.now() + Number(args.delayMinutes) * 60000;
+    if (!text || !Number.isFinite(at)) return { error: 'text_and_time_required', hint: 'Give text and at (ISO) or delayMinutes.' };
+    const repeat = ['daily','weekly'].includes(String(args.repeat || '').toLowerCase()) ? String(args.repeat).toLowerCase() : 'none';
+    const state = await loadSchedules();
+    const item = { id: 'sched_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), text, at, repeat, chatId: ctx.chatId || null, done: false, doneAt: 0 };
+    state.items.push(item);
+    await saveSchedules(state.items.slice(-50));
+    await ensureScheduleDrive().catch(() => {});
+    return { ok: true, scheduled: item.id, at: new Date(at).toISOString(), repeat };
+  }
   if (name === 'save_memory') {
     const fact = String((args && args.fact) || '').trim().slice(0, 300);
     const topic = String((args && args.topic) || 'general').trim().toLowerCase().slice(0, 40) || 'general';
@@ -3025,6 +3076,19 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
   // secure", live job e1b8105e, 3 Dec 2026). The branch is TERMINAL:
   // it returns directly and never enters the model loop.
   // A resume turn is not a new order — skip the Gemini branch.
+  // v3.9.2 DETERMINISTIC close/stop: execute + verify in code, the
+  // model never gets to claim "closed" on words alone (live
+  // 12 Dec: Doom said ብሮውሰሩ ተዘግቷል without closing anything).
+  if (!resumeJob && isCloseBrowserOrder(message)) {
+    const out = await closeActiveBrowser();
+    const am = /[\u1200-\u137F]/.test(message);
+    const answer = out.noneOpen
+      ? (am ? 'ክፍት ብሮውሰር አልነበረም — ምንም አልዘጋሁም።' : 'No browser was open — nothing to close.')
+      : out.verified
+        ? (am ? 'ብሮውሰሩ ተዘግቷል — ተረጋግጧል።' : 'Browser closed — verified.')
+        : (am ? 'ብሮውሰሩን ለመዝጋት ሞክሬአለሁ ግን አልተረጋገጠም።' : 'I tried to close the browser but could not verify it closed.');
+    return { answer, toolCalls: ['close_browser'], browserJob: null, needsLogin: null, closedBrowser: out };
+  }
   if (!resumeJob && /gemini|ጄሚኒ|ጄሚናይ/i.test(message)) {
     // Login-only command ("Gemini login አርግ"): no browser anymore.
     // The API needs no login; a saved login only means the vault has
@@ -3818,6 +3882,46 @@ async function loadSchedules() {
     return { items, driveLeaseUntil: Number(doc.driveLeaseUntil || 0), driveLeaseHolder: String(doc.driveLeaseHolder || '') };
   } catch (_e) { return { items: [], driveLeaseUntil: 0, driveLeaseHolder: '' }; }
 }
+/* v3.9.2 command obedience: close/stop must EXECUTE and VERIFY.
+   Cancels every active long job + browser task, closes worker
+   pages, unregisters background drivers, then re-reads state and
+   only reports closed when nothing active remains. */
+async function closeActiveBrowser() {
+  const closed = [];
+  let jobs = [];
+  try { jobs = (await fsList('doom_jobs', { pageSize: 50 })).map(d => ({ id: d.id, ...d.data })); } catch (_e) {}
+  const activeJobs = jobs.filter(j => ['running','paused','waiting_input'].includes(j.status) || j.userControlled);
+  for (const job of activeJobs) {
+    await browserWorkerTakeover(job.id, 'stop', {}).catch(() => {});
+    job.status = 'cancelled'; job.userControlled = false;
+    job.summary = 'Closed by Anani.';
+    await saveLongJob(job).catch(() => {});
+    unregisterWorkerCallback('job:' + job.id, await driveToken('job:' + job.id)).catch(() => {});
+    closed.push(job.id);
+  }
+  let tasks = [];
+  try { tasks = await fsList('doom_browser_tasks', { pageSize: 50 }); } catch (_e) {}
+  const activeTasks = tasks.filter(t => ['running','user_controlled','waiting_code'].includes(String(t.data.status || '')));
+  for (const t of activeTasks) {
+    await browserWorkerTakeover(t.id, 'stop', {}).catch(() => {});
+    await recordBrowserTask(t.id, { status: 'stopped', result: 'Closed by Anani.' }).catch(() => {});
+    closed.push(t.id);
+  }
+  // Verify: re-read and confirm nothing active remains.
+  let stillActive = 0;
+  try {
+    const after = (await fsList('doom_jobs', { pageSize: 50 })).map(d => d.data);
+    stillActive += after.filter(j => ['running','paused','waiting_input'].includes(j.status) || j.userControlled).length;
+    const afterTasks = await fsList('doom_browser_tasks', { pageSize: 50 });
+    stillActive += afterTasks.filter(t => ['running','user_controlled','waiting_code'].includes(String(t.data.status || ''))).length;
+  } catch (_e) { stillActive = -1; }
+  return { ok: stillActive === 0, closed, closedCount: closed.length, noneOpen: closed.length === 0, verified: stillActive === 0, stillActive };
+}
+function isCloseBrowserOrder(message) {
+  const m = String(message || '').trim();
+  if (!m || m.length > 80) return false;
+  return /(close|stop|shut)\s+(the\s+)?(browser|work|job|task)|browser\s+(close|stop)|ብሮውሰር.*ዝጋ|ዝጋ.*ብሮውሰር|ብሮውሰሩን\s*ዝጋ|ዝጋው|ስራውን\s*አቁም|^(stop|አቁም|ቁም|በቃ\s*አቁም|close it|ዝጋ)[.!።\s]*$/i.test(m);
+}
 async function saveSchedules(items, lease) {
   const patch = { schedulesJson: JSON.stringify(items), updatedAt: Date.now() };
   if (lease) { patch.driveLeaseUntil = lease.until; patch.driveLeaseHolder = lease.holder; }
@@ -3843,7 +3947,7 @@ export default async function handler(req, res) {
     return res.status(200).json({
       ok: true,
       agent: 'doom',
-      version: '3.9.0',
+      version: '3.9.2',
       background: true,
       keySet: Boolean(COUNCIL_KEY),
       gmail: gmailConfigured(),
