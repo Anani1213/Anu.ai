@@ -117,7 +117,7 @@ import { existsSync } from 'node:fs';
 import { gunzipSync, deflateSync } from 'node:zlib';
 
 export const config = { maxDuration: 60 };
-const BACKEND_VERSION = '3.12.2'; // v3.12.2 lockout recovery: public OTA manifest/bundle read + key-check // v3.12.0 brain routing/eval, python delegation, Ge'ez PDF, memory synthesis, connector status, push completeness
+const BACKEND_VERSION = '3.12.3'; // v3.12.3 lockout: trim COUNCIL_KEY env + given key (pasted newline locked owner out) // v3.12.2 lockout recovery: public OTA manifest/bundle read + key-check // v3.12.0 brain routing/eval, python delegation, Ge'ez PDF, memory synthesis, connector status, push completeness
 
 /* ── Env ── */
 const GROQ_KEY = (process.env.GROQ_API_KEY || '').trim();
@@ -128,7 +128,7 @@ const FACEBOOK_ACCESS_TOKEN = (process.env.FACEBOOK_PAGE_ACCESS_TOKEN || process
 const INSTAGRAM_ACCESS_TOKEN = (process.env.INSTAGRAM_ACCESS_TOKEN || '').trim();
 const WHATSAPP_ACCESS_TOKEN = (process.env.WHATSAPP_ACCESS_TOKEN || '').trim();
 const WHATSAPP_PHONE_NUMBER_ID = (process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim();
-const COUNCIL_KEY = process.env.COUNCIL_KEY || '';
+const COUNCIL_KEY = String(process.env.COUNCIL_KEY || '').trim(); // pasted env values often carry a trailing newline/space
 const VAULT_KEY = process.env.ANU_VAULT_KEY || '';
 const BROWSER_WORKER_URL = (process.env.BROWSER_WORKER_URL || '').trim().replace(/\/$/, '');
 const WORKER_API_TOKEN = (process.env.WORKER_API_TOKEN || '').trim();
@@ -8584,7 +8584,7 @@ export default async function handler(req, res) {
       error: 'COUNCIL_KEY is not set on the server. Set it in Vercel → Settings → Environment Variables (Production), redeploy, then use that same key in the dashboard.'
     });
   }
-  const givenKey = String(req.headers['x-council-key'] || '');
+  const givenKey = String(req.headers['x-council-key'] || '').trim();
   const timingSafeEq = (a, b) => {
     const ba = Buffer.from(String(a || '')), bb = Buffer.from(String(b || ''));
     if (!ba.length || ba.length !== bb.length) return false;
