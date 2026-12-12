@@ -1,5 +1,5 @@
 /* ============================================================
-   Doom v3.10.1 — Ananya's personal AI, built on the Anu Council
+   Doom v3.10.2 — Ananya's personal AI, built on the Anu Council
    Vercel serverless, Node 20+, ESM, native fetch only.
    NO npm packages. maxDuration 60.
 
@@ -70,6 +70,13 @@
      run-code      owner — {language:'js', code} sandboxed node:vm
      make-file     owner — {filename, content, kind} text/md/csv/html/pdf
      push-register/status/test owner — FCM device registry + send
+     google-auth-start    public — 302 to Google consent (Desktop
+                   client + loopback redirect + PKCE + HMAC state);
+                   paste-free Gmail/Calendar/Drive (re)connect
+     google-auth-callback public — ?code&state → server-side token
+                   exchange, account verified, refresh token stored
+                   AES-GCM in Firestore; never logged/returned
+     google-auth-status owner — stored-token presence (no values)
      v3.10.0 BRAIN: multi-key pools per provider (env lists + legacy
      single keys; ONLY keys already in Vercel env — no new accounts),
      LRU load-balancing, per-key cooldown/disable, token-budget-aware
@@ -769,15 +776,167 @@ async function resolveLoginForWorker(loginSite, login, allowLogin) {
   return gated.login;
 }
 
-/* ── Gmail API (OAuth2 refresh token) ── */
+/* ── Gmail API (OAuth2 refresh token) ──
+   v3.10.2 PASTE-FREE GOOGLE CONNECT. Anani cannot do browser
+   copy/paste steps, so the refresh token is obtained entirely
+   server-side: GET ?action=google-auth-start 302s to Google
+   consent for the EXISTING Desktop client "Anu Gmail" (env
+   GMAIL_CLIENT_ID/SECRET already match it — the secret never
+   leaves Vercel env). Desktop clients allow any loopback
+   redirect; Google sends the browser to
+   http://localhost:8765/callback?code=..&state=.. (page fails to
+   load — expected), and the same code+state are then opened on
+   ?action=google-auth-callback, which exchanges the code with
+   the env secret + PKCE verifier, verifies the account is
+   ananid668@gmail.com, and stores the refresh token AES-GCM
+   encrypted in Firestore (doom_chats/google-oauth-owner, a
+   rules-allowed collection; excluded from chat-list). Token
+   resolution: stored token first, env GMAIL_REFRESH_TOKEN as
+   fallback. Codes/tokens are never logged or returned. */
+const GOOGLE_SCOPES = [
+  'https://www.googleapis.com/auth/gmail.readonly',
+  'https://www.googleapis.com/auth/gmail.send',
+  'https://www.googleapis.com/auth/calendar.readonly',
+  'https://www.googleapis.com/auth/drive.metadata.readonly'
+];
+const GOOGLE_LOOPBACK_REDIRECT = 'http://localhost:8765/callback';
+const GOOGLE_ACCOUNT_EMAIL = 'ananid668@gmail.com';
+const GOOGLE_TOKEN_DOC = 'doom_chats/google-oauth-owner';
+function b64url(bytes) {
+  return Buffer.from(bytes).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+async function hmacBytes(material, msg) {
+  const key = await globalThis.crypto.subtle.importKey(
+    'raw', new TextEncoder().encode(String(material)),
+    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = await globalThis.crypto.subtle.sign('HMAC', key, new TextEncoder().encode(String(msg)));
+  return new Uint8Array(sig);
+}
+async function googleAuthState() {
+  const nonce = [...globalThis.crypto.getRandomValues(new Uint8Array(16))]
+    .map(x => x.toString(16).padStart(2, '0')).join('');
+  const payload = `${nonce}.${Date.now() + 15 * 60 * 1000}`;
+  const sig = b64url(await hmacBytes(VAULT_KEY, 'google-auth-state:' + payload));
+  return { state: b64url(new TextEncoder().encode(payload)) + '.' + sig, nonce };
+}
+async function verifyGoogleAuthState(state) {
+  const parts = String(state || '').split('.');
+  if (parts.length !== 2 || !VAULT_KEY) return null;
+  let payload = '';
+  try { payload = Buffer.from(parts[0].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'); }
+  catch (_e) { return null; }
+  const m = payload.match(/^([0-9a-f]{32})\.(\d+)$/);
+  if (!m || Number(m[2]) < Date.now()) return null;
+  const expected = b64url(await hmacBytes(VAULT_KEY, 'google-auth-state:' + payload));
+  const a = Buffer.from(expected), b = Buffer.from(parts[1]);
+  if (a.length !== b.length) return null;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0 ? m[1] : null;
+}
+async function googlePkce(nonce) {
+  // Verifier derived from the state nonce + vault key: stateless,
+  // and a leaked code alone is useless without it.
+  const verifier = b64url(await hmacBytes(VAULT_KEY, 'google-auth-pkce:' + nonce));
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+  return { verifier, challenge: b64url(new Uint8Array(digest)) };
+}
+async function googleAuthStartUrl() {
+  const { state, nonce } = await googleAuthState();
+  const { challenge } = await googlePkce(nonce);
+  const q = new URLSearchParams({
+    client_id: GMAIL_CLIENT_ID,
+    redirect_uri: GOOGLE_LOOPBACK_REDIRECT,
+    response_type: 'code',
+    scope: GOOGLE_SCOPES.join(' '),
+    access_type: 'offline',
+    prompt: 'consent',
+    state,
+    code_challenge: challenge,
+    code_challenge_method: 'S256'
+  });
+  return 'https://accounts.google.com/o/oauth2/v2/auth?' + q.toString();
+}
+async function storeGoogleRefreshToken(refreshToken, scope) {
+  const { enc, iv } = await vaultEncrypt(refreshToken);
+  await fsPatch(GOOGLE_TOKEN_DOC, {
+    kind: 'google-oauth', enc, iv,
+    scope: String(scope || ''), email: GOOGLE_ACCOUNT_EMAIL,
+    connectedAt: Date.now(), updatedAt: Date.now()
+  });
+  globalThis.__doomGoogleToken = { at: Date.now(), token: refreshToken };
+}
+async function loadStoredGoogleRefreshToken() {
+  const cached = globalThis.__doomGoogleToken;
+  if (cached && Date.now() - cached.at < 60000) return cached.token || '';
+  let token = '';
+  if (VAULT_KEY) {
+    try {
+      const doc = await fsGet(GOOGLE_TOKEN_DOC);
+      if (doc && doc.enc && doc.iv) token = await vaultDecrypt(doc.enc, doc.iv);
+    } catch (e) { logErr('google-token-load', e); }
+  }
+  globalThis.__doomGoogleToken = { at: Date.now(), token };
+  return token;
+}
+async function resolveGoogleRefreshToken() {
+  const stored = await loadStoredGoogleRefreshToken();
+  return stored || GMAIL_REFRESH_TOKEN || '';
+}
+async function exchangeGoogleAuthCode(code, state) {
+  const nonce = await verifyGoogleAuthState(state);
+  if (!nonce) { const e = new Error('bad_state'); e.googleError = 'bad_state'; throw e; }
+  const { verifier } = await googlePkce(nonce);
+  const body = new URLSearchParams({
+    code: String(code || ''),
+    client_id: GMAIL_CLIENT_ID,
+    client_secret: GMAIL_CLIENT_SECRET,
+    redirect_uri: GOOGLE_LOOPBACK_REDIRECT,
+    grant_type: 'authorization_code',
+    code_verifier: verifier
+  });
+  const r = await httpRequest('https://oauth2.googleapis.com/token', {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString()
+  }, 12000);
+  if (!r.ok || !(r.body && r.body.access_token)) {
+    const errCode = (r.body && (r.body.error || '')) || '';
+    const e = new Error(`Google code exchange failed: HTTP ${r.status}${errCode ? ' ' + errCode : ''}`);
+    e.googleError = String(errCode || 'exchange_failed'); throw e;
+  }
+  if (!r.body.refresh_token) {
+    const e = new Error('Google returned no refresh token');
+    e.googleError = 'no_refresh_token'; throw e;
+  }
+  // Verify the consenting account before storing anything: the
+  // start endpoint is public, so only Anani's own account may land.
+  const prof = await httpRequest('https://gmail.googleapis.com/gmail/v1/users/me/profile', {
+    headers: { Authorization: `Bearer ${r.body.access_token}` }
+  }, 12000);
+  const email = String((prof.body && prof.body.emailAddress) || '').toLowerCase();
+  if (!prof.ok || email !== GOOGLE_ACCOUNT_EMAIL) {
+    const e = new Error('Consenting Google account does not match the owner account');
+    e.googleError = 'wrong_account'; throw e;
+  }
+  await storeGoogleRefreshToken(r.body.refresh_token, r.body.scope || GOOGLE_SCOPES.join(' '));
+  gmailHealthCache = { at: 0, value: null };
+  return { email, scope: String(r.body.scope || '') };
+}
 function gmailConfigured() {
-  return Boolean(GMAIL_CLIENT_ID && GMAIL_CLIENT_SECRET && GMAIL_REFRESH_TOKEN);
+  return Boolean(GMAIL_CLIENT_ID && GMAIL_CLIENT_SECRET &&
+    (GMAIL_REFRESH_TOKEN || (globalThis.__doomGoogleToken && globalThis.__doomGoogleToken.token)));
 }
 async function gmailAccessToken() {
+  const cached = globalThis.__doomGoogleAccess;
+  if (cached && cached.token && cached.expiresAt > Date.now() + 60000) return cached.token;
+  const refreshToken = await resolveGoogleRefreshToken();
+  if (!refreshToken) {
+    const e = new Error('Gmail token failed: no refresh token (env or stored)');
+    e.googleError = 'no_refresh_token'; throw e;
+  }
   const body = new URLSearchParams({
     client_id: GMAIL_CLIENT_ID,
     client_secret: GMAIL_CLIENT_SECRET,
-    refresh_token: GMAIL_REFRESH_TOKEN,
+    refresh_token: refreshToken,
     grant_type: 'refresh_token'
   });
   const r = await httpRequest('https://oauth2.googleapis.com/token', {
@@ -789,6 +948,10 @@ async function gmailAccessToken() {
     e.googleError = String(code); e.status = r.status;
     throw e;
   }
+  globalThis.__doomGoogleAccess = {
+    token: r.body.access_token,
+    expiresAt: Date.now() + (Number(r.body.expires_in) || 3600) * 1000
+  };
   return r.body.access_token;
 }
 async function gmailApi(path, token) {
@@ -4945,7 +5108,7 @@ async function autoExtractMemory(message) {
    Same OAuth refresh token as Gmail. If the token was granted
    without Calendar/Drive scopes, Google answers 403 — surfaced
    honestly with the exact re-consent step, never faked. */
-const GOOGLE_SCOPE_FIX = 'Re-run the Google OAuth consent for the "Anu Gmail" app adding this scope, then update GMAIL_REFRESH_TOKEN in Vercel (Production) and redeploy.';
+const GOOGLE_SCOPE_FIX = 'Open https://anu-ai.vercel.app/api/doom?action=google-auth-start in a browser signed in as ananid668@gmail.com and approve consent (paste-free reconnect).';
 let gmailHealthCache = { at: 0, value: null };
 async function gmailHealthCheck(force) {
   if (!gmailConfigured()) {
@@ -4969,7 +5132,7 @@ async function gmailHealthCheck(force) {
         ? 'Gmail refresh token expired/revoked (invalid_grant).'
         : `Gmail token check failed: ${clip(e.message || 'error', 160)}`,
       fix: expired
-        ? 'Publish the Google OAuth app (Google Cloud Console → APIs & Services → OAuth consent screen → Publish app) so refresh tokens stop expiring after 7 days, then re-issue the refresh token once and update GMAIL_REFRESH_TOKEN in Vercel (Production), redeploy.'
+        ? 'Reconnect paste-free: open https://anu-ai.vercel.app/api/doom?action=google-auth-start in a browser signed in as ananid668@gmail.com and approve consent. The OAuth app is published (In production), so the new refresh token will not expire in 7 days.'
         : 'Check GMAIL_CLIENT_ID / GMAIL_CLIENT_SECRET / GMAIL_REFRESH_TOKEN in Vercel match the Google OAuth client, then redeploy.'
     };
   }
@@ -5001,7 +5164,7 @@ async function googleApiGet(url, scopeName) {
       ? `Google refused (HTTP ${r.status}) — the saved refresh token was not granted the ${scopeName} scope.`
       : `Google API failed: HTTP ${r.status}`,
     fix: scopeMissing
-      ? `Add scope ${scopeName} in Google Cloud Console → OAuth consent screen, re-run consent, update GMAIL_REFRESH_TOKEN in Vercel (Production), redeploy.`
+      ? `Reconnect paste-free (grants Gmail + Calendar + Drive scopes): https://anu-ai.vercel.app/api/doom?action=google-auth-start`
       : 'Try again in a moment.'
   };
 }
@@ -5454,7 +5617,7 @@ async function saveAppManifest(manifest) {
 function appManifestPublic(manifest) {
   return {
     ok: true,
-    backendVersion: '3.10.1',
+    backendVersion: '3.10.2',
     frontend: manifest.frontend,
     apk: manifest.apk,
     updatedAt: manifest.updatedAt || 0
@@ -5480,7 +5643,7 @@ export default async function handler(req, res) {
     return res.status(200).json({
       ok: true,
       agent: 'doom',
-      version: '3.10.1',
+      version: '3.10.2',
       background: true,
       keySet: Boolean(COUNCIL_KEY),
       gmail: gmailConfigured(),
@@ -5495,6 +5658,49 @@ export default async function handler(req, res) {
       providers: { groq: KEY_POOLS.groq.entries.length > 0, gemini: geminiKeysReady().length, openrouter: Boolean(OPENROUTER_KEY), cerebras: KEY_POOLS.cerebras.entries.length > 0 },
       pools: allPoolStats()
     });
+  }
+
+  /* ── google-auth-start / callback: public, state+PKCE bound ──
+     Paste-free Google (re)connect (v3.10.2). Start 302s to Google
+     consent; callback exchanges the code server-side. Neither
+     response ever contains a code, token or secret. */
+  if (action === 'google-auth-start' || action === 'google-auth-callback') {
+    const page = (title, msg) =>
+      `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
+      `<title>${title}</title></head><body style="font-family:system-ui;background:#0b0b0f;color:#eee;` +
+      `display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0">` +
+      `<div style="text-align:center;padding:24px"><h1 style="font-size:22px">${title}</h1>` +
+      `<p style="color:#aaa">${msg}</p></div></body></html>`;
+    if (!GMAIL_CLIENT_ID || !GMAIL_CLIENT_SECRET || !VAULT_KEY) {
+      res.writeHead(503, { 'Content-Type': 'text/html; charset=utf-8' });
+      return res.end(page('Gmail connect not configured',
+        'GMAIL_CLIENT_ID / GMAIL_CLIENT_SECRET / ANU_VAULT_KEY must be set in Vercel.'));
+    }
+    if (action === 'google-auth-start') {
+      const url = await googleAuthStartUrl();
+      res.writeHead(302, { Location: url, 'Cache-Control': 'no-store' });
+      return res.end();
+    }
+    const code = String((req.query && req.query.code) || '');
+    const state = String((req.query && req.query.state) || '');
+    const oauthError = String((req.query && req.query.error) || '');
+    if (oauthError || !code || !state) {
+      res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end(page('Gmail connect failed',
+        'Google did not return an authorisation code. Open the connect link again and approve consent.'));
+    }
+    try {
+      await exchangeGoogleAuthCode(code, state);
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end(page('Gmail connected \u2713',
+        'Doom can now read mail, receive sign-in codes and send email on your order. You can close this page.'));
+    } catch (e) {
+      logErr('google-auth-callback', e);
+      res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end(page('Gmail connect failed',
+        'The code exchange did not complete (' + clip(String(e.googleError || 'error'), 60) +
+        '). Open the connect link again and approve consent.'));
+    }
   }
 
   /* ── Owner lock: everything else needs x-council-key ── */
@@ -5573,7 +5779,7 @@ export default async function handler(req, res) {
        (chat-list + chat-get) with localStorage as fallback. */
     if (action === 'chat-list') {
       const docs = await fsList('doom_chats', { pageSize: 100 });
-      const chats = docs.filter(d => !['memory-owner', 'schedules-owner', 'push-owner', 'app-manifest-owner'].includes(d.id) && !d.id.startsWith('app-bundle-')).map(d => ({ id: d.id, ...d.data }))
+      const chats = docs.filter(d => !['memory-owner', 'schedules-owner', 'push-owner', 'app-manifest-owner', 'google-oauth-owner'].includes(d.id) && !d.id.startsWith('app-bundle-')).map(d => ({ id: d.id, ...d.data }))
         .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
         .map(c => ({
           chatId: c.id, title: String(c.title || 'New Doom Chat'),
@@ -6036,6 +6242,19 @@ export default async function handler(req, res) {
     }
 
     /* ── gmail-unread ── */
+    if (action === 'google-auth-status') {
+      const doc = await fsGet(GOOGLE_TOKEN_DOC).catch(() => null);
+      const stored = await loadStoredGoogleRefreshToken();
+      return res.status(200).json({
+        ok: true,
+        storedToken: Boolean(stored),
+        envToken: Boolean(GMAIL_REFRESH_TOKEN),
+        email: doc ? String(doc.email || '') : '',
+        scope: doc ? String(doc.scope || '') : '',
+        connectedAt: doc ? Number(doc.connectedAt || 0) : 0,
+        connectUrl: 'https://anu-ai.vercel.app/api/doom?action=google-auth-start'
+      });
+    }
     if (action === 'gmail-unread') {
       if (!gmailConfigured()) return res.status(503).json({ error: 'Gmail is not configured. Set GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN in Vercel.' });
       const items = await gmailSearch('is:unread', 10);
