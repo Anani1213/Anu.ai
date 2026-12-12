@@ -1,5 +1,5 @@
 /* ============================================================
-   Doom v3.9.2 — Ananya's personal AI, built on the Anu Council
+   Doom v3.9.3 — Ananya's personal AI, built on the Anu Council
    Vercel serverless, Node 20+, ESM, native fetch only.
    NO npm packages. maxDuration 60.
 
@@ -627,9 +627,19 @@ async function browserWorkerStart(url, instruction, loginSite, login, allowLogin
     payload.login = { email: resolvedLogin.email };
     if (resolvedLogin.password && resolvedLogin.password !== CODE_LOGIN_MARKER) payload.login.password = resolvedLogin.password;
   }
-  const r = await httpRequest(`${BROWSER_WORKER_URL}/run`, {
+  let r = await httpRequest(`${BROWSER_WORKER_URL}/run`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
-  }, 15000);
+  }, 15000).catch(() => null);
+  if (!r || r.status === 502 || r.status === 503) {
+    // Railway cold boot: the edge answered, no job was created.
+    // Wake the worker and retry exactly once.
+    if (await wakeWorker()) {
+      r = await httpRequest(`${BROWSER_WORKER_URL}/run`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+      }, 15000).catch(() => null);
+    }
+  }
+  if (!r) throw new Error('browser worker unreachable — it may be waking up, try again in a moment');
   if (r.status === 429) {
     const e = new Error('browser busy');
     e.status = 429;
@@ -646,7 +656,13 @@ async function browserWorkerStatus(jobId, since) {
   if (!BROWSER_WORKER_URL) return { status: 'failed', result: '⚠️ Browser worker unreachable' };
   try {
     const qs = since ? `?since=${encodeURIComponent(since)}` : '';
-    const r = await httpRequest(`${BROWSER_WORKER_URL}/run/${encodeURIComponent(jobId)}${qs}`, {}, 10000);
+    let r = await httpRequest(`${BROWSER_WORKER_URL}/run/${encodeURIComponent(jobId)}${qs}`, {}, 10000).catch(() => null);
+    if (!r || r.status === 502 || r.status === 503) {
+      if (await wakeWorker()) {
+        r = await httpRequest(`${BROWSER_WORKER_URL}/run/${encodeURIComponent(jobId)}${qs}`, {}, 10000).catch(() => null);
+      }
+    }
+    if (!r) return { status: 'failed', result: '⚠️ Browser worker unreachable' };
     if (r.status === 404) return { status: 'failed', result: '⚠️ Job not found — this browser job has expired or never existed' };
     if (!r.ok || !r.body) return { status: 'failed', result: '⚠️ Browser worker unreachable' };
     return r.body;
@@ -3823,15 +3839,33 @@ async function driveToken(scope) {
     'HMAC', key, new TextEncoder().encode('drive:' + String(scope)));
   return [...new Uint8Array(sig)].map(x => x.toString(16).padStart(2, '0')).join('');
 }
-async function registerWorkerCallback(id, url, token, intervalMs, body) {
+/* v3.9.3 WAKE-RELIABLY: the Railway worker sleeps when idle with
+   nothing pending (serverless, outbound-inactivity). The first
+   request wakes it but can 502/timeout during cold boot, so every
+   background registration (and the browser entry points below)
+   wakes first / retries once after a health ping instead of
+   silently losing the background driver. */
+async function wakeWorker(timeoutMs = 25000) {
   if (!BROWSER_WORKER_URL) return false;
   try {
-    const r = await httpRequest(`${BROWSER_WORKER_URL}/callbacks`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, url, token, intervalMs, body })
-    }, 8000);
-    if (!r.ok) logErr('background', `callback register ${id} HTTP ${r.status}`);
+    const r = await httpRequest(`${BROWSER_WORKER_URL}/health`, {}, timeoutMs);
     return r.ok;
+  } catch (_e) { return false; }
+}
+async function registerWorkerCallback(id, url, token, intervalMs, body) {
+  if (!BROWSER_WORKER_URL) return false;
+  const attempt = () => httpRequest(`${BROWSER_WORKER_URL}/callbacks`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id, url, token, intervalMs, body })
+  }, 8000);
+  try {
+    let r = await attempt().catch(() => null);
+    if (!r || !r.ok) {
+      // Cold boot: wake, then register once more.
+      if (await wakeWorker()) r = await attempt().catch(() => null);
+    }
+    if (!r || !r.ok) logErr('background', `callback register ${id} HTTP ${r ? r.status : 'unreachable'}`);
+    return Boolean(r && r.ok);
   } catch (e) { logErr('background', e); return false; }
 }
 async function unregisterWorkerCallback(id, token) {
@@ -3987,7 +4021,7 @@ export default async function handler(req, res) {
     return res.status(200).json({
       ok: true,
       agent: 'doom',
-      version: '3.9.2',
+      version: '3.9.3',
       background: true,
       keySet: Boolean(COUNCIL_KEY),
       gmail: gmailConfigured(),
