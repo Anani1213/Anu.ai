@@ -2264,7 +2264,7 @@ async function agentToolCall(name, args, ctx) {
     const q = String((args && args.query) || '').trim();
     if (!q) return { error: 'query_required' };
     const out = await geminiSearchWithGrounding(q);
-    if (!out) return { error: 'search_unavailable', hint: 'Web search is busy right now — try again in a moment.' };
+    if (!out || out.error) return { error: 'search_unavailable', status: (out && out.status) || 0, hint: 'Web search is unavailable right now — answer from knowledge and say search is down, or try again in a moment.' };
     // v3.10.0: sources ride on ctx so the final answer carries a
     // real, server-appended source list the model cannot drop.
     if (ctx && Array.isArray(ctx.sources)) {
@@ -3205,6 +3205,11 @@ async function describeImageWithGemini(image, message) {
 async function geminiSearchWithGrounding(query) {
   const q = String(query || '').trim();
   if (!q) return null;
+  let lastStatus = 0;
+  let lastDetail = '';
+  // Grounding may be unsupported/quota'd on the lite model for some
+  // keys; fall back across models before giving up.
+  const searchModels = [...new Set([GEMINI_MODEL, 'gemini-2.5-flash', 'gemini-3.5-flash'])];
   // Two passes max; each pass walks the healthy pool (LRU), a
   // 429/503 cools that key and the next key answers — search
   // never stalls on one tired key.
@@ -3214,18 +3219,27 @@ async function geminiSearchWithGrounding(query) {
       const entry = pickGeminiEntry(estimateTokens(q) + 1200, tried);
       if (!entry) break;
       tried.add(entry.index);
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(entry.key)}`;
-      let r;
-      try {
-        r = await httpRequest(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: q }] }],
-            tools: [{ google_search: {} }]
-          })
-        }, 15000);
-      } catch (e) { poolMarkError(entry, 503, e && e.message); logErr('gemini-search', e); continue; }
+      let r = null;
+      for (const model of searchModels) {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(entry.key)}`;
+        try {
+          r = await httpRequest(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: q }] }],
+              tools: [{ google_search: {} }]
+            })
+          }, 15000);
+        } catch (e) { r = null; lastDetail = String(e && e.message || e); continue; }
+        if (r.ok) break;
+        lastStatus = r.status;
+        lastDetail = clip(String(r.raw || ''), 240);
+        // 400/404 = model/tool shape for THIS model — try next model
+        // on the same key. 429/503/invalid = key problem — stop.
+        if (!(r.status === 400 || r.status === 404)) break;
+      }
+      if (!r) { poolMarkError(entry, 503, lastDetail); continue; }
       if (r.ok && r.body) {
         const cand = r.body.candidates && r.body.candidates[0];
         const parts = (cand && cand.content && cand.content.parts) || [];
@@ -3258,14 +3272,18 @@ async function geminiSearchWithGrounding(query) {
         }
         return null;
       }
-      poolMarkError(entry, r.status, r.raw, r.headers);
+      // Only key-level failures cool/disable the key; a 400/404
+      // across all models is a grounding/model issue, not the key.
+      if (r.status === 429 || r.status === 503 || isInvalidAuthError(r.status, r.raw)) {
+        poolMarkError(entry, r.status, r.raw, r.headers);
+      }
       logErr('gemini-search', `key #${entry.index} HTTP ${r.status}`);
-      if (!(r.status === 429 || r.status === 503 || isInvalidAuthError(r.status, r.raw))) break;
+      if (r.status === 400 || r.status === 404) break; // same for every key
     }
-    if (pass === 0 && poolReadyEntries(KEY_POOLS.gemini).length) await sleepMs(1200);
+    if (pass === 0 && poolReadyEntries(KEY_POOLS.gemini).length && lastStatus !== 400 && lastStatus !== 404) await sleepMs(1200);
     else break;
   }
-  return null;
+  return { answer: '', sources: [], error: 'search_unavailable', status: lastStatus, detail: redact(lastDetail) };
 }
 
 /* Trim a Gemini reply to a short chat answer: first ~600 chars, cut
@@ -5008,10 +5026,10 @@ function runCodeSandbox(language, code) {
     };
     Object.defineProperty(globalThis, '__doomOut', { value: __out, writable: false, configurable: false });
     globalThis.console = {
-      log: (...a) => __out.push(a.map(__fmt).join(' ')),
-      info: (...a) => __out.push(a.map(__fmt).join(' ')),
-      warn: (...a) => __out.push(a.map(__fmt).join(' ')),
-      error: (...a) => __out.push(a.map(__fmt).join(' '))
+      log: (...a) => { __out.push(a.map(__fmt).join(' ')); },
+      info: (...a) => { __out.push(a.map(__fmt).join(' ')); },
+      warn: (...a) => { __out.push(a.map(__fmt).join(' ')); },
+      error: (...a) => { __out.push(a.map(__fmt).join(' ')); }
     };
   `;
   let output = '';
@@ -5310,7 +5328,7 @@ export default async function handler(req, res) {
       briefing: true,
       workTools: true,
       push: pushConfigured(),
-      providers: { groq: Boolean(GROQ_KEY), gemini: geminiKeysReady().length, openrouter: Boolean(OPENROUTER_KEY), cerebras: KEY_POOLS.cerebras.entries.length > 0 },
+      providers: { groq: KEY_POOLS.groq.entries.length > 0, gemini: geminiKeysReady().length, openrouter: Boolean(OPENROUTER_KEY), cerebras: KEY_POOLS.cerebras.entries.length > 0 },
       pools: allPoolStats()
     });
   }
@@ -5415,7 +5433,7 @@ export default async function handler(req, res) {
 
     /* ── agent ── one conversational agent with tools (Doom Chat) ── */
     if (action === 'agent') {
-      if (!GROQ_KEY && !GEMINI_KEYS.length && !OPENROUTER_KEY) return res.status(500).json({ error: 'No AI provider configured (GROQ_API_KEY, GEMINI_API_KEYS or OPENROUTER_API_KEY)' });
+      if (!KEY_POOLS.groq.entries.length && !GEMINI_KEYS.length && !OPENROUTER_KEY && !KEY_POOLS.cerebras.entries.length) return res.status(500).json({ error: 'No AI provider configured (GROQ_API_KEY, GEMINI_API_KEYS or OPENROUTER_API_KEY)' });
       const message = String(body.message || '').trim().slice(0, 4000);
       // v3.7.2 Muse-parity: main-chat photo attachments and the user's
       // SOUL / MEMORY / agent-name edits actually reach the agent
@@ -5551,7 +5569,7 @@ export default async function handler(req, res) {
        action=job-file {jobId, file: renderId} and shown in the chat
        with a Download button. */
     if (action === 'direct') {
-      if (!GROQ_KEY && !GEMINI_KEYS.length && !OPENROUTER_KEY) return res.status(500).json({ error: 'No AI provider configured (GROQ_API_KEY, GEMINI_API_KEYS or OPENROUTER_API_KEY)' });
+      if (!KEY_POOLS.groq.entries.length && !GEMINI_KEYS.length && !OPENROUTER_KEY && !KEY_POOLS.cerebras.entries.length) return res.status(500).json({ error: 'No AI provider configured (GROQ_API_KEY, GEMINI_API_KEYS or OPENROUTER_API_KEY)' });
       const message = String(body.message || '').trim().slice(0, 4000);
       const jobId = String(body.jobId || body.job || '').trim().slice(0, 80) || null;
       const image = body.image && body.image.data
@@ -5681,7 +5699,7 @@ export default async function handler(req, res) {
       const q = String(body.q || body.query || '').trim();
       if (!q) return res.status(400).json({ error: 'Search query (q) is required' });
       const out = await geminiSearchWithGrounding(q);
-      if (!out) return res.status(503).json({ error: 'search_unavailable', hint: 'Web search is busy right now — try again in a moment.' });
+      if (!out || out.error) return res.status(503).json({ ok: false, error: 'search_unavailable', status: (out && out.status) || 0, detail: (out && out.detail) || '', hint: 'Web search is unavailable right now — try again in a moment.' });
       return res.status(200).json({ ok: true, answer: sanitizeAnswer(out.answer || ''), sources: out.sources || [] });
     }
 
@@ -6290,11 +6308,11 @@ export default async function handler(req, res) {
     /* ── v3.10.0 Google connectors ── */
     if (action === 'calendar-list') {
       const out = await calendarList(Number(body.days) || 7);
-      return res.status(out.ok ? 200 : (out.error === 'google_scope_missing' ? 403 : 503)).json(out);
+      return res.status(200).json(out);
     }
     if (action === 'drive-search') {
       const out = await driveSearch(String(body.q || body.query || ''));
-      return res.status(out.ok ? 200 : (out.error === 'query_required' ? 400 : (out.error === 'google_scope_missing' ? 403 : 503))).json(out);
+      return res.status(out.error === 'query_required' ? 400 : 200).json(out);
     }
     if (action === 'gmail-health') {
       return res.status(200).json({ ok: true, gmail: await gmailHealthCheck(body.force === true) });
