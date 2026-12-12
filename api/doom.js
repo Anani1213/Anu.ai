@@ -3828,6 +3828,9 @@ async function unregisterWorkerCallback(id, token) {
 }
 async function ensureBackgroundDrive(job) {
   if (!job || job.status !== 'running' || job.userControlled) return false;
+  // Stale guard: a job untouched for >2h is not resurrected by a
+  // job-list/status contact — old jobs must not restart themselves.
+  if (job.updatedAt && Date.now() - Number(job.updatedAt) > 2 * 60 * 60 * 1000) return false;
   const token = await driveToken('job:' + job.id);
   return registerWorkerCallback('job:' + job.id,
     'https://anu-ai.vercel.app/api/doom?action=drive-tick', token, 15000, { jobId: job.id });
@@ -3890,7 +3893,8 @@ async function closeActiveBrowser() {
   const closed = [];
   let jobs = [];
   try { jobs = (await fsList('doom_jobs', { pageSize: 50 })).map(d => ({ id: d.id, ...d.data })); } catch (_e) {}
-  const activeJobs = jobs.filter(j => ['running','paused','waiting_input'].includes(j.status) || j.userControlled);
+  const fresh = (t) => !t || Date.now() - Number(t) < 2 * 60 * 60 * 1000;
+  const activeJobs = jobs.filter(j => fresh(j.updatedAt) && (['running','paused','waiting_input'].includes(j.status) || j.userControlled));
   for (const job of activeJobs) {
     await browserWorkerTakeover(job.id, 'stop', {}).catch(() => {});
     job.status = 'cancelled'; job.userControlled = false;
@@ -3901,7 +3905,7 @@ async function closeActiveBrowser() {
   }
   let tasks = [];
   try { tasks = await fsList('doom_browser_tasks', { pageSize: 50 }); } catch (_e) {}
-  const activeTasks = tasks.filter(t => ['running','user_controlled','waiting_code'].includes(String(t.data.status || '')));
+  const activeTasks = tasks.filter(t => fresh(t.data.updatedAt) && ['running','user_controlled','waiting_code'].includes(String(t.data.status || '')));
   for (const t of activeTasks) {
     await browserWorkerTakeover(t.id, 'stop', {}).catch(() => {});
     await recordBrowserTask(t.id, { status: 'stopped', result: 'Closed by Anani.' }).catch(() => {});
@@ -3911,9 +3915,9 @@ async function closeActiveBrowser() {
   let stillActive = 0;
   try {
     const after = (await fsList('doom_jobs', { pageSize: 50 })).map(d => d.data);
-    stillActive += after.filter(j => ['running','paused','waiting_input'].includes(j.status) || j.userControlled).length;
+    stillActive += after.filter(j => fresh(j.updatedAt) && (['running','paused','waiting_input'].includes(j.status) || j.userControlled)).length;
     const afterTasks = await fsList('doom_browser_tasks', { pageSize: 50 });
-    stillActive += afterTasks.filter(t => ['running','user_controlled','waiting_code'].includes(String(t.data.status || ''))).length;
+    stillActive += afterTasks.filter(t => fresh(t.data.updatedAt) && ['running','user_controlled','waiting_code'].includes(String(t.data.status || ''))).length;
   } catch (_e) { stillActive = -1; }
   return { ok: stillActive === 0, closed, closedCount: closed.length, noneOpen: closed.length === 0, verified: stillActive === 0, stillActive };
 }
@@ -4662,6 +4666,9 @@ export default async function handler(req, res) {
       if (!jobId) return res.status(400).json({ ok: false, stop: true, error: 'jobId is required' });
       let job = await getLongJob(jobId);
       if (!job) return res.status(200).json({ ok: true, stop: true, missing: true });
+      if (job.updatedAt && Date.now() - Number(job.updatedAt) > 2 * 60 * 60 * 1000 && !job.driveLeaseUntil) {
+        return res.status(200).json({ ok: true, stop: true, stale: true, status: job.status });
+      }
       const settled = job.status !== 'running' || job.userControlled;
       if (settled) {
         await deliverJobResult(job, '').catch(() => {});
