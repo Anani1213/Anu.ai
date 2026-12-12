@@ -108,6 +108,33 @@ const TELEGRAM_BOT_TOKEN = (process.env.TELEGRAM_BOT_TOKEN || process.env.BUSINE
 const COUNCIL_KEY = process.env.COUNCIL_KEY || '';
 const VAULT_KEY = process.env.ANU_VAULT_KEY || '';
 const BROWSER_WORKER_URL = (process.env.BROWSER_WORKER_URL || '').trim().replace(/\/$/, '');
+const WORKER_API_TOKEN = (process.env.WORKER_API_TOKEN || '').trim();
+/* Worker v3.10.1 opt-in auth: send the token header only when the
+   same secret is set in Vercel env. Not enabled by default — the
+   secret must be set on BOTH Railway (worker) and Vercel. */
+function workerHeaders(extra) {
+  return { ...(extra || {}), ...(WORKER_API_TOKEN ? { 'x-doom-worker-token': WORKER_API_TOKEN } : {}) };
+}
+/* SSRF pre-check (worker also guards): private/loopback/metadata
+   URLs are refused honestly before any browser work starts. */
+function isPrivateUrl(url) {
+  let host = '';
+  try { host = new URL(String(url || '')).hostname.toLowerCase().replace(/^\[|\]$/g, ''); }
+  catch (_e) { return false; }
+  if (!host) return false;
+  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') ||
+      host === 'metadata.google.internal' || host === '::1') return true;
+  const m = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (m) {
+    const [a, b] = [Number(m[1]), Number(m[2])];
+    if (a === 127 || a === 10 || a === 0) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 169 && b === 254) return true;
+  }
+  return false;
+}
+const PRIVATE_URL_MSG = 'That URL points to a private/local address — Doom will not open it (SSRF guard).';
 const GMAIL_CLIENT_ID = process.env.GMAIL_CLIENT_ID || '';
 const GMAIL_CLIENT_SECRET = process.env.GMAIL_CLIENT_SECRET || '';
 const GMAIL_REFRESH_TOKEN = process.env.GMAIL_REFRESH_TOKEN || '';
@@ -854,9 +881,9 @@ async function browserWorkerRun(url, instruction, loginSite, login, allowLogin) 
     if (resolvedLogin.password && resolvedLogin.password !== CODE_LOGIN_MARKER) payload.login.password = resolvedLogin.password;
   }
   const r = await httpRequest(`${BROWSER_WORKER_URL}/run`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+    method: 'POST', headers: workerHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(payload)
   }, 45000);
-  if (!r.ok) throw new Error(`browser worker failed: HTTP ${r.status} ${clip(r.raw, 120)}`);
+  if (!r.ok) throw new Error((r.body && (r.body.error || r.body.message)) || `browser worker failed: HTTP ${r.status} ${clip(r.raw, 120)}`);
   return r.body || {};
 }
 
@@ -875,14 +902,14 @@ async function browserWorkerStart(url, instruction, loginSite, login, allowLogin
     if (resolvedLogin.password && resolvedLogin.password !== CODE_LOGIN_MARKER) payload.login.password = resolvedLogin.password;
   }
   let r = await httpRequest(`${BROWSER_WORKER_URL}/run`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+    method: 'POST', headers: workerHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(payload)
   }, 15000).catch(() => null);
   if (!r || r.status === 502 || r.status === 503) {
     // Railway cold boot: the edge answered, no job was created.
     // Wake the worker and retry exactly once.
     if (await wakeWorker()) {
       r = await httpRequest(`${BROWSER_WORKER_URL}/run`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+        method: 'POST', headers: workerHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(payload)
       }, 15000).catch(() => null);
     }
   }
@@ -892,7 +919,7 @@ async function browserWorkerStart(url, instruction, loginSite, login, allowLogin
     e.status = 429;
     throw e;
   }
-  if (!r.ok) throw new Error(`browser worker failed: HTTP ${r.status} ${clip(r.raw, 120)}`);
+  if (!r.ok) throw new Error((r.body && (r.body.error || r.body.message)) || `browser worker failed: HTTP ${r.status} ${clip(r.raw, 120)}`);
   if (!r.body || !r.body.jobId) throw new Error('browser worker did not return a jobId — redeploy the worker (v2) on Replit.');
   return r.body.jobId;
 }
@@ -903,10 +930,10 @@ async function browserWorkerStatus(jobId, since) {
   if (!BROWSER_WORKER_URL) return { status: 'failed', result: '⚠️ Browser worker unreachable' };
   try {
     const qs = since ? `?since=${encodeURIComponent(since)}` : '';
-    let r = await httpRequest(`${BROWSER_WORKER_URL}/run/${encodeURIComponent(jobId)}${qs}`, {}, 10000).catch(() => null);
+    let r = await httpRequest(`${BROWSER_WORKER_URL}/run/${encodeURIComponent(jobId)}${qs}`, { headers: workerHeaders() }, 10000).catch(() => null);
     if (!r || r.status === 502 || r.status === 503) {
       if (await wakeWorker()) {
-        r = await httpRequest(`${BROWSER_WORKER_URL}/run/${encodeURIComponent(jobId)}${qs}`, {}, 10000).catch(() => null);
+        r = await httpRequest(`${BROWSER_WORKER_URL}/run/${encodeURIComponent(jobId)}${qs}`, { headers: workerHeaders() }, 10000).catch(() => null);
       }
     }
     if (!r) return { status: 'failed', result: '⚠️ Browser worker unreachable' };
@@ -924,7 +951,7 @@ async function browserWorkerSendCode(jobId, code) {
   if (!BROWSER_WORKER_URL) return { ok: false, error: 'worker_not_configured' };
   try {
     const r = await httpRequest(`${BROWSER_WORKER_URL}/run/${encodeURIComponent(jobId)}/code`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: String(code || '') })
+      method: 'POST', headers: workerHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ code: String(code || '') })
     }, 10000);
     if (!r.ok) return { ok: false, error: `HTTP ${r.status}` };
     return { ok: true };
@@ -939,7 +966,7 @@ async function browserWorkerCancel(jobId) {
   if (!BROWSER_WORKER_URL) return;
   try {
     await httpRequest(`${BROWSER_WORKER_URL}/run/${encodeURIComponent(jobId)}/cancel`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}'
+      method: 'POST', headers: workerHeaders({ 'Content-Type': 'application/json' }), body: '{}'
     }, 5000);
   } catch (_e) { /* best effort */ }
 }
@@ -960,7 +987,7 @@ async function browserWorkerTakeover(jobId, verb, payload) {
   const token = await takeoverToken(jobId);
   const r = await httpRequest(`${BROWSER_WORKER_URL}/run/${encodeURIComponent(jobId)}/${verb}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-doom-takeover': token },
+    headers: workerHeaders({ 'Content-Type': 'application/json', 'x-doom-takeover': token }),
     body: JSON.stringify(payload || {})
   }, verb === 'takeover' ? 45000 : 20000);
   if (r.status === 429) { const e = new Error('browser busy'); e.status = 429; throw e; }
@@ -2039,6 +2066,7 @@ async function agentToolCall(name, args, ctx) {
       if (!url) url = 'https://www.bing.com'; // plain "open chrome" → browser home
     }
     if (!/^https?:\/\//i.test(url)) return { error: 'bad_url', url };
+    if (isPrivateUrl(url)) return { error: 'private_url_blocked', url, hint: PRIVATE_URL_MSG + ' Tell him plainly; do not retry.' };
     if (loginSite) {
       // Deterministic guard: a Gemini request mistakenly routed to a
       // Bing search/home URL must never trigger "Signing in…" there.
@@ -2073,9 +2101,13 @@ async function agentToolCall(name, args, ctx) {
     // usually has no screenshot even though an earlier poll did —
     // keeping only `last.screenshot` lost it every time.
     let lastScreenshot = null;
+    let lastFrame = null;
     while (Date.now() < ctx.deadline) {
       const st = await browserWorkerStatus(jobId, String(seenSeq));
+      // Worker v3.10.1: screenshot:null + frame.unchanged:true means
+      // keep the last frame — never treat it as no-frame/error.
       if (st && st.screenshot) lastScreenshot = st.screenshot;
+      if (st && st.frame) lastFrame = st.frame;
       if (st && typeof st.screenshotSeq === 'number') seenSeq = st.screenshotSeq;
       last = st;
       // waiting_code also returns control: the caller fetches the
@@ -2098,6 +2130,10 @@ async function agentToolCall(name, args, ctx) {
       ctx.openBrowserScreenshot = lastScreenshot;
       if (ctx.browserJob) ctx.browserJob.screenshot = lastScreenshot;
     }
+    if (lastFrame) {
+      ctx.openBrowserFrame = lastFrame;
+      if (ctx.browserJob) ctx.browserJob.frame = lastFrame;
+    }
     if (last.status === 'waiting_code') {
       prog('waiting_code'); // v3.3: the pill says 'Waiting for code'
       // First sighting of the code screen — the code email was sent
@@ -2106,7 +2142,7 @@ async function agentToolCall(name, args, ctx) {
       // can belong to this login; an older code is already expired.
       if (!ctx.codeSinceMs) ctx.codeSinceMs = Date.now() - 15000;
     }
-    return { jobId, url, status: last.status || 'running', site: loginSite, steps, result: clip(stripSearchChrome(last.result || ''), 1500), screenshotSeq: last.screenshotSeq || 0 };
+    return { jobId, url, status: last.status || 'running', site: loginSite, steps, result: clip(stripSearchChrome(last.result || ''), 1500), screenshotSeq: last.screenshotSeq || 0, frame: lastFrame };
   }
 
   if (name === 'request_login') {
@@ -2312,6 +2348,7 @@ async function agentToolCall(name, args, ctx) {
     const plan = Array.isArray(args && args.plan) ? args.plan.map(s => String(s)) : [];
     if (!site || !url || !plan.length) return { error: 'missing_fields', hint: 'title, site, url and a non-empty plan are required.' };
     if (!/^https?:\/\//i.test(url)) return { error: 'bad_url', url };
+    if (isPrivateUrl(url)) return { error: 'private_url_blocked', url, hint: PRIVATE_URL_MSG };
     // Boundary: a plan step for a certification / final assessment is
     // refused at creation — those are his own, Doom never takes them.
     const bad = plan.find(s => /certification|final assessment/i.test(String(s)));
@@ -2540,6 +2577,7 @@ async function agentToolCall(name, args, ctx) {
     // direct (ephemeral) jobs — regular long jobs must not grow a
     // base64 screenshot in Firestore on every step.
     if (out.screenshot && (job.direct || ctx.direct)) job.lastScreenshot = out.screenshot;
+    if (out.frame) job.lastFrame = out.frame;
     // v3.5.10 (6 Dec 2026): server-side next-activity navigation. The lite
     // model cannot pick the next activity from a long LINKS list - it
     // re-picks the first link (an already-Done page) and loops course ->
@@ -3315,7 +3353,16 @@ async function webSearch(query, deadline) {
       if (st && (st.status === 'done' || st.status === 'failed')) break;
       await sleepMs(1500);
     }
-    const text = stripSearchChrome(String((last && last.result) || ''));
+    let text = stripSearchChrome(String((last && last.result) || ''))
+      .replace(/^Skip to content\n?/i, '').replace(/^Accessibility Feedback\n?/i, '').trim();
+    // Thin read (page still rendering): wait once and re-read.
+    if (text.length < 300 && Date.now() < until) {
+      await sleepMs(3000);
+      const again = await browserWorkerStatus(jobId, '0');
+      const text2 = stripSearchChrome(String((again && again.result) || ''))
+        .replace(/^Skip to content\n?/i, '').replace(/^Accessibility Feedback\n?/i, '').trim();
+      if (text2.length > text.length) text = text2;
+    }
     if (!text || text.startsWith('⚠️')) return grounded;
     const sources = [];
     const seen = new Set();
@@ -4082,11 +4129,11 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
    status waiting_input for Anani himself. Module Knowledge
    Assessments are fine — only Certification / Final Assessments
    pause. */
-async function httpRequestBytes(url, timeoutMs = 30000) {
+async function httpRequestBytes(url, timeoutMs = 30000, headers) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(url, { signal: controller.signal });
+    const res = await fetch(url, { signal: controller.signal, headers: headers || {} });
     if (!res.ok) return { ok: false, status: res.status };
     const buf = Buffer.from(await res.arrayBuffer());
     return { ok: true, status: res.status, buf, contentType: res.headers.get('content-type') || 'application/octet-stream' };
@@ -4106,14 +4153,14 @@ async function browserWorkerStep(url, { jobId, loginSite, account, login, action
     if (login.password && login.password !== CODE_LOGIN_MARKER) payload.login.password = login.password;
   }
   const r = await httpRequest(`${BROWSER_WORKER_URL}/run/step`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+    method: 'POST', headers: workerHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(payload)
   }, 45000);
   if (r.status === 429) {
     const e = new Error('browser busy');
     e.status = 429;
     throw e;
   }
-  if (!r.ok) throw new Error(`browser worker failed: HTTP ${r.status} ${clip(r.raw, 120)}`);
+  if (!r.ok) throw new Error((r.body && (r.body.error || r.body.message)) || `browser worker failed: HTTP ${r.status} ${clip(r.raw, 120)}`);
   return r.body || {};
 }
 
@@ -4213,6 +4260,8 @@ function directShape(o) {
     // "open this page" direct command creates NO job, so there is no
     // job.lastScreenshot; the screenshot rides on browserJob instead.
     screenshot: (job && job.lastScreenshot) || (o.browserJob && o.browserJob.screenshot) || null,
+    frame: (job && job.lastFrame) || (o.browserJob && o.browserJob.frame) || o.frame || null,
+    timing: o.timing || (o.browserJob && o.browserJob.timing) || null,
     steps,
     files,
     needsLogin: o.needsLogin || null,
@@ -4484,7 +4533,9 @@ function liveConnectorStatus() {
     gemini: { ...poolDetail(KEY_POOLS.gemini), detail: poolDetail(KEY_POOLS.gemini).detail || 'Set GEMINI_API_KEYS (comma-separated) or GEMINI_API_KEY in Vercel.' },
     openrouter: { ...poolDetail(KEY_POOLS.openrouter), detail: poolDetail(KEY_POOLS.openrouter).detail || 'Set OPENROUTER_API_KEYS or OPENROUTER_API_KEY in Vercel.' },
     cerebras: { ...poolDetail(KEY_POOLS.cerebras), detail: poolDetail(KEY_POOLS.cerebras).detail || 'Optional: set CEREBRAS_API_KEYS only if a Cerebras key already exists.' },
-    browser_worker: BROWSER_WORKER_URL ? { status: 'ok', detail: '' } : { status: 'unconfigured', detail: 'Set BROWSER_WORKER_URL in Vercel.' },
+    browser_worker: BROWSER_WORKER_URL
+      ? { status: 'ok', detail: WORKER_API_TOKEN ? 'Worker token header enabled.' : 'Worker reachable; WORKER_API_TOKEN not set (worker /run unauthenticated).', setup: WORKER_API_TOKEN ? '' : 'Set the SAME WORKER_API_TOKEN secret on Railway (worker) and Vercel (Production), redeploy both — backend already sends x-doom-worker-token when set.' }
+      : { status: 'unconfigured', detail: 'Set BROWSER_WORKER_URL in Vercel.' },
     vault: VAULT_KEY ? { status: 'ok', detail: '' } : { status: 'unconfigured', detail: 'Set ANU_VAULT_KEY in Vercel.' },
     firestore: FIREBASE_KEY ? { status: 'ok', detail: '' } : { status: 'unconfigured', detail: 'Set FIREBASE_API_KEY in Vercel.' },
     push: pushConfigured()
@@ -4577,14 +4628,14 @@ async function driveToken(scope) {
 async function wakeWorker(timeoutMs = 25000) {
   if (!BROWSER_WORKER_URL) return false;
   try {
-    const r = await httpRequest(`${BROWSER_WORKER_URL}/health`, {}, timeoutMs);
+    const r = await httpRequest(`${BROWSER_WORKER_URL}/health`, { headers: workerHeaders() }, timeoutMs);
     return r.ok;
   } catch (_e) { return false; }
 }
 async function registerWorkerCallback(id, url, token, intervalMs, body) {
   if (!BROWSER_WORKER_URL) return false;
   const attempt = () => httpRequest(`${BROWSER_WORKER_URL}/callbacks`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    method: 'POST', headers: workerHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ id, url, token, intervalMs, body })
   }, 8000);
   try {
@@ -4601,7 +4652,7 @@ async function unregisterWorkerCallback(id, token) {
   if (!BROWSER_WORKER_URL) return;
   try {
     await httpRequest(`${BROWSER_WORKER_URL}/callbacks/${encodeURIComponent(id)}`, {
-      method: 'DELETE', headers: { 'Content-Type': 'application/json', 'x-doom-drive-token': token },
+      method: 'DELETE', headers: workerHeaders({ 'Content-Type': 'application/json', 'x-doom-drive-token': token }),
       body: JSON.stringify({ token })
     }, 8000);
   } catch (_e) { /* best effort — tick stop:true also removes it */ }
@@ -5898,7 +5949,7 @@ export default async function handler(req, res) {
       if (!f) return res.status(404).json({ error: 'file not found on this job' });
       const id = f.renderId === fileId ? f.renderId : f.downloadId;
       const filename = f.renderId === fileId ? (f.renderFilename || 'file.png') : f.filename;
-      const out = await httpRequestBytes(`${BROWSER_WORKER_URL}/download/${encodeURIComponent(id)}`);
+      const out = await httpRequestBytes(`${BROWSER_WORKER_URL}/download/${encodeURIComponent(id)}`, 30000, workerHeaders());
       if (!out.ok) return res.status(404).json({ error: 'file expired on the worker — re-download it from the job' });
       res.setHeader('Content-Type', out.contentType || 'application/octet-stream');
       res.setHeader('Content-Disposition', `attachment; filename="${String(filename).replace(/["\n]/g, '')}"`);
@@ -6072,6 +6123,7 @@ export default async function handler(req, res) {
             longJob.waitingInput = 'You are controlling the browser — hand it back when Doom should continue.';
             if (out.url) longJob.url = out.url;
             if (out.screenshot && longJob.direct) longJob.lastScreenshot = out.screenshot;
+          if (out.frame) longJob.lastFrame = out.frame;
             await saveLongJob(longJob);
           } else if (verb === 'handback') {
             longJob.userControlled = false;
@@ -6083,6 +6135,7 @@ export default async function handler(req, res) {
             if (out.url) longJob.url = out.url;
             if (out.snapshot && out.snapshot.text) longJob.lastPageText = clip(String(out.snapshot.text), 8000);
             if (out.screenshot && longJob.direct) longJob.lastScreenshot = out.screenshot;
+          if (out.frame) longJob.lastFrame = out.frame;
             await saveLongJob(longJob);
           } else if (verb === 'stop') {
             longJob.userControlled = false;
@@ -6092,6 +6145,7 @@ export default async function handler(req, res) {
           } else if (out.url && out.url !== longJob.url) {
             longJob.url = out.url;
             if (out.screenshot && longJob.direct) longJob.lastScreenshot = out.screenshot;
+          if (out.frame) longJob.lastFrame = out.frame;
             await saveLongJob(longJob);
           }
           out.longJob = longJobPublic(longJob);
