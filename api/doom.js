@@ -117,7 +117,7 @@ import { existsSync } from 'node:fs';
 import { gunzipSync, deflateSync } from 'node:zlib';
 
 export const config = { maxDuration: 60 };
-const BACKEND_VERSION = '3.12.3'; // v3.12.3 lockout: trim COUNCIL_KEY env + given key (pasted newline locked owner out) // v3.12.2 lockout recovery: public OTA manifest/bundle read + key-check // v3.12.0 brain routing/eval, python delegation, Ge'ez PDF, memory synthesis, connector status, push completeness
+const BACKEND_VERSION = '3.12.4'; // v3.12.4 coursework/long-browser orders -> durable long job (never ephemeral open_browser); coordinator excludes coursework + memory items // v3.12.3 lockout: trim COUNCIL_KEY env + given key (pasted newline locked owner out) // v3.12.2 lockout recovery: public OTA manifest/bundle read + key-check // v3.12.0 brain routing/eval, python delegation, Ge'ez PDF, memory synthesis, connector status, push completeness
 
 /* ── Env ── */
 const GROQ_KEY = (process.env.GROQ_API_KEY || '').trim();
@@ -3893,6 +3893,63 @@ function parseLoginTarget(message, history) {
   return null;
 }
 
+/* ── v3.12.4 deterministic coursework / long-browser routing ──
+   Live failure 12 Dec 2026: "audit all courses, complete remaining
+   questions, ask whose username" was routed to ephemeral
+   open_browser (login branch) twice — no durable long job was ever
+   created, yet the reply claimed work had started. Coursework and
+   other long browser orders are now detected in code BEFORE the
+   login branch and create a durable long job with a plan; the
+   background driver advances it until done/paused. */
+function parseCourseworkOrder(message, history) {
+  const m = String(message || '');
+  const coursework = /\b(courses?|modules?|quiz|quizzes|self[- ]?checks?|certificates?|coursework|lessons?|assessments?)\b|ኮርስ|ሞጁል|ጥያቄ|ሰርተፍኬት|ትምህርት/i.test(m);
+  const action = /\b(audit|complete|finish|do|check|review|verify|continue|work through|go through)\b|ስራ|ሰራ|ጨርስ|ተመልከት|ተመልክ|ፈትሽ|አረጋግጥ|ቀጥል/i.test(m);
+  const longBrowser = /\b(until (it is |it's )?finished|keep (working|going) until|long job|background job)\b|እስኪጨርስ/i.test(m);
+  if (!((coursework && action) || longBrowser)) return null;
+  const noEmails = m.toLowerCase().replace(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi, ' ');
+  let site = null, url = null;
+  for (const [word, target] of Object.entries(LOGIN_SITE_WORDS)) {
+    if (noEmails.includes(word)) { site = target.site; url = target.url; break; }
+  }
+  if (!site) {
+    const turns = Array.isArray(history) ? [...history].reverse() : [];
+    for (const t of turns) {
+      const clean = String((t && t.content) || '').toLowerCase()
+        .replace(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi, ' ');
+      for (const [word, target] of Object.entries(LOGIN_SITE_WORDS)) {
+        if (clean.includes(word)) { site = target.site; url = target.url; break; }
+      }
+      if (site) break;
+    }
+  }
+  if (!site && coursework) { site = 'digitalamhara'; url = 'https://digitalamhara.et/dl/'; }
+  if (!site) return null;
+  if (site === 'digitalamhara') url = 'https://digitalamhara.et/dl/my/courses.php';
+  const acct = m.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i);
+  return { site, url, account: acct ? acct[0] : '' };
+}
+function courseworkPlan(site) {
+  if (site === 'digitalamhara') return [
+    'Login and read profile owner name exactly as shown',
+    'Audit Basic course: modules, unfinished self-checks, scores, certificate status',
+    'Complete remaining Basic self-check quizzes (pause before gated assessment)',
+    'Audit Intermediate course: modules, unfinished self-checks, scores, certificate status',
+    'Complete remaining Intermediate self-check quizzes (pause before gated assessment)',
+    'Audit Advanced course: modules, unfinished self-checks, scores, certificate status',
+    'Complete remaining Advanced self-check quizzes (pause before gated assessment)',
+    'Verify certificates for all 3 courses and record certificate IDs or exact blockers',
+    'Final report: owner name, per-course status and scores, certificate IDs'
+  ];
+  return [
+    'Login and read profile owner name exactly as shown',
+    'Audit all courses/modules: unfinished items, scores, certificate status',
+    'Complete remaining self-check quizzes (pause before gated assessment)',
+    'Verify certificates and record IDs or exact blockers',
+    'Final report: owner name, per-course status and scores, certificate IDs'
+  ];
+}
+
 /* Short line for a failed browser login — the worker's ⚠️ result
    already says what failed (blocked / failed / verification); map it
    to one short line in his language. Never a raw dump. */
@@ -4081,6 +4138,9 @@ function splitOrder(message) {
   } else if (explicit && /\s+and\s+|\s+እና\s+/i.test(cleaned)) {
     parts = cleaned.split(/\s+and\s+|\s+እና\s+/i).map(p => p.trim()).filter(p => p.length >= 8);
   }
+  // v3.12.4: memory/preference statements are never sub-tasks
+  // (live: coordinator split an order into memory items).
+  parts = parts.filter(p => !/\b(prefers?|remember|memory|test idea|background test|understood)\b/i.test(p));
   parts = parts.slice(0, 5);
   if (parts.length < 2) return { parallel: false, explicit, subtasks: [] };
   const subtasks = parts.map((instruction, i) => ({
@@ -4094,7 +4154,7 @@ function coordinatorEligible(message, plan) {
   if (!plan || !plan.parallel || plan.subtasks.length < 2) return false;
   const m = String(message || '');
   // Action orders stay sequential (dependencies, logins, sends).
-  if (/\b(open|browser|log ?in|sign ?in|send|email|schedule|remind|download|upload|close|delete|pay|buy)\b|ክፈት|ግባ|ላክ|ዝጋ|ሰርዝ/i.test(m)) return false;
+  if (/\b(open|browser|log ?in|sign ?in|send|email|schedule|remind|download|upload|close|delete|pay|buy|courses?|modules?|quiz|quizzes|self[- ]?checks?|certificates?|coursework|audit)\b|ክፈት|ግባ|ላክ|ዝጋ|ሰርዝ|ኮርስ|ጥያቄ|ሰርተፍኬት/i.test(m)) return false;
   // Two tiny fragments are not worth parallel overhead unless asked.
   if (!plan.explicit && plan.subtasks.length === 2 &&
       plan.subtasks.every(t => t.instruction.length < 35)) return false;
@@ -4504,6 +4564,42 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
   // browser turn can overwrite the job or claim a false login.
   // No identifiable site/URL → parseLoginTarget returns null and the
   // message falls through to the model loop unchanged.
+  // v3.12.4: coursework / long-browser orders create a DURABLE long
+  // job in code — never ephemeral open_browser, never a premature
+  // "started/done" claim without a jobId in job-list.
+  if (!resumeJob && !directMode) {
+    const cw = parseCourseworkOrder(message, hist);
+    if (cw) {
+      const am = /[ሀ-፿]/.test(message);
+      prog('checking_login');
+      const gated = await getLoginGated(cw.site, allowLogin);
+      toolCalls.push('check_login');
+      if (gated.needsApproval) {
+        return { answer: needsApprovalAnswer(cw.site, message), toolCalls, browserJob: null, needsLogin: null, needsApproval: { site: normSite(cw.site) } };
+      }
+      if (!gated.login) {
+        toolCalls.push('request_login');
+        return { answer: needsLoginAnswer(cw.site, message), toolCalls, browserJob: null, needsLogin: { site: normSite(cw.site) } };
+      }
+      const account = cw.account || (gated.login && gated.login.email) || '';
+      const plan = courseworkPlan(cw.site);
+      const job = await createLongJob({
+        title: cw.site === 'digitalamhara' ? 'Digital Amhara — full audit all 3 courses' : 'Coursework audit — ' + cw.site,
+        site: cw.site, account, url: cw.url, plan,
+        chatId: chatId || null, originalOrder: message
+      });
+      toolCalls.push('start_long_job');
+      if (collector) collector.longJob = job;
+      await ensureBackgroundDrive(job).catch(() => {});
+      return {
+        answer: am
+          ? `ጀምሬአለሁ ወንድሜ — long job ተፈጥሯል (${job.id})። ሁሉንም ኮርሶች እፈትሻለሁ፣ የቀሩ self-check ጥያቄዎችን እሰራለሁ፣ gated assessment ላይ እቆማለሁ። ሲጨርስ ውጤቱን እልክልሃለሁ።`
+          : `Started, ወንድሜ — durable long job created (${job.id}). I will audit every course, complete remaining self-checks, and pause before any gated assessment. The result will be delivered when it finishes.`,
+        toolCalls, browserJob: null, needsLogin: null,
+        longJob: longJobPublic(job), background: true
+      };
+    }
+  }
   const loginTarget = resumeJob ? null : parseLoginTarget(message, hist);
   if (loginTarget) {
     const { site, url } = loginTarget;
@@ -8482,7 +8578,7 @@ function appManifestPublic(manifest) {
 }
 
 /* Test/eval exports (pure helpers; no secrets, no live state). */
-export const __brain = { routeTask, trimHistoryMessages, splitOrder, coordinatorEligible };
+export const __brain = { routeTask, trimHistoryMessages, splitOrder, coordinatorEligible, parseCourseworkOrder, courseworkPlan };
 export const __backend312 = {
   BACKEND_VERSION, routeTask, splitOrder, coordinatorEligible, runCoordinator,
   subAgentPublic, synthesizeMemory, buildFollowUps, extractDurableFacts,
