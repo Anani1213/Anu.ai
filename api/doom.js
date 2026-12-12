@@ -1,5 +1,5 @@
 /* ============================================================
-   Doom v3.9.6 — Ananya's personal AI, built on the Anu Council
+   Doom v3.9.7 — Ananya's personal AI, built on the Anu Council
    Vercel serverless, Node 20+, ESM, native fetch only.
    NO npm packages. maxDuration 60.
 
@@ -3738,7 +3738,12 @@ function browserTaskPublic(id, data) {
   return {
     jobId: id,
     url: String(data.url || ''),
-    status: String(data.status || 'running'),
+    // v3.9.7: a task untouched for 45+ min whose worker job has
+    // expired must not show as running forever (stale Dec 11 entry).
+    status: (['running','user_controlled'].includes(String(data.status || 'running')) &&
+      Number(data.updatedAt || data.createdAt || 0) > 0 &&
+      Date.now() - Number(data.updatedAt || data.createdAt || 0) > 45 * 60 * 1000)
+      ? 'ended' : String(data.status || 'running'),
     createdAt: Number(data.createdAt || 0),
     updatedAt: Number(data.updatedAt || 0),
     result: clip(String(data.result || ''), 1000),
@@ -4033,7 +4038,7 @@ export default async function handler(req, res) {
     return res.status(200).json({
       ok: true,
       agent: 'doom',
-      version: '3.9.6',
+      version: '3.9.7',
       background: true,
       keySet: Boolean(COUNCIL_KEY),
       gmail: gmailConfigured(),
