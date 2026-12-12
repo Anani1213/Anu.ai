@@ -1,5 +1,5 @@
 /* ============================================================
-   Doom v3.9.7 — Ananya's personal AI, built on the Anu Council
+   Doom v3.10.0 — Ananya's personal AI, built on the Anu Council
    Vercel serverless, Node 20+, ESM, native fetch only.
    NO npm packages. maxDuration 60.
 
@@ -64,6 +64,17 @@
      schedule-sync owner — {schedules:[{id,text,at,repeat,chatId}]}
      schedule-tick worker callback (capability token) — run due
                    schedules server-side, deliver into chat
+     memory-list/save/delete/clear owner — long-term memory CRUD
+     briefing      owner — unfinished jobs, schedules, memory, Gmail
+     calendar-list / drive-search owner — Google OAuth (scope-honest)
+     run-code      owner — {language:'js', code} sandboxed node:vm
+     make-file     owner — {filename, content, kind} text/md/csv/html/pdf
+     push-register/status/test owner — FCM device registry + send
+     v3.10.0 BRAIN: multi-key pools per provider (env lists + legacy
+     single keys; ONLY keys already in Vercel env — no new accounts),
+     LRU load-balancing, per-key cooldown/disable, token-budget-aware
+     routing (Amharic/long -> Gemini first, hard -> council draft+
+     verify), context trimming/summarisation, cited search sources.
 
    v3.5 server-backed state: chat threads (doom_chats), the
    browser-task registry (doom_browser_tasks) and connector status
@@ -83,10 +94,17 @@
    Never log keys, tokens or passwords. Never put secrets in code.
    ============================================================ */
 
+import vm from 'node:vm';
+import { createSign } from 'node:crypto';
+import { existsSync } from 'node:fs';
+
 export const config = { maxDuration: 60 };
 
 /* ── Env ── */
-const GROQ_KEY = process.env.GROQ_API_KEY || '';
+const GROQ_KEY = (process.env.GROQ_API_KEY || '').trim();
+const FCM_SERVICE_ACCOUNT = (process.env.FCM_SERVICE_ACCOUNT || '').trim();
+const FCM_SERVER_KEY = (process.env.FCM_SERVER_KEY || '').trim();
+const TELEGRAM_BOT_TOKEN = (process.env.TELEGRAM_BOT_TOKEN || process.env.BUSINESS_BOT_TOKEN || '').trim();
 const COUNCIL_KEY = process.env.COUNCIL_KEY || '';
 const VAULT_KEY = process.env.ANU_VAULT_KEY || '';
 const BROWSER_WORKER_URL = (process.env.BROWSER_WORKER_URL || '').trim().replace(/\/$/, '');
@@ -99,6 +117,211 @@ const FS_ROOT = `projects/${PROJECT_ID}/databases/(default)/documents`;
 const FS_BASE = `https://firestore.googleapis.com/v1/${FS_ROOT}`;
 
 const GROQ_ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions';
+/* ── v3.10.0 MULTI-KEY POOLS ─────────────────────────────────────
+   Anani's directive: many keys, working together; if one stops,
+   another takes over; limits must rarely be hit. Pools use ONLY
+   keys already present in Vercel env (comma/space/semicolon lists
+   + legacy single-key vars). No new accounts, no key creation.
+   Per key: LRU pick, token/minute budget estimate, 429/503
+   cooldown (Retry-After honoured), invalid-auth disable, success
+   restores. Stats expose counts + key INDEX only — never values,
+   not even partial values. State is per warm instance (Vercel);
+   a cold start simply re-learns health from live responses. */
+function parseKeyList() {
+  const out = [];
+  for (const v of arguments) {
+    for (const k of String(v || '').split(/[\s,;]+/)) {
+      const t = k.trim();
+      if (t && !out.includes(t)) out.push(t);
+    }
+  }
+  return out;
+}
+function makeKeyPool(provider, keys, tokensPerMinute) {
+  return {
+    provider,
+    tokensPerMinute: tokensPerMinute || 0,
+    entries: keys.map((key, index) => ({
+      key, index, provider, uses: 0, successes: 0, errors: 0,
+      consecutiveErrors: 0, lastUsed: 0, cooldownUntil: 0,
+      disabled: false, tokenWindow: []
+    }))
+  };
+}
+const KEY_POOLS = {
+  groq: makeKeyPool('groq',
+    parseKeyList(process.env.GROQ_API_KEYS, process.env.GROQ_API_KEY), 8000),
+  gemini: makeKeyPool('gemini',
+    parseKeyList(process.env.GEMINI_API_KEYS, process.env.GEMINI_API_KEY), 200000),
+  openrouter: makeKeyPool('openrouter',
+    parseKeyList(process.env.OPENROUTER_API_KEYS, process.env.OPENROUTER_API_KEY), 20000),
+  cerebras: makeKeyPool('cerebras',
+    parseKeyList(process.env.CEREBRAS_API_KEYS, process.env.CEREBRAS_API_KEY), 60000)
+};
+function estimateTokens(text) {
+  const str = typeof text === 'string' ? text : JSON.stringify(text || '');
+  // Ge'ez tokenises heavier than Latin/code; weight it up.
+  const geez = (str.match(/[ሀ-፿]/g) || []).length;
+  return Math.max(1, Math.ceil((str.length - geez) / 4.2 + geez * 0.8));
+}
+function poolTokensLastMinute(entry, now) {
+  const t = now || Date.now();
+  entry.tokenWindow = entry.tokenWindow.filter(x => t - x.t < 60000);
+  return entry.tokenWindow.reduce((a, x) => a + x.n, 0);
+}
+function poolReadyEntries(pool) {
+  const now = Date.now();
+  return pool.entries.filter(e => !e.disabled && e.cooldownUntil <= now);
+}
+/* Pick the least-recently-used healthy key that still has token
+   budget for this request; spread BEFORE any key hits its limit.
+   If every healthy key is over budget, return the least loaded
+   one flagged overBudget so the caller can skip to another
+   provider instead of stalling. Marks use + reserves tokens. */
+function poolPick(pool, estTokens, exclude) {
+  const now = Date.now();
+  const ready = poolReadyEntries(pool).filter(e => !(exclude && exclude.has(e.index)));
+  if (!ready.length) return null;
+  const est = Math.max(1, estTokens || 500);
+  const scored = ready.map(e => ({
+    e,
+    over: pool.tokensPerMinute > 0 && poolTokensLastMinute(e, now) > 0 &&
+      poolTokensLastMinute(e, now) + est > pool.tokensPerMinute,
+    load: poolTokensLastMinute(e, now)
+  })).sort((a, b) =>
+    (a.over - b.over) || (a.load - b.load) ||
+    (a.e.lastUsed - b.e.lastUsed) || (a.e.uses - b.e.uses));
+  const chosen = scored[0];
+  chosen.e.uses++;
+  chosen.e.lastUsed = now;
+  chosen.e.tokenWindow.push({ t: now, n: est });
+  return { entry: chosen.e, overBudget: chosen.over };
+}
+function poolBudgetExhausted(pool, estTokens) {
+  const ready = poolReadyEntries(pool);
+  if (!ready.length) return true;
+  if (!pool.tokensPerMinute) return false;
+  const now = Date.now();
+  return ready.every(e => poolTokensLastMinute(e, now) > 0 && poolTokensLastMinute(e, now) + (estTokens || 500) > pool.tokensPerMinute);
+}
+function isInvalidAuthError(status, raw) {
+  const t = String(raw || '');
+  if (/invalid (api key|auth key)|api key not valid|API_KEY_INVALID|invalid_api_key|incorrect api key|unauthorized|authentication failed/i.test(t)) return true;
+  return status === 401 && /key|auth|token/i.test(t);
+}
+function retryAfterSecFrom(raw, headers) {
+  const h = headers && (headers['retry-after'] || headers['Retry-After']);
+  if (h && Number.isFinite(Number(h))) return Number(h);
+  const m = /try again in (?:(\d+)m)?([\d.]+)s|retry[- ]?after[:\s]+([\d.]+)/i.exec(String(raw || ''));
+  if (m) return (m[1] ? parseFloat(m[1]) * 60 : 0) + parseFloat(m[2] || m[3] || 0);
+  return null;
+}
+function poolMarkSuccess(entry) {
+  if (!entry) return;
+  entry.successes++;
+  entry.consecutiveErrors = 0;
+  if (!entry.disabled) entry.cooldownUntil = 0;
+}
+function poolMarkError(entry, status, raw, headers) {
+  if (!entry) return;
+  entry.errors++;
+  entry.consecutiveErrors++;
+  if (isInvalidAuthError(status, raw)) {
+    entry.disabled = true;
+    logErr('keypool', `${entry.provider} key #${entry.index} invalid auth — disabled until redeploy`);
+    return;
+  }
+  if (status === 429 || status === 503) {
+    const ra = retryAfterSecFrom(raw, headers);
+    const backoff = Math.min(15 * 60, Math.max(5,
+      ra !== null && Number.isFinite(ra) ? ra : 30 * Math.pow(2, Math.min(4, entry.consecutiveErrors - 1))));
+    entry.cooldownUntil = Date.now() + backoff * 1000;
+    logErr('keypool', `${entry.provider} key #${entry.index} HTTP ${status} — cooling ${Math.round(backoff)}s, failing over`);
+    return;
+  }
+  if (status >= 500) entry.cooldownUntil = Date.now() + 10000;
+}
+function poolStats(pool) {
+  const now = Date.now();
+  return {
+    configured: pool.entries.length > 0,
+    total: pool.entries.length,
+    ready: poolReadyEntries(pool).length,
+    cooling: pool.entries.filter(e => !e.disabled && e.cooldownUntil > now).length,
+    disabled: pool.entries.filter(e => e.disabled).length,
+    uses: pool.entries.reduce((a, e) => a + e.uses, 0),
+    errors: pool.entries.reduce((a, e) => a + e.errors, 0),
+    keys: pool.entries.map(e => ({
+      index: e.index,
+      status: e.disabled ? 'disabled' : (e.cooldownUntil > now ? 'cooling' : 'ready'),
+      uses: e.uses, successes: e.successes, errors: e.errors,
+      cooldownSec: e.cooldownUntil > now ? Math.ceil((e.cooldownUntil - now) / 1000) : 0,
+      tokensLastMinute: poolTokensLastMinute(e, now)
+    }))
+  };
+}
+function allPoolStats() {
+  return {
+    groq: poolStats(KEY_POOLS.groq),
+    gemini: poolStats(KEY_POOLS.gemini),
+    openrouter: poolStats(KEY_POOLS.openrouter),
+    cerebras: poolStats(KEY_POOLS.cerebras)
+  };
+}
+const sleepMs = (ms) => new Promise(r => setTimeout(r, ms));
+
+/* ── v3.10.0 BRAIN ROUTING ───────────────────────────────────────
+   Difficulty / language / length decide provider order.
+   Amharic-heavy or long-context turns go Gemini-first (Groq's
+   8k/min/key budget + weaker Ge'ez); hard/planning turns get a
+   council draft that the agent then verifies before answering. */
+function routeTask(message) {
+  const m = String(message || '');
+  const letters = (m.match(/[\p{L}]/gu) || []).length || 1;
+  const geez = (m.match(/[ሀ-፿]/g) || []).length;
+  const amharicRatio = geez / letters;
+  const hard = m.length > 900 ||
+    /\b(plan|planning|design|architect|compare|trade-?offs?|analy[sz]e|strategy|roadmap|debug|prove|optimi[sz]e|best way|how should|step by step)\b/i.test(m) ||
+    /(እቅድ|አወዳድር|ተንትን|ስትራቴጂ|ምርጥ መንገድ|እንዴት ል)/.test(m) ||
+    (m.match(/\?/g) || []).length >= 3;
+  const est = estimateTokens(m);
+  const geminiFirst = amharicRatio >= 0.3 || est > 2200;
+  return {
+    language: amharicRatio >= 0.3 ? 'amharic' : (geez > 0 ? 'mixed' : 'english'),
+    amharicRatio: Math.round(amharicRatio * 100) / 100,
+    difficulty: hard ? 'hard' : (m.length > 280 ? 'medium' : 'simple'),
+    hard, estTokens: est,
+    providerOrder: geminiFirst
+      ? ['gemini', 'groq', 'openrouter', 'cerebras']
+      : ['groq', 'gemini', 'openrouter', 'cerebras']
+  };
+}
+/* Context trimming: keep the recent turns verbatim, summarise the
+   older ones extractively (intents + conclusions) so a long chat
+   never blows the Groq per-minute budget or drowns the order. */
+function trimHistoryMessages(history, maxChars) {
+  const cap = maxChars || 7000;
+  const turns = (Array.isArray(history) ? history : [])
+    .filter(m => m && String(m.content || '').trim())
+    .map(m => ({ role: m.role === 'user' ? 'user' : 'assistant', content: clip(String(m.content || ''), 1500) }));
+  const total = turns.reduce((a, m) => a + m.content.length, 0);
+  if (total <= cap) return turns.slice(-12);
+  const recent = [];
+  let used = 0;
+  for (let i = turns.length - 1; i >= 0; i--) {
+    if (used + turns[i].content.length > cap * 0.72 && recent.length >= 4) break;
+    recent.unshift(turns[i]);
+    used += turns[i].content.length;
+  }
+  const older = turns.slice(0, turns.length - recent.length);
+  const summaryLines = older.slice(-14).map(m =>
+    `${m.role === 'user' ? 'Ananya asked/said' : 'Doom answered'}: ${clip(m.content.replace(/\s+/g, ' '), 160)}`);
+  return [
+    { role: 'user', content: '[Earlier conversation — summary, for context only]\n' + summaryLines.join('\n') },
+    ...recent
+  ];
+}
+
 
 /* ── Doom identity + memory (baked into the coordinator) ── */
 const DOOM_MEMORY = `WHO YOU ARE:
@@ -146,6 +369,16 @@ RULES:
 8. Length: comprehensive but not bloated — short and direct when the question is simple
 9. Code answers: complete, copy-paste-ready, single block when possible
 
+VERIFY BEFORE ANSWERING (draft + verify): the council drafts are
+DRAFTS. Check each claim against the others and against any search
+sources given; drop unsupported or contradicted claims, keep only
+what survives verification. Never invent a fact, date, price or link.
+If sources are given, cite them inline as [1], [2] matching the
+source list and end with a short Sources list (title + URL).
+AMHARIC QUALITY: when he writes Amharic, answer in natural Ge'ez-script
+Amharic (correct spelling, e.g. እንደምን; AI = ሰው ሰራሽ አስተውሎት); when he
+writes Latin-script Amharic, mirror Latin script; never mix scripts
+mid-sentence unless a technical term has no Amharic form.
 CRITICAL: Output ONLY the final answer — nothing about the council process, no mentions of "models said", no meta-commentary. Just the answer Ananya needs.`;
 
 /* ── Council members (same 4 as /api/multi-ai) ── */
@@ -289,7 +522,8 @@ function looksRawBrowserError(text) {
 
 function redact(input) {
   let s = String(input === null || input === undefined ? '' : input);
-  for (const secret of [GROQ_KEY, COUNCIL_KEY, VAULT_KEY, GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN, FIREBASE_KEY]) {
+  for (const secret of [COUNCIL_KEY, VAULT_KEY, GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN, FIREBASE_KEY, FCM_SERVER_KEY, TELEGRAM_BOT_TOKEN,
+    ...Object.values(KEY_POOLS).flatMap(p => p.entries.map(e => e.key))]) {
     if (secret && secret.length > 6) s = s.split(secret).join('[redacted]');
   }
   return s;
@@ -312,7 +546,9 @@ async function httpRequest(url, options = {}, timeoutMs = 15000, as = 'json') {
     if (as === 'json') {
       try { body = raw ? JSON.parse(raw) : null; } catch (_e) { body = null; }
     }
-    return { ok: res.ok, status: res.status, body, raw };
+    const headers = {};
+    try { res.headers.forEach((v, k) => { headers[k.toLowerCase()] = v; }); } catch (_e) {}
+    return { ok: res.ok, status: res.status, body, raw, headers };
   } finally {
     clearTimeout(timer);
   }
@@ -513,7 +749,12 @@ async function gmailAccessToken() {
   const r = await httpRequest('https://oauth2.googleapis.com/token', {
     method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString()
   }, 10000);
-  if (!r.ok || !(r.body && r.body.access_token)) throw new Error(`Gmail token failed: HTTP ${r.status}`);
+  if (!r.ok || !(r.body && r.body.access_token)) {
+    const code = (r.body && (r.body.error || '')) || '';
+    const e = new Error(`Gmail token failed: HTTP ${r.status}${code ? ' ' + code : ''}`);
+    e.googleError = String(code); e.status = r.status;
+    throw e;
+  }
   return r.body.access_token;
 }
 async function gmailApi(path, token) {
@@ -895,63 +1136,185 @@ async function callModel(modelId, systemPrompt, userMessage, options = {}) {
   const maxTokens = options.maxTokens || 1200;
   const temperature = options.temperature ?? 0.7;
   const timeoutMs = options.timeoutMs || 8000;
-  if (!GROQ_KEY) return { ok: false, error: 'API key not set' };
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const r = await fetch(GROQ_ENDPOINT, {
-      method: 'POST',
-      headers: { 'Authorization': `Bearer ${GROQ_KEY}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: modelId,
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userMessage }
-        ],
-        temperature,
-        max_tokens: maxTokens
-      }),
-      signal: controller.signal
-    });
-    clearTimeout(timeoutId);
-    if (!r.ok) {
-      const errText = await r.text();
-      let reason = `HTTP ${r.status}`;
-      try {
-        const parsed = JSON.parse(errText);
-        if (parsed.error?.message) reason = parsed.error.message;
-      } catch (e) {}
-      return { ok: false, error: reason, status: r.status };
+  const pool = KEY_POOLS.groq;
+  if (!pool.entries.length) return { ok: false, error: 'API key not set' };
+  const est = estimateTokens(systemPrompt + userMessage) + maxTokens;
+  const tried = new Set();
+  let lastError = 'groq_unavailable';
+  // Failover across the pool: a tired/dead key hands over to the
+  // next healthy key immediately — no user-visible stall. Bounded:
+  // each key at most once per call.
+  for (let attempt = 0; attempt < pool.entries.length; attempt++) {
+    const pick = poolPick(pool, est, tried);
+    if (!pick) break;
+    tried.add(pick.entry.index);
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const r = await fetch(GROQ_ENDPOINT, {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${pick.entry.key}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: modelId,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userMessage }
+          ],
+          temperature,
+          max_tokens: maxTokens
+        }),
+        signal: controller.signal
+      });
+      clearTimeout(timeoutId);
+      if (!r.ok) {
+        const errText = await r.text();
+        let reason = `HTTP ${r.status}`;
+        try {
+          const parsed = JSON.parse(errText);
+          if (parsed.error?.message) reason = parsed.error.message;
+        } catch (e) {}
+        const hdrs = {};
+        try { r.headers.forEach((v, k) => { hdrs[k.toLowerCase()] = v; }); } catch (_e) {}
+        poolMarkError(pick.entry, r.status, errText, hdrs);
+        lastError = reason;
+        if (r.status === 429 || r.status === 503 || isInvalidAuthError(r.status, errText)) continue;
+        return { ok: false, error: reason, status: r.status };
+      }
+      const data = await r.json();
+      const content = data.choices?.[0]?.message?.content?.trim() || '';
+      if (!content) { lastError = 'Empty response'; continue; }
+      poolMarkSuccess(pick.entry);
+      return { ok: true, content, provider: 'groq', keyIndex: pick.entry.index };
+    } catch (e) {
+      clearTimeout(timeoutId);
+      lastError = e.name === 'AbortError' ? 'Timeout' : e.message;
+      poolMarkError(pick.entry, 503, lastError);
+      continue;
     }
-    const data = await r.json();
-    const content = data.choices?.[0]?.message?.content?.trim() || '';
-    if (!content) return { ok: false, error: 'Empty response' };
-    return { ok: true, content };
-  } catch (e) {
-    clearTimeout(timeoutId);
-    if (e.name === 'AbortError') return { ok: false, error: 'Timeout' };
-    return { ok: false, error: e.message };
   }
+  return { ok: false, error: lastError };
+}
+
+/* Plain-text completion on Gemini (pool) — council drafts and
+   synthesis fallback. Returns {ok, content} like callModel. */
+async function geminiPlain(systemPrompt, userMessage, options = {}) {
+  const pool = KEY_POOLS.gemini;
+  if (!pool.entries.length) return { ok: false, error: 'gemini_not_configured' };
+  const tried = new Set();
+  let lastError = 'gemini_unavailable';
+  for (let attempt = 0; attempt < pool.entries.length; attempt++) {
+    const pick = poolPick(pool, estimateTokens(systemPrompt + userMessage) + (options.maxTokens || 1200), tried);
+    if (!pick) break;
+    tried.add(pick.entry.index);
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(pick.entry.key)}`;
+    let r;
+    try {
+      r = await httpRequest(url, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemPrompt }] },
+          contents: [{ role: 'user', parts: [{ text: userMessage }] }]
+        })
+      }, options.timeoutMs || 12000);
+    } catch (e) { poolMarkError(pick.entry, 503, e.message); lastError = e.message; continue; }
+    if (r.ok && r.body) {
+      const parts = (r.body.candidates && r.body.candidates[0] && r.body.candidates[0].content && r.body.candidates[0].content.parts) || [];
+      const content = parts.map(p => p.text || '').join('').trim();
+      if (content) { poolMarkSuccess(pick.entry); return { ok: true, content, provider: 'gemini', keyIndex: pick.entry.index }; }
+      lastError = 'Empty response'; continue;
+    }
+    poolMarkError(pick.entry, r.status, r.raw, r.headers);
+    lastError = `HTTP ${r.status}`;
+    if (!(r.status === 429 || r.status === 503 || isInvalidAuthError(r.status, r.raw))) break;
+  }
+  return { ok: false, error: lastError };
+}
+
+/* Plain-text completion on any OpenAI-compatible pool
+   (OpenRouter / Cerebras) — council drafts. */
+async function openAICompatPlain(pool, endpoint, model, systemPrompt, userMessage, options = {}) {
+  if (!pool.entries.length) return { ok: false, error: pool.provider + '_not_configured' };
+  const tried = new Set();
+  let lastError = pool.provider + '_unavailable';
+  const models = Array.isArray(model) ? model : [model];
+  for (const m of models) {
+    for (let attempt = 0; attempt < pool.entries.length; attempt++) {
+      const pick = poolPick(pool, estimateTokens(systemPrompt + userMessage) + (options.maxTokens || 1200), tried);
+      if (!pick) break;
+      tried.add(pick.entry.index);
+      let r;
+      try {
+        r = await httpRequest(endpoint, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${pick.entry.key}`, 'Content-Type': 'application/json', ...(options.headers || {}) },
+          body: JSON.stringify({
+            model: m,
+            messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: userMessage }]
+          })
+        }, options.timeoutMs || 15000);
+      } catch (e) { poolMarkError(pick.entry, 503, e.message); lastError = e.message; continue; }
+      if (r.ok && r.body) {
+        const content = String((r.body.choices && r.body.choices[0] && r.body.choices[0].message && r.body.choices[0].message.content) || '').trim();
+        if (content) { poolMarkSuccess(pick.entry); return { ok: true, content, provider: pool.provider, keyIndex: pick.entry.index }; }
+        lastError = 'Empty response'; continue;
+      }
+      poolMarkError(pick.entry, r.status, r.raw, r.headers);
+      lastError = `HTTP ${r.status}`;
+      if (!(r.status === 429 || r.status === 503 || isInvalidAuthError(r.status, r.raw))) break;
+    }
+    tried.clear();
+  }
+  return { ok: false, error: lastError };
 }
 
 async function runCouncil(question, history) {
   const startTime = Date.now();
-  const histText = Array.isArray(history) && history.length
+  const trimmedHist = trimHistoryMessages(history, 5000);
+  const histText = trimmedHist.length
     ? 'RECENT CONVERSATION (for context only):\n' +
-      history.slice(-6).map(m => `${m.role === 'user' ? 'Ananya' : 'Doom'}: ${clip(String(m.content || ''), 800)}`).join('\n') +
+      trimmedHist.map(m => `${m.role === 'user' ? 'Ananya' : 'Doom'}: ${clip(String(m.content || ''), 800)}`).join('\n') +
       '\n\n'
     : '';
   const userMessage = histText + 'QUESTION:\n' + question;
 
   const phase1Start = Date.now();
-  const councilResults = await Promise.all(COUNCIL_MODELS.map(async (model) => {
+  // v3.10.0: drafts run truly together, spread across keys AND
+  // providers — two on Groq (different pool keys via LRU), one on
+  // Gemini, one on OpenRouter/Cerebras when configured. A provider
+  // with no key falls back to a Groq pool key. Amharic-heavy
+  // questions put more drafts on Gemini (better Ge'ez).
+  const route = routeTask(question);
+  const councilResults = await Promise.all(COUNCIL_MODELS.map(async (model, idx) => {
     const t0 = Date.now();
-    const result = await callModel(model.id, model.systemPrompt, userMessage, { maxTokens: 900, temperature: 0.7, timeoutMs: 8000 });
+    let result;
+    const wantGemini = KEY_POOLS.gemini.entries.length &&
+      (idx === 1 || (route.language === 'amharic' && idx === 2));
+    const wantCompat = idx === 3 &&
+      (KEY_POOLS.openrouter.entries.length || KEY_POOLS.cerebras.entries.length);
+    if (wantGemini) {
+      result = await geminiPlain(model.systemPrompt, userMessage, { maxTokens: 900, timeoutMs: 12000 });
+      if (!result.ok) result = await callModel(model.id, model.systemPrompt, userMessage, { maxTokens: 900, temperature: 0.7, timeoutMs: 8000 });
+    } else if (wantCompat) {
+      result = KEY_POOLS.cerebras.entries.length
+        ? await openAICompatPlain(KEY_POOLS.cerebras, 'https://api.cerebras.ai/v1/chat/completions',
+            (process.env.CEREBRAS_MODEL || 'gpt-oss-120b').trim(), model.systemPrompt, userMessage, { maxTokens: 900 })
+        : await openAICompatPlain(KEY_POOLS.openrouter, OPENROUTER_ENDPOINT,
+            (OPENROUTER_MODELS.length ? OPENROUTER_MODELS : OPENROUTER_DEFAULT_MODELS),
+            model.systemPrompt, userMessage,
+            { maxTokens: 900, headers: { 'HTTP-Referer': 'https://anu-ai.vercel.app/', 'X-Title': 'Doom' } });
+      if (!result.ok) result = await callModel(model.id, model.systemPrompt, userMessage, { maxTokens: 900, temperature: 0.7, timeoutMs: 8000 });
+    } else {
+      result = await callModel(model.id, model.systemPrompt, userMessage, { maxTokens: 900, temperature: 0.7, timeoutMs: 8000 });
+      if (!result.ok && KEY_POOLS.gemini.entries.length) {
+        result = await geminiPlain(model.systemPrompt, userMessage, { maxTokens: 900, timeoutMs: 12000 });
+      }
+    }
     const elapsed = Date.now() - t0;
     return {
       id: model.id, name: model.name, short: model.short, icon: model.icon, role: model.role,
       response: result.ok ? sanitizeAnswer(result.content) : null,
       error: result.ok ? null : result.error,
+      provider: result.provider || 'groq', keyIndex: result.keyIndex ?? null,
       elapsed, ok: result.ok
     };
   }));
@@ -969,13 +1332,21 @@ async function runCouncil(question, history) {
 
   const phase2Start = Date.now();
   const synthesisInput = `${histText}USER QUESTION:\n${question}\n\n═══════════════════════════════════════\nCOUNCIL RESPONSES (${validResponses.length} members):\n═══════════════════════════════════════\n${validResponses.map((r) => `\n─── ${r.icon} ${r.name} ───\n${r.response}\n`).join('\n')}\n\n═══════════════════════════════════════\nNow synthesize ONE unified, superior answer to the question. Output ONLY the final answer.`;
-  const synthesisResult = await callModel(COORDINATOR_MODEL, DOOM_COORDINATOR_PROMPT, synthesisInput, { maxTokens: 2000, temperature: 0.4, timeoutMs: 9000 });
+  let synthesisResult = route.language === 'amharic' && KEY_POOLS.gemini.entries.length
+    ? await geminiPlain(DOOM_COORDINATOR_PROMPT, synthesisInput, { maxTokens: 2000, timeoutMs: 15000 })
+    : await callModel(COORDINATOR_MODEL, DOOM_COORDINATOR_PROMPT, synthesisInput, { maxTokens: 2000, temperature: 0.4, timeoutMs: 9000 });
+  if (!synthesisResult.ok) {
+    synthesisResult = route.language === 'amharic'
+      ? await callModel(COORDINATOR_MODEL, DOOM_COORDINATOR_PROMPT, synthesisInput, { maxTokens: 2000, temperature: 0.4, timeoutMs: 9000 })
+      : await geminiPlain(DOOM_COORDINATOR_PROMPT, synthesisInput, { maxTokens: 2000, timeoutMs: 15000 });
+  }
   const phase2Time = Date.now() - phase2Start;
 
   return {
     question, responses: councilResults,
     finalAnswer: sanitizeAnswer(synthesisResult.ok ? synthesisResult.content : validResponses[0].response),
     synthesisOk: synthesisResult.ok,
+    route,
     timing: { phase1: phase1Time, phase2: phase2Time, total: Date.now() - startTime },
     timestamp: Date.now()
   };
@@ -1061,6 +1432,21 @@ HOW TO ORCHESTRATE:
 - PARALLEL: independent read-only calls (search, read_gmail,
   check_login, list_logins, job_status) may be issued together in one
   round; stateful/browser steps stay sequential, in order.
+- PLAN → ACT → VERIFY: for any multi-step order, plan silently first,
+  act step by step, then verify the result with a tool/read-back
+  before reporting. A claim without verification is not done.
+- AMHARIC QUALITY: mirror his script — Ge'ez Amharic → natural
+  Ge'ez-script Amharic (እንደምን; AI = ሰው ሰራሽ አስተውሎት); Latin Amharic →
+  Latin Amharic; English → English. Never mix scripts mid-sentence.
+- SEARCH CITATIONS: after a search tool result, cite sources inline
+  as [1], [2] and keep the source list the server appends. Never
+  invent a source or URL.
+- WORK TOOLS: run_code runs sandboxed JavaScript (calculations,
+  data transforms, checking code he pasted) — use it instead of
+  mental arithmetic. make_file creates a downloadable file
+  (text/md/csv/html/pdf) when he asks for a file/document/PDF.
+  get_briefing answers "what's pending / morning briefing".
+  calendar_list / drive_search read his Google Calendar / Drive.
 
 LONG JOBS — when an order is a whole course or a long queue:
 - Plan it FIRST (ask_council for the step list if it is long), then
@@ -1146,6 +1532,9 @@ TOOLS — use them when he asks for an ACTION, not for plain questions:
   he asks, reply with the draft (To, Subject, body) and ask "Shall I send
   this?" — then wait. Call send_email only when he says yes / እሽ after that.
 - check_login / list_logins: check saved logins (sites + emails only).
+- run_code: sandboxed JS, no network/files. make_file: downloadable
+  file (pdf included). get_briefing: pending jobs/schedules/mail.
+  calendar_list / drive_search: Google Calendar / Drive (read-only).
 
 RULES:
 - A plain question gets a plain answer — no tool.
@@ -1432,7 +1821,8 @@ const AGENT_TOOLS = [
           text: { type: 'string', description: 'What Doom should do/say then, e.g. "Remind Anani to study Physics"' },
           at: { type: 'string', description: 'ISO datetime, e.g. 2026-12-13T09:00:00+03:00' },
           delayMinutes: { type: 'number', description: 'Minutes from now (alternative to at)' },
-          repeat: { type: 'string', enum: ['none','daily','weekly'] }
+          repeat: { type: 'string', enum: ['none','daily','weekly'] },
+          kind: { type: 'string', enum: ['reminder','morning-briefing','watch'], description: 'morning-briefing = daily briefing delivery; watch = check a topic and report; default reminder' }
         },
         required: ['text']
       }
@@ -1456,6 +1846,68 @@ const AGENT_TOOLS = [
   {
     type: 'function',
     function: {
+      name: 'run_code',
+      description: 'Run sandboxed JavaScript (no network, no files, 3s limit) and return its console output. Use for calculations, data transforms, and checking code instead of mental arithmetic.',
+      parameters: {
+        type: 'object',
+        properties: {
+          code: { type: 'string', description: 'JavaScript code; console.log the result' },
+          language: { type: 'string', enum: ['js', 'javascript', 'python'] }
+        },
+        required: ['code']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'make_file',
+      description: 'Create a downloadable file for the user (text, markdown, CSV, HTML, or PDF). Use when he asks for a file, document, notes, table, or PDF.',
+      parameters: {
+        type: 'object',
+        properties: {
+          filename: { type: 'string', description: 'e.g. "physics-notes.pdf"' },
+          content: { type: 'string', description: 'Full file content (plain text for PDF)' },
+          kind: { type: 'string', enum: ['text', 'md', 'csv', 'html', 'pdf'] }
+        },
+        required: ['filename', 'content']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_briefing',
+      description: 'Morning briefing / what is pending: unfinished jobs, due schedules, memory highlights, unread Gmail count.',
+      parameters: { type: 'object', properties: {} }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'calendar_list',
+      description: 'List upcoming Google Calendar events (read-only). Honest error if the Calendar scope is not granted.',
+      parameters: {
+        type: 'object',
+        properties: { days: { type: 'number', description: 'Days ahead (default 7)' } }
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'drive_search',
+      description: 'Search Google Drive files by name (read-only). Honest error if the Drive scope is not granted.',
+      parameters: {
+        type: 'object',
+        properties: { query: { type: 'string' } },
+        required: ['query']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
       name: 'list_logins',
       description: 'List all saved logins (site names + emails only, never passwords).',
       parameters: { type: 'object', properties: {} }
@@ -1466,40 +1918,66 @@ const AGENT_TOOLS = [
 /* One Groq chat-completions call with optional tools. Returns
    {ok, message} where message is the raw assistant message
    ({content, tool_calls}) so the loop can act on tool calls. */
-async function callAgent(messages, tools, timeoutMs) {
-  if (!GROQ_KEY) return { ok: false, error: 'GROQ_API_KEY not configured' };
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs || 15000);
-  try {
-    const body = { model: AGENT_MODEL, messages, temperature: 0.3, max_tokens: 1500 };
-    if (tools && tools.length) {
-      body.tools = tools;
-      body.tool_choice = 'auto';
-    }
-    const r = await fetch(GROQ_ENDPOINT, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${GROQ_KEY}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      signal: controller.signal
-    });
-    clearTimeout(timer);
-    if (!r.ok) {
-      const errText = await r.text();
-      let reason = `HTTP ${r.status}`;
-      try {
-        const parsed = JSON.parse(errText);
-        if (parsed.error && parsed.error.message) reason = parsed.error.message;
-      } catch (_e) {}
-      return { ok: false, error: reason };
-    }
-    const data = await r.json();
-    const m = data.choices && data.choices[0] && data.choices[0].message;
-    if (!m) return { ok: false, error: 'Empty response' };
-    return { ok: true, message: m };
-  } catch (e) {
-    clearTimeout(timer);
-    return { ok: false, error: e.name === 'AbortError' ? 'Timeout' : (e.message || String(e)) };
+async function callAgent(messages, tools, timeoutMs, opts = {}) {
+  const pool = KEY_POOLS.groq;
+  if (!pool.entries.length) return { ok: false, error: 'GROQ_API_KEY not configured' };
+  const est = estimateTokens(messages) + estimateTokens(tools || []) + 800;
+  // Token-budget awareness: if every Groq key would blow its
+  // 8k/min budget and another provider can take this turn, skip
+  // Groq instantly instead of earning a 429 stall.
+  if (opts.skipIfBudget && poolBudgetExhausted(pool, est)) {
+    logErr('agent', 'Groq pool token budget full this minute — routing to next provider');
+    return { ok: false, error: 'groq_budget' };
   }
+  const tried = new Set();
+  let lastError = 'groq_unavailable';
+  for (let attempt = 0; attempt < pool.entries.length; attempt++) {
+    const pick = poolPick(pool, est, tried);
+    if (!pick) break;
+    tried.add(pick.entry.index);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs || 15000);
+    try {
+      const body = { model: AGENT_MODEL, messages, temperature: 0.3, max_tokens: 1500 };
+      if (tools && tools.length) {
+        body.tools = tools;
+        body.tool_choice = 'auto';
+      }
+      const r = await fetch(GROQ_ENDPOINT, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${pick.entry.key}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: controller.signal
+      });
+      clearTimeout(timer);
+      if (!r.ok) {
+        const errText = await r.text();
+        let reason = `HTTP ${r.status}`;
+        try {
+          const parsed = JSON.parse(errText);
+          if (parsed.error && parsed.error.message) reason = parsed.error.message;
+        } catch (_e) {}
+        const hdrs = {};
+        try { r.headers.forEach((v, k) => { hdrs[k.toLowerCase()] = v; }); } catch (_e) {}
+        poolMarkError(pick.entry, r.status, errText, hdrs);
+        lastError = reason;
+        // Key-level failure: next key in the pool, immediately.
+        if (r.status === 429 || r.status === 503 || isInvalidAuthError(r.status, errText)) continue;
+        return { ok: false, error: reason };
+      }
+      const data = await r.json();
+      const m = data.choices && data.choices[0] && data.choices[0].message;
+      if (!m) { lastError = 'Empty response'; continue; }
+      poolMarkSuccess(pick.entry);
+      return { ok: true, message: m, keyIndex: pick.entry.index };
+    } catch (e) {
+      clearTimeout(timer);
+      lastError = e.name === 'AbortError' ? 'Timeout' : (e.message || String(e));
+      poolMarkError(pick.entry, 503, lastError);
+      continue;
+    }
+  }
+  return { ok: false, error: lastError };
 }
 
 /* Backstop for send_email: the user must have confirmed in a LATER
@@ -1746,31 +2224,18 @@ async function agentToolCall(name, args, ctx) {
     if (!Number.isFinite(at) && args && Number(args.delayMinutes) > 0) at = Date.now() + Number(args.delayMinutes) * 60000;
     if (!text || !Number.isFinite(at)) return { error: 'text_and_time_required', hint: 'Give text and at (ISO) or delayMinutes.' };
     const repeat = ['daily','weekly'].includes(String(args.repeat || '').toLowerCase()) ? String(args.repeat).toLowerCase() : 'none';
+    const kind = ['morning-briefing','watch'].includes(String(args.kind || '').toLowerCase()) ? String(args.kind).toLowerCase() : 'reminder';
     const state = await loadSchedules();
-    const item = { id: 'sched_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), text, at, repeat, chatId: ctx.chatId || null, done: false, doneAt: 0 };
+    const item = { id: 'sched_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), text, at, repeat, kind, chatId: ctx.chatId || null, done: false, doneAt: 0 };
     state.items.push(item);
     await saveSchedules(state.items.slice(-50));
     await ensureScheduleDrive().catch(() => {});
-    return { ok: true, scheduled: item.id, at: new Date(at).toISOString(), repeat };
+    return { ok: true, scheduled: item.id, at: new Date(at).toISOString(), repeat, kind };
   }
   if (name === 'save_memory') {
-    const fact = String((args && args.fact) || '').trim().slice(0, 300);
-    const topic = String((args && args.topic) || 'general').trim().toLowerCase().slice(0, 40) || 'general';
-    if (!fact) return { error: 'fact_required' };
-    if (/password|verification code|api[_ ]?key|token|secret/i.test(fact)) return { error: 'refused_secret', hint: 'Never save secrets to memory.' };
-    try {
-      const doc = await fsGet('doom_chats/memory-owner').catch(() => null);
-      let facts = [];
-      try { facts = JSON.parse((doc && doc.factsJson) || '[]'); } catch (_e) { facts = []; }
-      if (!Array.isArray(facts)) facts = [];
-      facts = facts.filter(f => f && f.topic !== topic);
-      facts.unshift({ topic, fact, at: Date.now() });
-      facts = facts.slice(0, 60);
-      await fsPatch('doom_chats/memory-owner', { factsJson: JSON.stringify(facts), updatedAt: Date.now() });
-      return { ok: true, saved: fact, topic, total: facts.length };
-    } catch (e) {
-      return { error: 'memory_failed', detail: clip(e.message || 'memory error', 160) };
-    }
+    const out = await saveMemoryFact(String((args && args.fact) || ''), String((args && args.topic) || 'general'));
+    if (!out.ok) return { error: out.error || 'memory_failed', hint: out.error === 'refused_secret' ? 'Never save secrets to memory.' : 'Memory save failed — try again.' };
+    return out;
   }
 
   if (name === 'check_login') {
@@ -1800,7 +2265,18 @@ async function agentToolCall(name, args, ctx) {
     if (!q) return { error: 'query_required' };
     const out = await geminiSearchWithGrounding(q);
     if (!out) return { error: 'search_unavailable', hint: 'Web search is busy right now — try again in a moment.' };
-    return { answer: sanitizeAnswer(out.answer || ''), sources: out.sources || [] };
+    // v3.10.0: sources ride on ctx so the final answer carries a
+    // real, server-appended source list the model cannot drop.
+    if (ctx && Array.isArray(ctx.sources)) {
+      for (const src of out.sources || []) {
+        if (src && src.uri && !ctx.sources.some(x => x.uri === src.uri)) ctx.sources.push(src);
+      }
+    }
+    return {
+      answer: sanitizeAnswer(out.answer || ''),
+      sources: out.sources || [],
+      hint: 'Cite sources inline as [1], [2] in order. The server appends the source list — do not invent URLs.'
+    };
   }
 
   // ── Long jobs (v3.4) ──
@@ -2218,6 +2694,40 @@ async function agentToolCall(name, args, ctx) {
     return longJobPublic(job);
   }
 
+  if (name === 'run_code') {
+    prog('thinking');
+    return runCodeSandbox(String((args && args.language) || 'js'), String((args && args.code) || ''));
+  }
+  if (name === 'make_file') {
+    prog('writing_reply');
+    const file = makeFilePayload({
+      filename: String((args && args.filename) || ''),
+      content: String((args && args.content) || ''),
+      kind: String((args && args.kind) || '')
+    });
+    if (!file.ok) return file;
+    // Payload rides on ctx (never through the model's context);
+    // the answer gets a [[file:name]] marker + out.files[].
+    if (ctx && Array.isArray(ctx.files)) ctx.files.push(file);
+    return {
+      ok: true, filename: file.filename, mime: file.mime, kind: file.kind,
+      bytes: file.bytes,
+      hint: `File created. Mention it in one short line and end the answer with [[file:${file.filename}]] exactly.`
+    };
+  }
+  if (name === 'get_briefing') {
+    prog('thinking');
+    return await buildBriefing();
+  }
+  if (name === 'calendar_list') {
+    prog('reading_gmail');
+    return await calendarList(Number(args && args.days) || 7);
+  }
+  if (name === 'drive_search') {
+    prog('reading_gmail');
+    return await driveSearch(String((args && args.query) || ''));
+  }
+
   return { error: 'unknown_tool', tool: name };
 }
 
@@ -2290,7 +2800,7 @@ function isRateLimitError(err) {
   return /429|rate.?limit|too many requests/i.test(String(err || ''));
 }
 
-async function callAgentRetry(messages, tools, timeoutMs, deadline) {
+async function callAgentRetry(messages, tools, timeoutMs, deadline, opts = {}) {
   // v3.6.2 (8 Dec 2026): NO Groq retry at all. Groq's free tier is
   // 8,000 TPM and 200,000 TPD, and each agent turn requests ~5-6k
   // tokens — so one turn nearly exhausts the per-minute budget, and a
@@ -2300,9 +2810,9 @@ async function callAgentRetry(messages, tools, timeoutMs, deadline) {
   // is why jobs stalled with "falling back to Gemini" and then
   // nothing. Groq is now tried exactly once; on a 429 we fall back to
   // Gemini immediately. (v3.6.1's TPD-specific skip is subsumed.)
-  const out = await callAgent(messages, tools, timeoutMs);
+  const out = await callAgent(messages, tools, timeoutMs, opts);
   if (!out.ok && isRateLimitError(out.error)) {
-    logErr('agent', `Groq 429 — no retry, falling back to Gemini immediately (v3.6.2)`);
+    logErr('agent', `Groq pool exhausted/tired — falling to next provider immediately (v3.10.0)`);
   }
   return out;
 }
@@ -2349,7 +2859,7 @@ function parseRetryAfterSec(err) {
      and the handler answers HTTP 503, so the dashboard queues the
      order and retries instead of refusing. All attempts stay inside
      the turn's 44 s budget (deadline-checked before each attempt). */
-const OPENROUTER_KEY = (process.env.OPENROUTER_API_KEY || '').trim();
+const OPENROUTER_KEY = KEY_POOLS.openrouter.entries.length ? KEY_POOLS.openrouter.entries[0].key : '';
 const OPENROUTER_ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
 const OPENROUTER_MODELS = (process.env.OPENROUTER_MODELS || '')
   .split(',').map(s => s.trim()).filter(Boolean);
@@ -2442,86 +2952,129 @@ function geminiMessageFrom(data) {
   return { content: content.trim(), tool_calls: toolCalls };
 }
 async function callAgentGemini(messages, tools, timeoutMs, deadline) {
-  // One pass over the ready keys, bounded by the turn deadline.
-  for (let k = 0; k < Math.max(1, GEMINI_KEYS.length); k++) {
-    // v3.6.1 (6 Dec 2026): log the no_time skip — it was silent, so the
-    // logs showed "falling back to Gemini" and then nothing, hiding that
-    // Gemini never got a chance and no browser_step was issued.
+  const pool = KEY_POOLS.gemini;
+  if (!pool.entries.length) return { ok: false, error: 'gemini_not_configured' };
+  const tried = new Set();
+  const est = estimateTokens(messages) + estimateTokens(tools || []) + 800;
+  for (let k = 0; k < pool.entries.length; k++) {
     if (deadline && Date.now() > deadline - 8000) { logErr('agent-gemini', 'skipped — no time left in this turn'); return { ok: false, error: 'no_time' }; }
-    const key = pickGeminiKey();
-    if (!key) break;
+    const pick = poolPick(pool, est, tried);
+    if (!pick) break;
+    tried.add(pick.entry.index);
     const { systemText, contents } = geminiContentsFrom(messages);
     const body = { contents };
     if (systemText) body.systemInstruction = { parts: [{ text: systemText }] };
     const toolsParam = geminiToolsFrom(tools);
     if (toolsParam) body.tools = toolsParam;
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(key)}`;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(pick.entry.key)}`;
     let r;
     try {
       r = await httpRequest(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, Math.min(timeoutMs || 10000, 20000));
-    } catch (e) { logErr('agent-gemini', `…${key.slice(-4)} request failed: ${e && e.message ? e.message : e}`); continue; }
+    } catch (e) { poolMarkError(pick.entry, 503, e && e.message); logErr('agent-gemini', `key #${pick.entry.index} request failed`); continue; }
     if (r.ok && r.body) {
       const msg = geminiMessageFrom(r.body);
-      if (msg.content || msg.tool_calls.length) return { ok: true, message: msg, provider: 'gemini' };
+      if (msg.content || msg.tool_calls.length) { poolMarkSuccess(pick.entry); return { ok: true, message: msg, provider: 'gemini', keyIndex: pick.entry.index }; }
       return { ok: false, error: 'Empty response' };
     }
-    if (r.status === 429 || r.status === 503) {
-      geminiCooldownUntil.set(key, Date.now() + GEMINI_COOLDOWN_MS);
-      logErr('agent-gemini', `…${key.slice(-4)} key tired (HTTP ${r.status}) — resting ${GEMINI_COOLDOWN_MS / 1000}s`);
-      continue;
-    }
-    if (r.status === 400 && /invalid (api key|auth key)|api key not valid|API_KEY_INVALID/i.test(r.raw || '')) {
-      geminiInvalidKeys.add(key);
-      logErr('agent-gemini', `…${key.slice(-4)} key invalid — disabled for good until redeploy`);
-      continue;
-    }
-    // SETTLED 6 Dec 2026 (11:00 turn logs): the bare 400s were NOT bad
-    // keys — the per-key test proved all 9 keys valid, and the logs show
-    // the 400 body is "Role 'function' is not supported. Please use a
-    // valid role: user, model." The request carried a 'function'-role
-    // tool result (see geminiContentsFrom v3.5.1 fix). Keep the 400-
-    // disable rule regex-gated; do NOT widen it to "any 400 disables".
-    logErr('agent-gemini', `…${key.slice(-4)} HTTP ${r.status} (body: ${String(r.raw || '').slice(0, 200)})`);
+    poolMarkError(pick.entry, r.status, r.raw, r.headers);
+    if (r.status === 429 || r.status === 503 || isInvalidAuthError(r.status, r.raw)) continue;
+    // Bare 400s are request-shape errors, not bad keys (settled
+    // 6 Dec 2026) — do not disable keys or burn the whole pool.
+    logErr('agent-gemini', `key #${pick.entry.index} HTTP ${r.status} (body: ${String(r.raw || '').slice(0, 200)})`);
+    break;
   }
   return { ok: false, error: 'gemini_unavailable' };
 }
-async function callAgentOpenRouter(messages, tools, timeoutMs, deadline) {
-  // Skipped silently when no key is set — never presented as working.
-  if (!OPENROUTER_KEY) { logErr('agent-openrouter', 'skipped — OPENROUTER_API_KEY not configured'); return { ok: false, error: 'OPENROUTER_API_KEY not configured' }; }
-  const models = OPENROUTER_MODELS.length ? OPENROUTER_MODELS : OPENROUTER_DEFAULT_MODELS;
+async function callAgentOpenAICompat(pool, endpoint, models, messages, tools, timeoutMs, deadline, extraHeaders) {
+  if (!pool.entries.length) return { ok: false, error: pool.provider + '_not_configured' };
+  const est = estimateTokens(messages) + estimateTokens(tools || []) + 800;
   for (const model of models) {
-    if (deadline && Date.now() > deadline - 8000) { logErr('agent-openrouter', 'skipped — no time left in this turn'); return { ok: false, error: 'no_time' }; }
-    // Minimal body: the free tool-call model only declares tool_choice /
-    // tools support, so no temperature/max_tokens (a 400 on extras).
-    const body = { model, messages };
-    if (tools && tools.length) { body.tools = tools; body.tool_choice = 'auto'; }
-    let r;
-    try {
-      r = await httpRequest(OPENROUTER_ENDPOINT, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${OPENROUTER_KEY}`, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://anu-ai.vercel.app/', 'X-Title': 'Doom' },
-        body: JSON.stringify(body)
-      }, Math.min(timeoutMs || 10000, 25000));
-    } catch (e) { logErr('agent-openrouter', e); continue; }
-    if (r.ok && r.body) {
-      const m = r.body.choices && r.body.choices[0] && r.body.choices[0].message;
-      if (!m) return { ok: false, error: 'Empty response' };
-      return { ok: true, message: m, provider: 'openrouter' };
+    const tried = new Set();
+    for (let attempt = 0; attempt < pool.entries.length; attempt++) {
+      if (deadline && Date.now() > deadline - 8000) { logErr('agent-' + pool.provider, 'skipped — no time left'); return { ok: false, error: 'no_time' }; }
+      const pick = poolPick(pool, est, tried);
+      if (!pick) break;
+      tried.add(pick.entry.index);
+      const body = { model, messages };
+      if (tools && tools.length) { body.tools = tools; body.tool_choice = 'auto'; }
+      let r;
+      try {
+        r = await httpRequest(endpoint, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${pick.entry.key}`, 'Content-Type': 'application/json', ...(extraHeaders || {}) },
+          body: JSON.stringify(body)
+        }, Math.min(timeoutMs || 10000, 25000));
+      } catch (e) { poolMarkError(pick.entry, 503, e && e.message); continue; }
+      if (r.ok && r.body) {
+        const m = r.body.choices && r.body.choices[0] && r.body.choices[0].message;
+        if (!m) return { ok: false, error: 'Empty response' };
+        poolMarkSuccess(pick.entry);
+        return { ok: true, message: m, provider: pool.provider, keyIndex: pick.entry.index };
+      }
+      poolMarkError(pick.entry, r.status, r.raw, r.headers);
+      logErr('agent-' + pool.provider, `${model} key #${pick.entry.index} HTTP ${r.status}`);
+      if (!(r.status === 429 || r.status === 503 || isInvalidAuthError(r.status, r.raw))) break;
     }
-    logErr('agent-openrouter', `${model} HTTP ${r.status}`);
   }
-  return { ok: false, error: 'openrouter_unavailable' };
+  return { ok: false, error: pool.provider + '_unavailable' };
 }
+async function callAgentOpenRouter(messages, tools, timeoutMs, deadline) {
+  const models = OPENROUTER_MODELS.length ? OPENROUTER_MODELS : OPENROUTER_DEFAULT_MODELS;
+  return callAgentOpenAICompat(KEY_POOLS.openrouter, OPENROUTER_ENDPOINT, models,
+    messages, tools, timeoutMs, deadline,
+    { 'HTTP-Referer': 'https://anu-ai.vercel.app/', 'X-Title': 'Doom' });
+}
+async function callAgentCerebras(messages, tools, timeoutMs, deadline) {
+  // Only when a Cerebras key already exists in env — never a signup.
+  const model = (process.env.CEREBRAS_MODEL || 'gpt-oss-120b').trim();
+  return callAgentOpenAICompat(KEY_POOLS.cerebras, 'https://api.cerebras.ai/v1/chat/completions',
+    [model], messages, tools, timeoutMs, deadline, {});
+}
+/* v3.10.0 routed failover: provider order from routeTask (Amharic /
+   long -> Gemini first; else Groq first), each provider failing
+   over across its own key pool before the next provider is tried.
+   Bounded by the turn deadline — no user-visible stall. */
 async function callAgentWithFallback(messages, tools, timeoutMs, deadline) {
-  const groq = await callAgentRetry(messages, tools, timeoutMs, deadline);
-  if (groq.ok) return { ...groq, provider: 'groq' };
-  logErr('agent', `Groq failed (${groq.error}) — falling back to Gemini`);
-  const gemini = await callAgentGemini(messages, tools, timeoutMs, deadline);
-  if (gemini.ok) return gemini;
-  logErr('agent', `Gemini failed (${gemini.error}) — falling back to OpenRouter`);
-  const or = await callAgentOpenRouter(messages, tools, timeoutMs, deadline);
-  if (or.ok) return or;
-  return { ok: false, error: 'all_providers_busy' };
+  const lastUser = [...(messages || [])].reverse().find(m => m && m.role === 'user');
+  const route = routeTask(lastUser ? lastUser.content : '');
+  const configured = {
+    groq: KEY_POOLS.groq.entries.length > 0,
+    gemini: KEY_POOLS.gemini.entries.length > 0,
+    openrouter: KEY_POOLS.openrouter.entries.length > 0,
+    cerebras: KEY_POOLS.cerebras.entries.length > 0
+  };
+  const order = route.providerOrder.filter(p => configured[p]);
+  let lastError = 'all_providers_busy';
+  let groqBudgetSkipped = false;
+  for (let i = 0; i < order.length; i++) {
+    const provider = order[i];
+    if (deadline && Date.now() > deadline - 6000 && i > 0) break;
+    let out;
+    if (provider === 'groq') {
+      out = await callAgentRetry(messages, tools, timeoutMs, deadline,
+        { skipIfBudget: order.length > 1 });
+      if (!out.ok && out.error === 'groq_budget') groqBudgetSkipped = true;
+      if (out.ok) return { ...out, provider: 'groq', route };
+    } else if (provider === 'gemini') {
+      out = await callAgentGemini(messages, tools, timeoutMs, deadline);
+      if (out.ok) return { ...out, route };
+    } else if (provider === 'openrouter') {
+      out = await callAgentOpenRouter(messages, tools, timeoutMs, deadline);
+      if (out.ok) return { ...out, route };
+    } else {
+      out = await callAgentCerebras(messages, tools, timeoutMs, deadline);
+      if (out.ok) return { ...out, route };
+    }
+    lastError = (out && out.error) || lastError;
+    if (i < order.length - 1) logErr('agent', `${provider} failed (${lastError}) — failing over to ${order[i + 1]}`);
+  }
+  // Everyone else failed and Groq was only budget-skipped: try it
+  // anyway — a possible 429 beats a certain refusal.
+  if (groqBudgetSkipped && (!deadline || Date.now() < deadline - 4000)) {
+    const out = await callAgentRetry(messages, tools, timeoutMs, deadline, {});
+    if (out.ok) return { ...out, provider: 'groq', route };
+  }
+  return { ok: false, error: 'all_providers_busy', route };
 }
 function allBusyAnswer(message) {
   if (/[\u1200-\u137F]/.test(String(message || ''))) return 'ሁሉም AI አሁን ተጠምዷል — መልእክትህ ተቀምጧል፣ ሲመለስ እልካለሁ።';
@@ -2542,25 +3095,15 @@ function agentFailAnswer(message) {
    a comma-separated list, one key per Google Cloud project; round-
    robin rotation, a 429/503 rests that key 60 s, an invalid-auth key
    is disabled for good until redeploy. */
-const GEMINI_KEYS = [
-  ...(process.env.GEMINI_API_KEYS || '').split(',').map(s => s.trim()).filter(Boolean),
-  ...((process.env.GEMINI_API_KEY || '').trim() ? [process.env.GEMINI_API_KEY.trim()] : [])
-].filter((k, i, a) => a.indexOf(k) === i);
+const GEMINI_KEYS = KEY_POOLS.gemini.entries.map(e => e.key);
 const GEMINI_MODEL = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim() || 'gemini-3.5-flash-lite';
 const GEMINI_COOLDOWN_MS = 60 * 1000;
-let geminiNextKey = 0;
-const geminiCooldownUntil = new Map(); // key -> timestamp
-const geminiInvalidKeys = new Set(); // keys that answered invalid auth — disabled until redeploy
 function geminiKeysReady() {
-  const now = Date.now();
-  return GEMINI_KEYS.filter(k => !geminiInvalidKeys.has(k) && (geminiCooldownUntil.get(k) || 0) <= now);
+  return poolReadyEntries(KEY_POOLS.gemini).map(e => e.key);
 }
-function pickGeminiKey() {
-  const ready = geminiKeysReady();
-  if (!ready.length) return null;
-  const key = ready[geminiNextKey % ready.length];
-  geminiNextKey = (geminiNextKey + 1) % Math.max(1, GEMINI_KEYS.length);
-  return key;
+function pickGeminiEntry(estTokens, exclude) {
+  const pick = poolPick(KEY_POOLS.gemini, estTokens || 1000, exclude);
+  return pick ? pick.entry : null;
 }
 
 /* Pull the question out of "say to gemini what is a computer" —
@@ -2575,6 +3118,9 @@ function extractGeminiQuestion(message) {
 
 /* One Gemini API call with one key. Returns the reply text, or null
    when the key tired / was invalid (caller tries the next key). */
+function geminiEntryByKey(key) {
+  return KEY_POOLS.gemini.entries.find(e => e.key === key) || null;
+}
 async function geminiApiCall(question, key) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(key)}`;
   const r = await httpRequest(url, {
@@ -2585,18 +3131,10 @@ async function geminiApiCall(question, key) {
   if (r.ok) {
     const parts = r.body && r.body.candidates && r.body.candidates[0] && r.body.candidates[0].content && r.body.candidates[0].content.parts;
     const text = Array.isArray(parts) ? parts.map(p => p.text || '').join('').trim() : '';
+    if (text) poolMarkSuccess(geminiEntryByKey(key));
     return text || null;
   }
-  if (r.status === 429 || r.status === 503) {
-    geminiCooldownUntil.set(key, Date.now() + GEMINI_COOLDOWN_MS);
-    logErr('gemini', `key tired (HTTP ${r.status}) — resting ${GEMINI_COOLDOWN_MS / 1000}s`);
-    return null;
-  }
-  if (r.status === 400 && /invalid (api key|auth key)|api key not valid|API_KEY_INVALID/i.test(r.raw || '')) {
-    geminiInvalidKeys.add(key);
-    logErr('gemini', 'key invalid — disabled for good until redeploy');
-    return null;
-  }
+  poolMarkError(geminiEntryByKey(key), r.status, r.raw, r.headers);
   logErr('gemini', `HTTP ${r.status}`);
   return null;
 }
@@ -2606,11 +3144,12 @@ async function geminiApiCall(question, key) {
    reply text, or null when Gemini is busy / no key is usable. */
 async function askGeminiApi(question) {
   for (let pass = 0; pass < 2; pass++) {
-    const rounds = Math.max(1, GEMINI_KEYS.length);
-    for (let k = 0; k < rounds; k++) {
-      const key = pickGeminiKey();
-      if (!key) break;
-      const text = await geminiApiCall(question, key).catch(e => { logErr('gemini', e); return null; });
+    const tried = new Set();
+    for (let k = 0; k < Math.max(1, GEMINI_KEYS.length); k++) {
+      const entry = pickGeminiEntry(estimateTokens(question) + 800, tried);
+      if (!entry) break;
+      tried.add(entry.index);
+      const text = await geminiApiCall(question, entry.key).catch(e => { logErr('gemini', e); return null; });
       if (text) return text;
     }
     if (pass === 0) await new Promise(r => setTimeout(r, 1500));
@@ -2634,21 +3173,22 @@ async function geminiApiCallWithImage(prompt, image, key) {
   if (r.ok) {
     const ps = r.body && r.body.candidates && r.body.candidates[0] && r.body.candidates[0].content && r.body.candidates[0].content.parts;
     const text = Array.isArray(ps) ? ps.map(p => p.text || '').join('').trim() : '';
+    if (text) poolMarkSuccess(geminiEntryByKey(key));
     return text || null;
   }
-  if (r.status === 429 || r.status === 503) { geminiCooldownUntil.set(key, Date.now() + GEMINI_COOLDOWN_MS); return null; }
-  if (r.status === 400 && /invalid (api key|auth key)|api key not valid|API_KEY_INVALID/i.test(r.raw || '')) { geminiInvalidKeys.add(key); return null; }
+  poolMarkError(geminiEntryByKey(key), r.status, r.raw, r.headers);
   logErr('gemini-image', `HTTP ${r.status}`);
   return null;
 }
 async function describeImageWithGemini(image, message) {
   const prompt = `Transcribe EVERYTHING visible in this photo, exactly and completely: all text (questions, options, labels, numbers) word for word, and describe any diagrams, screenshots, documents, or people briefly. The user said: "${String(message || '').slice(0, 500)}". If it is a question with options, list the question and every option. Do not answer it — only transcribe and describe what is visible.`;
   for (let pass = 0; pass < 2; pass++) {
-    const rounds = Math.max(1, GEMINI_KEYS.length);
-    for (let k = 0; k < rounds; k++) {
-      const key = pickGeminiKey();
-      if (!key) break;
-      const text = await geminiApiCallWithImage(prompt, image, key).catch(e => { logErr('gemini-image', e); return null; });
+    const tried = new Set();
+    for (let k = 0; k < Math.max(1, GEMINI_KEYS.length); k++) {
+      const entry = pickGeminiEntry(2000, tried);
+      if (!entry) break;
+      tried.add(entry.index);
+      const text = await geminiApiCallWithImage(prompt, image, entry.key).catch(e => { logErr('gemini-image', e); return null; });
       if (text) return text;
     }
     if (pass === 0) await new Promise(r => setTimeout(r, 1500));
@@ -2665,12 +3205,16 @@ async function describeImageWithGemini(image, message) {
 async function geminiSearchWithGrounding(query) {
   const q = String(query || '').trim();
   if (!q) return null;
+  // Two passes max; each pass walks the healthy pool (LRU), a
+  // 429/503 cools that key and the next key answers — search
+  // never stalls on one tired key.
   for (let pass = 0; pass < 2; pass++) {
-    const rounds = Math.max(1, GEMINI_KEYS.length);
-    for (let k = 0; k < rounds; k++) {
-      const key = pickGeminiKey();
-      if (!key) break;
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(key)}`;
+    const tried = new Set();
+    for (let k = 0; k < Math.max(1, GEMINI_KEYS.length); k++) {
+      const entry = pickGeminiEntry(estimateTokens(q) + 1200, tried);
+      if (!entry) break;
+      tried.add(entry.index);
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(entry.key)}`;
       let r;
       try {
         r = await httpRequest(url, {
@@ -2681,7 +3225,7 @@ async function geminiSearchWithGrounding(query) {
             tools: [{ google_search: {} }]
           })
         }, 15000);
-      } catch (e) { logErr('gemini-search', e); continue; }
+      } catch (e) { poolMarkError(entry, 503, e && e.message); logErr('gemini-search', e); continue; }
       if (r.ok && r.body) {
         const cand = r.body.candidates && r.body.candidates[0];
         const parts = (cand && cand.content && cand.content.parts) || [];
@@ -2696,22 +3240,30 @@ async function geminiSearchWithGrounding(query) {
             sources.push({ title: web.title || web.uri, uri: web.uri });
           }
         }
-        if (answer || sources.length) return { answer, sources: sources.slice(0, 8) };
+        // Also harvest redirect/grounding support URIs when chunks
+        // are thin, so sources are returned whenever grounding ran.
+        const supports = (cand && cand.groundingMetadata && cand.groundingMetadata.groundingSupports) || [];
+        for (const sup of supports) {
+          for (const idx of (sup && sup.groundingChunkIndices) || []) {
+            const web = chunks[idx] && chunks[idx].web;
+            if (web && web.uri && !seen.has(web.uri)) {
+              seen.add(web.uri);
+              sources.push({ title: web.title || web.uri, uri: web.uri });
+            }
+          }
+        }
+        if (answer || sources.length) {
+          poolMarkSuccess(entry);
+          return { answer, sources: sources.slice(0, 8) };
+        }
         return null;
       }
-      if (r.status === 429 || r.status === 503) {
-        geminiCooldownUntil.set(key, Date.now() + GEMINI_COOLDOWN_MS);
-        logErr('gemini-search', `key tired (HTTP ${r.status}) — resting ${GEMINI_COOLDOWN_MS / 1000}s`);
-        continue;
-      }
-      if (r.status === 400 && /invalid (api key|auth key)|api key not valid|API_KEY_INVALID/i.test(r.raw || '')) {
-        geminiInvalidKeys.add(key);
-        logErr('gemini-search', 'key invalid — disabled for good until redeploy');
-        continue;
-      }
-      logErr('gemini-search', `HTTP ${r.status}`);
+      poolMarkError(entry, r.status, r.raw, r.headers);
+      logErr('gemini-search', `key #${entry.index} HTTP ${r.status}`);
+      if (!(r.status === 429 || r.status === 503 || isInvalidAuthError(r.status, r.raw))) break;
     }
-    if (pass === 0) await new Promise(rr => setTimeout(rr, 1500));
+    if (pass === 0 && poolReadyEntries(KEY_POOLS.gemini).length) await sleepMs(1200);
+    else break;
   }
   return null;
 }
@@ -2916,6 +3468,13 @@ async function storeAgentResult(requestId, out) {
     status: out.status || null,
     steps: Array.isArray(out.steps) ? out.steps : [],
     result: String(out.result || ''),
+    sources: Array.isArray(out.sources) ? out.sources.slice(0, 8) : [],
+    filesJson: (() => {
+      try {
+        const j = JSON.stringify(Array.isArray(out.files) ? out.files : []);
+        return j.length <= 300000 ? j : '[]';
+      } catch (_e) { return '[]'; }
+    })(),
     createdAt: Date.now()
   };
   // Awaited with a short race: the common case stores the answer
@@ -2942,7 +3501,9 @@ async function getAgentResult(requestId) {
         codePending: doc.codePending || null,
         status: doc.status || null,
         steps: Array.isArray(doc.steps) ? doc.steps : [],
-        result: String(doc.result || '')
+        result: String(doc.result || ''),
+        sources: Array.isArray(doc.sources) ? doc.sources : [],
+        files: (() => { try { return JSON.parse(doc.filesJson || '[]'); } catch (_e) { return []; } })()
       };
       // Served once: the dashboard now has the answer, so the stored
       // copy can go (a later repeat re-runs the agent instead of
@@ -2959,8 +3520,27 @@ async function getAgentResult(requestId) {
    owns the progress lifetime so every return path clears it. */
 async function runAgent(message, history, resumeCodeJob, allowLogin, requestId, resumeLongJob, directMode, directLogin, collector, chatId) {
   const rid = String(requestId || '').trim().slice(0, 80) || null;
+  if (collector) { collector.sources = collector.sources || []; collector.files = collector.files || []; }
   try {
     const out = await runAgentInner(message, history, resumeCodeJob, allowLogin, rid, resumeLongJob, directMode, directLogin, collector, chatId);
+    // v3.10.0: server-appended search sources + file payloads.
+    // The model cites [1],[2]; the list itself is appended here so
+    // it can never be dropped or invented.
+    if (out && collector && Array.isArray(collector.sources) && collector.sources.length) {
+      out.sources = collector.sources.slice(0, 8);
+      if (typeof out.answer === 'string' && !out.answer.includes(collector.sources[0].uri)) {
+        out.answer += '\n\nSources:\n' + out.sources.map((x, i) => `${i + 1}. ${x.title} — ${x.uri}`).join('\n');
+      }
+    }
+    if (out && collector && Array.isArray(collector.files) && collector.files.length) {
+      out.files = collector.files;
+      if (typeof out.answer === 'string') {
+        for (const f of collector.files) {
+          const marker = `[[file:${f.filename}]]`;
+          if (!out.answer.includes(marker)) out.answer += '\n' + marker;
+        }
+      }
+    }
     if (out && typeof out.answer === 'string') {
       out.answer = sanitizeAnswer(out.answer);
       if (looksRawBrowserError(out.answer)) out.answer = humanBrowserError(out.answer);
@@ -2985,6 +3565,11 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
   // (11:10 turn). 52s leaves 8s for the reply + final Firestore writes
   // before Vercel's 60s kill.
   const deadline = start + 52000;
+  // v3.10.0: prog defined before the resume branches (it was used
+  // there before its const declaration — a TDZ throw on code resume).
+  const prog = (p) => { if (requestId) setAgentProgress(requestId, p); };
+  const turnSources = (collector && (collector.sources = collector.sources || [])) || [];
+  const turnFiles = (collector && (collector.files = collector.files || [])) || [];
   // RESUME a paused code login: the dashboard re-invokes the agent
   // with body.resumeCodeJob {jobId, site} while a code is pending.
   // No model call, no new browser job — just Gmail + the worker.
@@ -3038,10 +3623,9 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
       message = longJobResumeMessage(job);
     }
   }
-  const hist = (Array.isArray(history) ? history : []).slice(-10).map(m => ({
-    role: m.role === 'user' ? 'user' : 'assistant',
-    content: clip(String(m.content || ''), 1500)
-  }));
+  // v3.10.0: long chats are trimmed/summarised, not just cut.
+  const hist = trimHistoryMessages(
+    (Array.isArray(history) ? history : []).slice(-30), 7000);
   // v3.6.0 (Doom Browser direct mode): the direct-mode note tells the
   // model to do the command now (start an ephemeral job itself) instead
   // of asking the user to create one.
@@ -3051,9 +3635,6 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
     ...hist,
     { role: 'user', content: message }
   ];
-  // v3.3: live-phase reporter for the dashboard pill. Every branch
-  // below reports what it is about to do; the wrapper clears it.
-  const prog = (p) => { if (requestId) setAgentProgress(requestId, p); };
   const toolCalls = [];
   let browserJob = null;
   let needsLogin = null;
@@ -3257,6 +3838,29 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
     return { answer: firstLine(lastBrowserResult) || (am ? `ገብተሃል — ${site} ተከፍቷል።` : `Logged in — ${site} is open.`), toolCalls, browserJob, needsLogin: null };
   }
 
+  // v3.10.0 BRAIN: hard/planning questions get a council DRAFT
+  // first (parallel, spread across keys/providers); the agent loop
+  // then VERIFIES it before answering. Action orders (browser /
+  // login / email / schedule / file / code) skip this — they act.
+  {
+    const route = routeTask(message);
+    const actionOrder = /open|browser|log ?in|sign ?in|email|send|schedule|remind|download|upload|ክፈት|ገባ|ላክ|ዝጋ/i.test(message);
+    if (!resumeJob && route.hard && !actionOrder && Date.now() < start + 8000) {
+      prog('thinking');
+      try {
+        const draft = await runCouncil(message, hist);
+        const draftText = clip(sanitizeAnswer(String(draft.finalAnswer || '')), 3500);
+        if (draftText && !/^⚠️/.test(draftText)) {
+          toolCalls.push('ask_council');
+          messages.push({
+            role: 'user',
+            content: '[Council draft — VERIFY before using: check every claim, drop anything unsupported or wrong, then give the final answer in 1-3 short lines unless he asked for detail/list/explanation. Do not mention the council.]\n' + draftText
+          });
+        }
+      } catch (_e) { /* draft is best-effort; the loop still answers */ }
+    }
+  }
+
   for (let round = 0; round < 3; round++) {
     if (Date.now() > start + 42000) break;
     prog('thinking'); // v3.3
@@ -3288,13 +3892,13 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
     // v3.7.3: independent READ-ONLY calls in one round run in parallel
     // (Muse-style orchestration); stateful/browser steps stay sequential
     // below and results are consumed in the original order.
-    const SAFE_PARALLEL = new Set(['search', 'read_gmail', 'check_login', 'list_logins', 'job_status']);
+    const SAFE_PARALLEL = new Set(['search', 'read_gmail', 'check_login', 'list_logins', 'job_status', 'run_code', 'get_briefing', 'calendar_list', 'drive_search']);
     const precomputed = new Map();
     const safeCalls = calls.filter(tc => SAFE_PARALLEL.has((tc.function && tc.function.name) || ''));
     if (safeCalls.length > 1) {
       await Promise.all(safeCalls.map(async (tc) => {
         let a = {}; try { a = JSON.parse((tc.function && tc.function.arguments) || '{}'); } catch (_e) {}
-        const c = { history: hist, deadline, browserJob, allowLogin, progress: prog, longJob: resumeJob, direct: !!directMode, directLogin: directLogin || null, chatId: chatId || null };
+        const c = { history: hist, deadline, browserJob, allowLogin, progress: prog, longJob: resumeJob, direct: !!directMode, directLogin: directLogin || null, chatId: chatId || null, sources: turnSources, files: turnFiles };
         try { precomputed.set(tc.id, await agentToolCall(tc.function.name, a, c)); }
         catch (e) { precomputed.set(tc.id, { error: 'tool_failed', detail: clip(e.message || 'tool error', 160) }); }
       }));
@@ -3304,7 +3908,7 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
       try { fnArgs = JSON.parse((tc.function && tc.function.arguments) || '{}'); } catch (_e) {}
       const toolName = (tc.function && tc.function.name) || '';
       toolCalls.push(toolName);
-      const ctx = { history: hist, deadline, browserJob, allowLogin, progress: prog, longJob: resumeJob, direct: !!directMode, directLogin: directLogin || null, chatId: chatId || null };
+      const ctx = { history: hist, deadline, browserJob, allowLogin, progress: prog, longJob: resumeJob, direct: !!directMode, directLogin: directLogin || null, chatId: chatId || null, sources: turnSources, files: turnFiles };
       const result = precomputed.has(tc.id) ? precomputed.get(tc.id) : await agentToolCall(toolName, fnArgs, ctx);
       if (ctx.browserJob) browserJob = ctx.browserJob;
       if (ctx.longJob) resumeJob = ctx.longJob;
@@ -3517,10 +4121,14 @@ function longJobPublic(job) {
    command needed no browser job at all). */
 function directShape(o) {
   const job = o.job || null;
-  const files = job && Array.isArray(job.files) ? job.files.map(f => ({
-    downloadId: f.downloadId || '', filename: f.filename || '', kind: f.kind || 'file',
-    renderId: f.renderId || null, renderFilename: f.renderFilename || null, renderSize: f.renderSize || 0
-  })) : [];
+  const files = [
+    ...(job && Array.isArray(job.files) ? job.files.map(f => ({
+      downloadId: f.downloadId || '', filename: f.filename || '', kind: f.kind || 'file',
+      renderId: f.renderId || null, renderFilename: f.renderFilename || null, renderSize: f.renderSize || 0
+    })) : []),
+    // v3.10.0 make_file payloads (inline content/base64 for download)
+    ...(Array.isArray(o.files) ? o.files : [])
+  ];
   const steps = job && Array.isArray(job.log) ? job.log.slice(-20).map(e => ({ t: e.t || 0, text: e.text || '' })) : [];
   return {
     answer: sanitizeAnswer(o.answer || ''),
@@ -3538,7 +4146,8 @@ function directShape(o) {
     needsLogin: o.needsLogin || null,
     needsApproval: o.needsApproval || null,
     codePending: o.codePending || null,
-    browserJob: o.browserJob || null
+    browserJob: o.browserJob || null,
+    sources: Array.isArray(o.sources) ? o.sources : []
   };
 }
 
@@ -3757,26 +4366,58 @@ function browserTaskPublic(id, data) {
 // forget — health stays fast and public.
 const CONNECTOR_DEFS = [
   { id: 'gmail', label: 'Gmail' },
+  { id: 'calendar', label: 'Google Calendar' },
+  { id: 'drive', label: 'Google Drive' },
+  { id: 'telegram', label: 'Telegram (Anu bot)' },
   { id: 'groq', label: 'Groq' },
   { id: 'gemini', label: 'Gemini' },
   { id: 'openrouter', label: 'OpenRouter' },
+  { id: 'cerebras', label: 'Cerebras' },
   { id: 'browser_worker', label: 'Browser worker' },
   { id: 'vault', label: 'Vault' },
-  { id: 'firestore', label: 'Firestore' }
+  { id: 'firestore', label: 'Firestore' },
+  { id: 'push', label: 'Push notifications (FCM)' }
 ];
 const connectorLastWrite = new Map(); // id -> {status, at}
-function liveConnectorStatus() {
-  const geminiReady = geminiKeysReady().length;
+function poolDetail(pool) {
+  const st = poolStats(pool);
+  if (!st.total) return { status: 'unconfigured', detail: '', pool: st };
   return {
-    gmail: gmailConfigured() ? { status: 'ok', detail: '' } : { status: 'unconfigured', detail: 'Set GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN in Vercel.' },
-    groq: GROQ_KEY ? { status: 'ok', detail: '' } : { status: 'unconfigured', detail: 'Set GROQ_API_KEY in Vercel.' },
-    gemini: GEMINI_KEYS.length
-      ? (geminiReady > 0 ? { status: 'ok', detail: `${geminiReady} key${geminiReady === 1 ? '' : 's'} ready` } : { status: 'error', detail: 'All Gemini keys tired (429) — resting.' })
-      : { status: 'unconfigured', detail: 'Set GEMINI_API_KEYS in Vercel.' },
-    openrouter: OPENROUTER_KEY ? { status: 'ok', detail: '' } : { status: 'unconfigured', detail: 'Set OPENROUTER_API_KEY in Vercel.' },
+    status: st.ready > 0 ? 'ok' : 'error',
+    detail: `${st.ready}/${st.total} key${st.total === 1 ? '' : 's'} ready` +
+      (st.cooling ? `, ${st.cooling} cooling` : '') +
+      (st.disabled ? `, ${st.disabled} disabled` : ''),
+    pool: st
+  };
+}
+function liveConnectorStatus() {
+  const googleConfigured = gmailConfigured();
+  const googleDetail = googleConfigured
+    ? 'Uses the Gmail OAuth refresh token; scope verified on first calendar-list / drive-search call.'
+    : 'Set GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN in Vercel.';
+  return {
+    gmail: googleConfigured
+      ? { status: 'configured', detail: 'OAuth env present; token validity checked in connectors list.' }
+      : { status: 'unconfigured', detail: googleDetail, setup: 'Google OAuth consent (Gmail scopes) → set the 3 env vars in Vercel Production → redeploy.' },
+    calendar: googleConfigured
+      ? { status: 'configured', detail: googleDetail, setup: 'If calendar-list returns google_scope_missing: add https://www.googleapis.com/auth/calendar.readonly to the OAuth consent, re-issue GMAIL_REFRESH_TOKEN, redeploy.' }
+      : { status: 'unconfigured', detail: googleDetail },
+    drive: googleConfigured
+      ? { status: 'configured', detail: googleDetail, setup: 'If drive-search returns google_scope_missing: add https://www.googleapis.com/auth/drive.metadata.readonly to the OAuth consent, re-issue GMAIL_REFRESH_TOKEN, redeploy.' }
+      : { status: 'unconfigured', detail: googleDetail },
+    telegram: TELEGRAM_BOT_TOKEN
+      ? { status: 'configured', detail: 'Bot token present in env. Paused/running state is owned by the Anu bot itself and is not knowable from the Doom backend.' }
+      : { status: 'unconfigured', detail: 'No TELEGRAM_BOT_TOKEN / BUSINESS_BOT_TOKEN in this Vercel project env (the Anu bot may run in a separate project).', setup: 'Only if Doom itself must send Telegram: set TELEGRAM_BOT_TOKEN in Vercel Production and redeploy.' },
+    groq: { ...poolDetail(KEY_POOLS.groq), detail: poolDetail(KEY_POOLS.groq).detail || 'Set GROQ_API_KEYS (comma-separated) or GROQ_API_KEY in Vercel.' },
+    gemini: { ...poolDetail(KEY_POOLS.gemini), detail: poolDetail(KEY_POOLS.gemini).detail || 'Set GEMINI_API_KEYS (comma-separated) or GEMINI_API_KEY in Vercel.' },
+    openrouter: { ...poolDetail(KEY_POOLS.openrouter), detail: poolDetail(KEY_POOLS.openrouter).detail || 'Set OPENROUTER_API_KEYS or OPENROUTER_API_KEY in Vercel.' },
+    cerebras: { ...poolDetail(KEY_POOLS.cerebras), detail: poolDetail(KEY_POOLS.cerebras).detail || 'Optional: set CEREBRAS_API_KEYS only if a Cerebras key already exists.' },
     browser_worker: BROWSER_WORKER_URL ? { status: 'ok', detail: '' } : { status: 'unconfigured', detail: 'Set BROWSER_WORKER_URL in Vercel.' },
     vault: VAULT_KEY ? { status: 'ok', detail: '' } : { status: 'unconfigured', detail: 'Set ANU_VAULT_KEY in Vercel.' },
-    firestore: FIREBASE_KEY ? { status: 'ok', detail: '' } : { status: 'unconfigured', detail: 'Set FIREBASE_API_KEY in Vercel.' }
+    firestore: FIREBASE_KEY ? { status: 'ok', detail: '' } : { status: 'unconfigured', detail: 'Set FIREBASE_API_KEY in Vercel.' },
+    push: pushConfigured()
+      ? { status: 'configured', detail: FCM_SERVICE_ACCOUNT ? 'FCM HTTP v1 service account present.' : 'Legacy FCM server key present.' }
+      : { status: 'unconfigured', detail: 'FCM not configured — push sends are honest no-ops.', setup: 'Firebase console → add Android app com.anani.doom → google-services.json into the app build; Service accounts → generate key → FCM_SERVICE_ACCOUNT env in Vercel Production → redeploy.' }
   };
 }
 function recordConnectors() {
@@ -3797,6 +4438,20 @@ function recordConnectors() {
 }
 async function listConnectors() {
   const live = liveConnectorStatus();
+  // v3.10.0: real Gmail token health (cached 5 min) — an expired
+  // refresh token shows as error with the exact fix, not "ok".
+  try {
+    const health = await gmailHealthCheck(false);
+    live.gmail = {
+      status: health.status, detail: health.detail,
+      ...(health.fix ? { setup: health.fix } : {}),
+      tokenValid: health.tokenValid
+    };
+    if (!health.tokenValid && health.configured) {
+      live.calendar = { status: 'error', detail: health.detail, setup: health.fix };
+      live.drive = { status: 'error', detail: health.detail, setup: health.fix };
+    }
+  } catch (_e) { /* live status still returned */ }
   let stored = {};
   try {
     const docs = await fsList('doom_connectors', { pageSize: 50 });
@@ -3810,7 +4465,10 @@ async function listConnectors() {
       status: cur.status,
       lastCheck: Number(st.lastCheck || 0),
       lastError: String(st.lastError || ''),
-      detail: cur.detail || String(st.detail || '')
+      detail: cur.detail || String(st.detail || ''),
+      ...(cur.setup ? { setup: cur.setup } : {}),
+      ...(cur.pool ? { pool: cur.pool } : {}),
+      ...(cur.tokenValid !== undefined ? { tokenValid: cur.tokenValid } : {})
     };
   });
 }
@@ -3923,6 +4581,11 @@ async function deliverJobResult(job, answerText) {
   await saveLongJob(job).catch(() => {});
   await recordChatTurn(job.chatId || 'doom-activity',
     job.chatId ? undefined : 'Doom activity', '', text);
+  // v3.10.0 push (honest no-op until FCM is configured).
+  await sendPush(
+    job.status === 'waiting_input' ? 'Doom needs you' : 'Doom job finished',
+    text, { jobId: job.id, status: job.status, kind: 'job' }
+  ).catch(() => {});
   return true;
 }
 async function loadSchedules() {
@@ -3939,25 +4602,6 @@ async function loadSchedules() {
    Cancels every active long job + browser task, closes worker
    pages, unregisters background drivers, then re-reads state and
    only reports closed when nothing active remains. */
-async function saveMemoryFact(fact, topic) {
-  const f = String(fact || '').trim().slice(0, 300);
-  const t = String(topic || 'general').trim().toLowerCase().slice(0, 40) || 'general';
-  if (!f) return { error: 'fact_required' };
-  if (/password|verification code|api[_ ]?key|token|secret/i.test(f)) return { error: 'refused_secret' };
-  const doc = await fsGet('doom_chats/memory-owner').catch(() => null);
-  let facts = [];
-  try { facts = JSON.parse((doc && doc.factsJson) || '[]'); } catch (_e) { facts = []; }
-  if (!Array.isArray(facts)) facts = [];
-  facts = facts.filter(x => x && x.topic !== t);
-  facts.unshift({ topic: t, fact: f, at: Date.now() });
-  facts = facts.slice(0, 60);
-  await fsPatch('doom_chats/memory-owner', { factsJson: JSON.stringify(facts), updatedAt: Date.now() });
-  // Verify by reading back — never claim saved on words alone.
-  const back = await fsGet('doom_chats/memory-owner').catch(() => null);
-  let verified = false;
-  try { verified = JSON.parse((back && back.factsJson) || '[]').some(x => x && x.fact === f); } catch (_e) {}
-  return { ok: verified, saved: f, topic: t, verified };
-}
 async function closeActiveBrowser() {
   const closed = [];
   let jobs = [];
@@ -4019,6 +4663,622 @@ async function saveSchedules(items, lease) {
   await fsPatch('doom_chats/schedules-owner', patch);
 }
 
+/* ── v3.10.0 MEMORY ──────────────────────────────────────────────
+   Facts live in doom_chats/memory-owner factsJson (existing store).
+   Each fact: {id, topic, fact, at, source}. Same topic replaces,
+   exact duplicates dedupe, secrets are refused, cap 100. Recall is
+   ranked by relevance to the current message, not first-30. */
+const MEMORY_CAP = 100;
+function memoryId(topic, fact) {
+  let h = 0;
+  const str = String(topic) + '|' + String(fact).toLowerCase();
+  for (let i = 0; i < str.length; i++) h = ((h << 5) - h + str.charCodeAt(i)) | 0;
+  return 'mem_' + Math.abs(h).toString(36) + '_' + Date.now().toString(36);
+}
+function isSecretFact(fact) {
+  const f = String(fact || '');
+  return /password|passcode|verification code|otp|api[_ ]?key|access token|refresh token|secret|private key|seed phrase/i.test(f) ||
+    /\b(?:sk|gsk|AIza|ghp|xox[bap])[-_A-Za-z0-9]{12,}\b/.test(f) ||
+    /\b\d{6}\b.*\bcode\b/i.test(f);
+}
+async function loadMemoryFacts() {
+  const doc = await fsGet('doom_chats/memory-owner').catch(() => null);
+  let facts = [];
+  try { facts = JSON.parse((doc && doc.factsJson) || '[]'); } catch (_e) { facts = []; }
+  if (!Array.isArray(facts)) facts = [];
+  return facts.filter(f => f && typeof f.fact === 'string').map(f => ({
+    id: String(f.id || memoryId(f.topic || 'general', f.fact)),
+    topic: String(f.topic || 'general').toLowerCase().slice(0, 40),
+    fact: String(f.fact).slice(0, 300),
+    at: Number(f.at || 0),
+    source: String(f.source || 'manual')
+  }));
+}
+async function saveMemoryFacts(facts) {
+  const capped = facts.slice(0, MEMORY_CAP);
+  await fsPatch('doom_chats/memory-owner', {
+    factsJson: JSON.stringify(capped), updatedAt: Date.now()
+  });
+  return capped;
+}
+async function saveMemoryFact(fact, topic, source) {
+  const f = String(fact || '').trim().slice(0, 300);
+  const t = String(topic || 'general').trim().toLowerCase().slice(0, 40) || 'general';
+  if (!f) return { ok: false, error: 'fact_required' };
+  if (isSecretFact(f)) return { ok: false, error: 'refused_secret' };
+  let facts = await loadMemoryFacts();
+  const norm = f.toLowerCase().replace(/\s+/g, ' ');
+  const existing = facts.find(x => x.fact.toLowerCase().replace(/\s+/g, ' ') === norm);
+  if (existing) return { ok: true, saved: f, topic: existing.topic, id: existing.id, deduped: true, total: facts.length, verified: true };
+  // Same topic replaces the older fact (corrections win), except
+  // idea/goal lists where several entries may coexist.
+  if (!['idea', 'goal', 'person'].includes(t)) facts = facts.filter(x => x.topic !== t);
+  const entry = { id: memoryId(t, f), topic: t, fact: f, at: Date.now(), source: source || 'manual' };
+  facts.unshift(entry);
+  facts = await saveMemoryFacts(facts);
+  const back = await loadMemoryFacts();
+  const verified = back.some(x => x.id === entry.id);
+  return { ok: verified, saved: f, topic: t, id: entry.id, total: facts.length, verified };
+}
+async function deleteMemoryFact(idOrTopic) {
+  const key = String(idOrTopic || '').trim();
+  if (!key) return { ok: false, error: 'id_or_topic_required' };
+  const facts = await loadMemoryFacts();
+  const kept = facts.filter(f => f.id !== key && f.topic !== key.toLowerCase());
+  const deleted = facts.length - kept.length;
+  if (deleted) await saveMemoryFacts(kept);
+  return { ok: true, deleted, total: kept.length };
+}
+function memoryTokens(text) {
+  return new Set(String(text || '').toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u).filter(w => w.length >= 3));
+}
+/* Ranked recall: keyword overlap with the message + topic match +
+   recency + standing topics (profile/goal/preference). */
+function rankMemoryFacts(facts, message, limit) {
+  const msgTokens = memoryTokens(message);
+  const now = Date.now();
+  const scored = (facts || []).map(f => {
+    const ft = memoryTokens(f.fact + ' ' + f.topic);
+    let score = 0;
+    for (const t of msgTokens) if (ft.has(t)) score += 3;
+    if (msgTokens.has(f.topic)) score += 4;
+    if (['profile', 'goal', 'preference', 'language', 'school'].includes(f.topic)) score += 1.5;
+    const ageDays = f.at ? (now - f.at) / 86400000 : 365;
+    score += Math.max(0, 1.5 - ageDays / 30);
+    return { f, score };
+  }).sort((a, b) => b.score - a.score || (b.f.at || 0) - (a.f.at || 0));
+  return scored.slice(0, limit || 12).map(x => x.f);
+}
+/* Auto-extract durable facts after a turn — deterministic patterns
+   only (no extra model call, no quota burn). Profile / goals /
+   people / preferences, EN + Amharic. Secrets never extracted. */
+function extractDurableFacts(message) {
+  const m = String(message || '').trim();
+  if (!m || m.length < 8 || m.length > 600 || isSecretFact(m)) return [];
+  const out = [];
+  const push = (topic, fact) => {
+    const f = String(fact || '').trim().replace(/\s+/g, ' ').slice(0, 200);
+    if (f.length >= 4 && !isSecretFact(f)) out.push({ topic, fact: f });
+  };
+  let mm;
+  if ((mm = /\bmy name is ([A-Za-z][A-Za-z' -]{1,40})/i.exec(m))) push('profile', `Name: ${mm[1].trim()}`);
+  if ((mm = /ስሜ\s+([ሀ-፿A-Za-z][ሀ-፿A-Za-z' -]{1,40}?)(?:\s+ነው|\s+ነኝ|[።.!]|$)/.exec(m))) push('profile', `ስም: ${mm[1].trim()}`);
+  if ((mm = /\bi (?:live|am living) in ([A-Za-z][A-Za-z' -]{1,40})/i.exec(m))) push('profile', `Lives in ${mm[1].trim()}`);
+  if ((mm = /\bi(?:'m| am) (?:in )?grade (\d{1,2})\b/i.exec(m))) push('school', `Grade ${mm[1]}`);
+  if ((mm = /\bmy school is ([A-Za-z][A-Za-z' -]{2,60})/i.exec(m))) push('school', `School: ${mm[1].trim()}`);
+  if ((mm = /\bmy goal is (?:to )?(.{4,140})/i.exec(m))) push('goal', `Goal: ${mm[1].trim().replace(/[.!]$/, '')}`);
+  if ((mm = /ግቤ\s+(.{4,140})/.exec(m))) push('goal', `ግብ: ${mm[1].trim().replace(/[።.!]$/, '')}`);
+  if ((mm = /\bi (?:prefer|like|love) (.{3,100})/i.exec(m)) && !/\bto (?:open|send|log|close)\b/i.test(mm[0])) {
+    push('preference', `Prefers/likes ${mm[1].trim().replace(/[.!]$/, '')}`);
+  }
+  if ((mm = /(.{2,60}?)\s+እወዳለሁ/.exec(m))) push('preference', `ይወዳል: ${mm[1].trim()}`);
+  if ((mm = /\b([A-Z][a-z]+) is my (friend|teacher|mother|father|sister|brother|classmate)\b/.exec(m))) {
+    push('person', `${mm[1]} is his ${mm[2]}`);
+  }
+  if ((mm = /\bi (?:speak|can speak) ([A-Za-z, and]{3,60})/i.exec(m))) push('language', `Speaks ${mm[1].trim()}`);
+  if ((mm = /\bremember (?:that )?(.{4,180})/i.exec(m))) push('general', mm[1].trim());
+  // Dedupe within the turn.
+  const seen = new Set();
+  return out.filter(x => {
+    const k = x.topic + '|' + x.fact.toLowerCase();
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  }).slice(0, 4);
+}
+async function autoExtractMemory(message) {
+  const facts = extractDurableFacts(message);
+  const saved = [];
+  for (const f of facts) {
+    try {
+      const out = await saveMemoryFact(f.fact, f.topic, 'auto');
+      if (out.ok && !out.deduped) saved.push(out);
+    } catch (_e) { /* best-effort */ }
+  }
+  return saved;
+}
+
+/* ── v3.10.0 GOOGLE CONNECTORS (Calendar / Drive / Gmail health) ──
+   Same OAuth refresh token as Gmail. If the token was granted
+   without Calendar/Drive scopes, Google answers 403 — surfaced
+   honestly with the exact re-consent step, never faked. */
+const GOOGLE_SCOPE_FIX = 'Re-run the Google OAuth consent for the "Anu Gmail" app adding this scope, then update GMAIL_REFRESH_TOKEN in Vercel (Production) and redeploy.';
+let gmailHealthCache = { at: 0, value: null };
+async function gmailHealthCheck(force) {
+  if (!gmailConfigured()) {
+    return { configured: false, tokenValid: false, status: 'unconfigured',
+      detail: 'Set GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN in Vercel.',
+      fix: 'Create/reuse the Google OAuth client, grant Gmail scopes, set the three env vars in Vercel Production, redeploy.' };
+  }
+  if (!force && gmailHealthCache.value && Date.now() - gmailHealthCache.at < 5 * 60 * 1000) {
+    return gmailHealthCache.value;
+  }
+  let value;
+  try {
+    await gmailAccessToken();
+    value = { configured: true, tokenValid: true, status: 'ok', detail: 'OAuth refresh token valid.', fix: '' };
+  } catch (e) {
+    const code = String(e.googleError || '');
+    const expired = code === 'invalid_grant' || /invalid_grant/.test(e.message || '');
+    value = {
+      configured: true, tokenValid: false, status: 'error',
+      detail: expired
+        ? 'Gmail refresh token expired/revoked (invalid_grant).'
+        : `Gmail token check failed: ${clip(e.message || 'error', 160)}`,
+      fix: expired
+        ? 'Publish the Google OAuth app (Google Cloud Console → APIs & Services → OAuth consent screen → Publish app) so refresh tokens stop expiring after 7 days, then re-issue the refresh token once and update GMAIL_REFRESH_TOKEN in Vercel (Production), redeploy.'
+        : 'Check GMAIL_CLIENT_ID / GMAIL_CLIENT_SECRET / GMAIL_REFRESH_TOKEN in Vercel match the Google OAuth client, then redeploy.'
+    };
+  }
+  gmailHealthCache = { at: Date.now(), value };
+  return value;
+}
+async function googleApiGet(url, scopeName) {
+  if (!gmailConfigured()) {
+    return { ok: false, error: 'google_not_configured',
+      detail: 'Google OAuth is not configured (GMAIL_CLIENT_ID / SECRET / REFRESH_TOKEN).',
+      fix: GOOGLE_SCOPE_FIX };
+  }
+  let token;
+  try {
+    token = await gmailAccessToken();
+  } catch (e) {
+    const health = await gmailHealthCheck(true);
+    return { ok: false, error: 'google_token_invalid', detail: health.detail, fix: health.fix };
+  }
+  const r = await httpRequest(url, { headers: { Authorization: `Bearer ${token}` } }, 12000);
+  if (r.ok) return { ok: true, body: r.body || {} };
+  const scopeMissing = r.status === 401 || r.status === 403;
+  return {
+    ok: false,
+    error: scopeMissing ? 'google_scope_missing' : 'google_api_failed',
+    status: r.status,
+    scope: scopeName,
+    detail: scopeMissing
+      ? `Google refused (HTTP ${r.status}) — the saved refresh token was not granted the ${scopeName} scope.`
+      : `Google API failed: HTTP ${r.status}`,
+    fix: scopeMissing
+      ? `Add scope ${scopeName} in Google Cloud Console → OAuth consent screen, re-run consent, update GMAIL_REFRESH_TOKEN in Vercel (Production), redeploy.`
+      : 'Try again in a moment.'
+  };
+}
+async function calendarList(days) {
+  const d = Math.min(60, Math.max(1, Number(days) || 7));
+  const now = new Date();
+  const until = new Date(now.getTime() + d * 86400000);
+  const url = 'https://www.googleapis.com/calendar/v3/calendars/primary/events' +
+    `?timeMin=${encodeURIComponent(now.toISOString())}` +
+    `&timeMax=${encodeURIComponent(until.toISOString())}` +
+    '&singleEvents=true&orderBy=startTime&maxResults=25';
+  const out = await googleApiGet(url, 'https://www.googleapis.com/auth/calendar.readonly');
+  if (!out.ok) return out;
+  const events = ((out.body && out.body.items) || []).map(e => ({
+    id: e.id || '',
+    title: String(e.summary || '(no title)'),
+    start: (e.start && (e.start.dateTime || e.start.date)) || '',
+    end: (e.end && (e.end.dateTime || e.end.date)) || '',
+    location: String(e.location || ''),
+    description: clip(String(e.description || ''), 300)
+  }));
+  return { ok: true, days: d, events };
+}
+async function driveSearch(query) {
+  const q = String(query || '').trim().slice(0, 120);
+  if (!q) return { ok: false, error: 'query_required' };
+  const driveQ = `name contains '${q.replace(/'/g, "\\'")}' and trashed = false`;
+  const url = 'https://www.googleapis.com/drive/v3/files' +
+    `?q=${encodeURIComponent(driveQ)}&pageSize=20` +
+    '&fields=' + encodeURIComponent('files(id,name,mimeType,modifiedTime,size,webViewLink)');
+  const out = await googleApiGet(url, 'https://www.googleapis.com/auth/drive.metadata.readonly');
+  if (!out.ok) return out;
+  const files = ((out.body && out.body.files) || []).map(f => ({
+    id: f.id || '', name: String(f.name || ''), mimeType: String(f.mimeType || ''),
+    modifiedTime: String(f.modifiedTime || ''), size: Number(f.size || 0),
+    webViewLink: String(f.webViewLink || '')
+  }));
+  return { ok: true, query: q, files };
+}
+async function gmailUnreadCount() {
+  if (!gmailConfigured()) return { configured: false, unreadCount: null };
+  try {
+    const token = await gmailAccessToken();
+    const list = await gmailApi('/users/me/messages?q=is%3Aunread&maxResults=1', token);
+    return { configured: true, unreadCount: Number(list.resultSizeEstimate || 0) };
+  } catch (e) {
+    const health = await gmailHealthCheck(true);
+    return { configured: true, unreadCount: null, error: health.detail, fix: health.fix };
+  }
+}
+
+/* ── v3.10.0 BRIEFING / PROACTIVITY ──────────────────────────────
+   Unfinished jobs (with follow-up flags), due/upcoming schedules,
+   memory highlights, unread Gmail count. Pure server reads. */
+async function buildBriefing() {
+  const now = Date.now();
+  let jobs = [];
+  try {
+    jobs = (await fsList('doom_jobs', { pageSize: 50 }))
+      .map(d => ({ id: d.id, ...d.data })).filter(j => !j.direct);
+  } catch (_e) { jobs = []; }
+  const unfinished = jobs
+    .filter(j => ['running', 'paused', 'waiting_input', 'failed'].includes(String(j.status || '')))
+    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+    .slice(0, 10)
+    .map(j => {
+      const stale = j.updatedAt && now - Number(j.updatedAt) > 45 * 60 * 1000;
+      const followUp = j.status === 'waiting_input' || j.status === 'paused' ||
+        j.status === 'failed' || (j.status === 'running' && stale);
+      return {
+        jobId: j.id, title: String(j.title || 'Job'), status: String(j.status || ''),
+        currentStep: Number(j.currentStep || 0), totalSteps: Number(j.totalSteps || 0),
+        waitingInput: clip(String(j.waitingInput || ''), 240),
+        updatedAt: Number(j.updatedAt || 0), stale: Boolean(stale), followUp
+      };
+    });
+  const sched = await loadSchedules().catch(() => ({ items: [] }));
+  const pending = (sched.items || []).filter(i => !i.done)
+    .sort((a, b) => Number(a.at) - Number(b.at));
+  const dueSchedules = pending.filter(i => Number(i.at) <= now)
+    .map(i => ({ id: i.id, text: String(i.text || ''), at: Number(i.at), repeat: i.repeat || 'none', kind: i.kind || 'reminder' }));
+  const upcomingSchedules = pending.filter(i => Number(i.at) > now).slice(0, 10)
+    .map(i => ({ id: i.id, text: String(i.text || ''), at: Number(i.at), repeat: i.repeat || 'none', kind: i.kind || 'reminder' }));
+  let facts = [];
+  try { facts = await loadMemoryFacts(); } catch (_e) { facts = []; }
+  const memoryHighlights = rankMemoryFacts(facts, 'goal profile preference school', 6)
+    .map(f => ({ id: f.id, topic: f.topic, fact: f.fact, at: f.at }));
+  const gmail = await gmailUnreadCount();
+  const followUp = unfinished.filter(j => j.followUp);
+  const lines = [];
+  lines.push(unfinished.length
+    ? `${unfinished.length} unfinished job${unfinished.length === 1 ? '' : 's'}${followUp.length ? ` (${followUp.length} need follow-up)` : ''}: ` +
+      unfinished.map(j => `${j.title} [${j.status} ${j.currentStep}/${j.totalSteps}]`).join('; ')
+    : 'No unfinished jobs.');
+  lines.push(dueSchedules.length
+    ? `${dueSchedules.length} schedule(s) due now: ${dueSchedules.map(i => i.text).join('; ')}`
+    : upcomingSchedules.length
+      ? `Next schedule: ${upcomingSchedules[0].text} at ${new Date(upcomingSchedules[0].at).toISOString()}`
+      : 'No schedules pending.');
+  if (gmail.unreadCount !== null && gmail.unreadCount !== undefined) {
+    lines.push(`Gmail: ${gmail.unreadCount} unread.`);
+  } else if (gmail.configured) {
+    lines.push(`Gmail: unread count unavailable — ${gmail.error || 'token problem'}`);
+  }
+  if (memoryHighlights.length) {
+    lines.push('Remembered: ' + memoryHighlights.map(f => f.fact).join('; '));
+  }
+  return {
+    ok: true, generatedAt: now, summary: lines.join('\n'),
+    unfinishedJobs: unfinished, followUp,
+    dueSchedules, upcomingSchedules, memoryHighlights, gmail
+  };
+}
+
+/* ── v3.10.0 WORK TOOLS: sandboxed code + file maker ─────────────
+   run_code: node:vm, no require/process/network/fs, string code
+   generation disabled (eval/Function escapes blocked), console
+   defined INSIDE the context (no host objects leak in), 3s
+   timeout, 8KB output cap. vm is not a perfect security boundary
+   — the mitigations above plus no host references are the wall;
+   it runs only the owner's own code on his own backend. */
+function runCodeSandbox(language, code) {
+  const lang = String(language || 'js').toLowerCase();
+  const src = String(code || '');
+  if (!src.trim()) return { ok: false, output: '', error: 'code_required', ms: 0 };
+  if (src.length > 20000) return { ok: false, output: '', error: 'code_too_long (20KB cap)', ms: 0 };
+  if (lang === 'python' || lang === 'py') {
+    const hasPython = existsSync('/usr/bin/python3') || existsSync('/usr/local/bin/python3');
+    return {
+      ok: false, output: '', ms: 0,
+      error: hasPython
+        ? 'python_unsupported: a Python binary exists here but Doom does not execute unsandboxed Python on the server. Use JavaScript (language:"js").'
+        : 'python_unsupported: this Vercel Node runtime has no Python. Use JavaScript (language:"js").'
+    };
+  }
+  if (!['js', 'javascript', 'node'].includes(lang)) {
+    return { ok: false, output: '', error: `unsupported_language: ${lang} (use js)`, ms: 0 };
+  }
+  const started = Date.now();
+  const bootstrap = `
+    const __out = [];
+    const __fmt = (v) => {
+      if (typeof v === 'string') return v;
+      try { const j = JSON.stringify(v); return j === undefined ? String(v) : j; }
+      catch (_e) { return String(v); }
+    };
+    Object.defineProperty(globalThis, '__doomOut', { value: __out, writable: false, configurable: false });
+    globalThis.console = {
+      log: (...a) => __out.push(a.map(__fmt).join(' ')),
+      info: (...a) => __out.push(a.map(__fmt).join(' ')),
+      warn: (...a) => __out.push(a.map(__fmt).join(' ')),
+      error: (...a) => __out.push(a.map(__fmt).join(' '))
+    };
+  `;
+  let output = '';
+  let error = null;
+  try {
+    const context = vm.createContext(Object.create(null), {
+      codeGeneration: { strings: false, wasm: false }
+    });
+    new vm.Script(bootstrap).runInContext(context, { timeout: 1000 });
+    const result = new vm.Script(src).runInContext(context, { timeout: 3000 });
+    const collected = new vm.Script('__doomOut.join("\\n")').runInContext(context, { timeout: 1000 });
+    output = String(collected || '');
+    if (result !== undefined && result !== null && typeof result !== 'object') {
+      output += (output ? '\n' : '') + String(result);
+    } else if (result !== undefined && result !== null) {
+      try { output += (output ? '\n' : '') + JSON.stringify(result); } catch (_e) {}
+    }
+  } catch (e) {
+    error = clip(String((e && e.message) || e), 500);
+    // Recover whatever was logged before the error.
+    try { output = output || ''; } catch (_e) {}
+  }
+  if (output.length > 8192) output = output.slice(0, 8192) + '\n…[output truncated at 8KB]';
+  return { ok: !error, output, error, ms: Date.now() - started };
+}
+
+const FILE_KINDS = {
+  text: { ext: '.txt', mime: 'text/plain' },
+  txt: { ext: '.txt', mime: 'text/plain' },
+  md: { ext: '.md', mime: 'text/markdown' },
+  markdown: { ext: '.md', mime: 'text/markdown' },
+  csv: { ext: '.csv', mime: 'text/csv' },
+  html: { ext: '.html', mime: 'text/html' },
+  pdf: { ext: '.pdf', mime: 'application/pdf' }
+};
+function sanitizeFilename(name, kind) {
+  let base = String(name || 'doom-file').trim()
+    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').replace(/\s+/g, '-').slice(0, 80);
+  if (!base || base === '.' || base === '..') base = 'doom-file';
+  const ext = FILE_KINDS[kind].ext;
+  if (!base.toLowerCase().endsWith(ext)) {
+    base = base.replace(/\.[A-Za-z0-9]{1,8}$/, '') + ext;
+  }
+  return base;
+}
+/* Minimal real PDF: Helvetica, escaped text, wrapped, multi-page,
+   correct xref offsets. Non-WinAnsi characters (e.g. Ge'ez) cannot
+   render in a base-14 font without embedding — they become '?'
+   and the payload says so honestly via unicodeNote. */
+function buildPdfBase64(content, title) {
+  const rawLines = String(content || '').replace(/\r\n/g, '\n').split('\n');
+  const wrapped = [];
+  let replaced = 0;
+  const clean = (line) => {
+    let out = '';
+    for (const ch of String(line)) {
+      const code = ch.codePointAt(0);
+      if (code === 9) out += '    ';
+      else if (code >= 32 && code <= 255) out += ch;
+      else { out += '?'; replaced++; }
+    }
+    return out;
+  };
+  for (const raw of rawLines) {
+    const line = clean(raw);
+    if (line.length <= 92) { wrapped.push(line); continue; }
+    let rest = line;
+    while (rest.length > 92) {
+      let cut = rest.lastIndexOf(' ', 92);
+      if (cut < 40) cut = 92;
+      wrapped.push(rest.slice(0, cut));
+      rest = rest.slice(cut).trimStart();
+    }
+    wrapped.push(rest);
+  }
+  const LINES_PER_PAGE = 45;
+  const pages = [];
+  for (let i = 0; i < wrapped.length; i += LINES_PER_PAGE) {
+    pages.push(wrapped.slice(i, i + LINES_PER_PAGE));
+  }
+  if (!pages.length) pages.push(['']);
+  const esc = (t) => t.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+  const objects = [];
+  const addObj = (body) => { objects.push(body); return objects.length; };
+  // 1 catalog, 2 pages, 3 font, 4 bold font, then page/content pairs.
+  addObj('<< /Type /Catalog /Pages 2 0 R >>');
+  const pageObjNums = pages.map((_, i) => 5 + i * 2);
+  addObj(`<< /Type /Pages /Kids [${pageObjNums.map(n => n + ' 0 R').join(' ')}] /Count ${pages.length} >>`);
+  addObj('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
+  addObj('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
+  pages.forEach((lines, pi) => {
+    const contentNum = 6 + pi * 2;
+    addObj(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents ${contentNum} 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>`);
+    let stream = 'BT /F1 11 Tf 50 792 Td 15 TL\n';
+    lines.forEach((line, li) => {
+      if (pi === 0 && li === 0 && title) stream += `/F2 14 Tf (${esc(line)}) Tj T* /F1 11 Tf\n`;
+      else stream += `(${esc(line)}) Tj T*\n`;
+    });
+    stream += 'ET';
+    addObj(`<< /Length ${Buffer.byteLength(stream, 'latin1')} >>\nstream\n${stream}\nendstream`);
+  });
+  let pdf = '%PDF-1.4\n';
+  const offsets = [0];
+  objects.forEach((body, i) => {
+    offsets.push(Buffer.byteLength(pdf, 'latin1'));
+    pdf += `${i + 1} 0 obj\n${body}\nendobj\n`;
+  });
+  const xrefAt = Buffer.byteLength(pdf, 'latin1');
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (let i = 1; i <= objects.length; i++) {
+    pdf += String(offsets[i]).padStart(10, '0') + ' 00000 n \n';
+  }
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefAt}\n%%EOF`;
+  const buf = Buffer.from(pdf, 'latin1');
+  return { base64: buf.toString('base64'), bytes: buf.length, pages: pages.length, replacedChars: replaced };
+}
+function makeFilePayload(input) {
+  const content = String((input && input.content) ?? '');
+  if (content.length > 200000) return { ok: false, error: 'content_too_long (200KB cap)' };
+  let kind = String((input && input.kind) || '').toLowerCase().trim();
+  const nameIn = String((input && input.filename) || '');
+  if (!FILE_KINDS[kind]) {
+    const ext = (nameIn.match(/\.([A-Za-z0-9]{1,8})$/) || [])[1];
+    kind = ext && FILE_KINDS[ext.toLowerCase()] ? ext.toLowerCase() : 'text';
+  }
+  if (kind === 'txt') kind = 'text';
+  if (kind === 'markdown') kind = 'md';
+  const filename = sanitizeFilename(nameIn || ('doom-file' + FILE_KINDS[kind].ext), kind);
+  const mime = FILE_KINDS[kind].mime;
+  if (kind === 'pdf') {
+    const firstLine = content.split('\n').find(l => l.trim()) || '';
+    const pdf = buildPdfBase64(content, firstLine.length <= 80 ? firstLine : '');
+    return {
+      ok: true, filename, mime, kind, base64: pdf.base64,
+      bytes: pdf.bytes, pages: pdf.pages,
+      ...(pdf.replacedChars ? { unicodeNote: `${pdf.replacedChars} non-Latin character(s) could not render in the built-in PDF font and show as ?. Use kind:"md" for Amharic text.` } : {})
+    };
+  }
+  return { ok: true, filename, mime, kind, content, bytes: Buffer.byteLength(content, 'utf8') };
+}
+
+/* ── v3.10.0 PUSH (FCM server side) ──────────────────────────────
+   Device tokens in doom_chats/push-owner. Send via FCM HTTP v1
+   (FCM_SERVICE_ACCOUNT JSON env) or legacy FCM_SERVER_KEY; with
+   neither, sendPush is an honest no-op. Tokens never returned. */
+function pushConfigured() {
+  return Boolean(FCM_SERVICE_ACCOUNT || FCM_SERVER_KEY);
+}
+async function loadPushDevices() {
+  const doc = await fsGet('doom_chats/push-owner').catch(() => null);
+  let devices = [];
+  try { devices = JSON.parse((doc && doc.tokensJson) || '[]'); } catch (_e) { devices = []; }
+  return Array.isArray(devices) ? devices.filter(d => d && d.token) : [];
+}
+async function savePushDevices(devices) {
+  await fsPatch('doom_chats/push-owner', {
+    tokensJson: JSON.stringify(devices.slice(0, 10)), updatedAt: Date.now()
+  });
+}
+async function pushRegister(token, platform) {
+  const t = String(token || '').trim();
+  if (!t || t.length < 10 || t.length > 4096) return { ok: false, error: 'token_required' };
+  const devices = await loadPushDevices();
+  const kept = devices.filter(d => d.token !== t);
+  kept.unshift({ token: t, platform: String(platform || 'android').slice(0, 30), at: Date.now() });
+  await savePushDevices(kept);
+  return { ok: true, registered: true, devices: kept.length, configured: pushConfigured() };
+}
+async function pushStatus() {
+  const devices = await loadPushDevices().catch(() => []);
+  return {
+    ok: true,
+    configured: pushConfigured(),
+    method: FCM_SERVICE_ACCOUNT ? 'fcm_v1' : (FCM_SERVER_KEY ? 'legacy' : null),
+    registeredDevices: devices.length,
+    platforms: devices.map(d => ({ platform: d.platform || 'android', at: Number(d.at || 0) })),
+    setupMissing: pushConfigured() ? '' :
+      'Firebase console → add Android app com.anani.doom → download google-services.json for the app build; Project settings → Service accounts → generate key → set its JSON as FCM_SERVICE_ACCOUNT in Vercel (Production), redeploy.'
+  };
+}
+function base64url(buf) {
+  return Buffer.from(buf).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+async function fcmV1AccessToken(serviceAccount) {
+  const now = Math.floor(Date.now() / 1000);
+  const header = base64url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+  const claims = base64url(JSON.stringify({
+    iss: serviceAccount.client_email,
+    scope: 'https://www.googleapis.com/auth/firebase.messaging',
+    aud: 'https://oauth2.googleapis.com/token',
+    iat: now, exp: now + 3600
+  }));
+  const signer = createSign('RSA-SHA256');
+  signer.update(header + '.' + claims);
+  const signature = base64url(signer.sign(serviceAccount.private_key));
+  const jwt = header + '.' + claims + '.' + signature;
+  const r = await httpRequest('https://oauth2.googleapis.com/token', {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: jwt
+    }).toString()
+  }, 10000);
+  if (!r.ok || !(r.body && r.body.access_token)) {
+    throw new Error(`FCM token exchange failed: HTTP ${r.status}`);
+  }
+  return r.body.access_token;
+}
+async function sendPush(title, body, data) {
+  if (!pushConfigured()) return { sent: false, reason: 'fcm_not_configured' };
+  let devices = [];
+  try { devices = await loadPushDevices(); } catch (_e) { devices = []; }
+  if (!devices.length) return { sent: false, reason: 'no_registered_device' };
+  const note = {
+    title: clip(String(title || 'Doom'), 120),
+    body: clip(String(body || ''), 400)
+  };
+  const dataStrings = {};
+  for (const [k, v] of Object.entries(data || {})) dataStrings[k] = String(v).slice(0, 200);
+  let sentCount = 0;
+  const deadTokens = new Set();
+  const errors = [];
+  try {
+    if (FCM_SERVICE_ACCOUNT) {
+      let sa;
+      try { sa = JSON.parse(FCM_SERVICE_ACCOUNT); }
+      catch (_e) { return { sent: false, reason: 'fcm_service_account_invalid_json' }; }
+      if (!sa.project_id || !sa.client_email || !sa.private_key) {
+        return { sent: false, reason: 'fcm_service_account_incomplete' };
+      }
+      const access = await fcmV1AccessToken(sa);
+      for (const d of devices) {
+        const r = await httpRequest(
+          `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(sa.project_id)}/messages:send`,
+          {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${access}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ message: { token: d.token, notification: note, data: dataStrings } })
+          }, 10000).catch(e => ({ ok: false, status: 0, raw: e.message }));
+        if (r.ok) sentCount++;
+        else {
+          errors.push(`HTTP ${r.status}`);
+          if (/UNREGISTERED|NOT_FOUND|invalid.*token/i.test(r.raw || '')) deadTokens.add(d.token);
+        }
+      }
+    } else {
+      for (const d of devices) {
+        const r = await httpRequest('https://fcm.googleapis.com/fcm/send', {
+          method: 'POST',
+          headers: { Authorization: `key=${FCM_SERVER_KEY}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ to: d.token, notification: note, data: dataStrings })
+        }, 10000).catch(e => ({ ok: false, status: 0, raw: e.message }));
+        if (r.ok && r.body && Number(r.body.success) > 0) sentCount++;
+        else {
+          errors.push(`HTTP ${r.status}`);
+          if (/NotRegistered|InvalidRegistration/i.test(r.raw || '')) deadTokens.add(d.token);
+        }
+      }
+    }
+  } catch (e) {
+    return { sent: false, reason: 'fcm_send_failed', detail: clip(e.message || 'FCM error', 160) };
+  }
+  if (deadTokens.size) {
+    await savePushDevices(devices.filter(d => !deadTokens.has(d.token))).catch(() => {});
+  }
+  return { sent: sentCount > 0, sentCount, devices: devices.length, ...(errors.length ? { errors } : {}) };
+}
+
 /* ── Handler ── */
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -4038,7 +5298,7 @@ export default async function handler(req, res) {
     return res.status(200).json({
       ok: true,
       agent: 'doom',
-      version: '3.9.7',
+      version: '3.10.0',
       background: true,
       keySet: Boolean(COUNCIL_KEY),
       gmail: gmailConfigured(),
@@ -4046,7 +5306,12 @@ export default async function handler(req, res) {
       browserWorker: Boolean(BROWSER_WORKER_URL),
       longJobs: true,
       search: geminiKeysReady().length > 0,
-      providers: { groq: Boolean(GROQ_KEY), gemini: geminiKeysReady().length, openrouter: Boolean(OPENROUTER_KEY) }
+      memory: true,
+      briefing: true,
+      workTools: true,
+      push: pushConfigured(),
+      providers: { groq: Boolean(GROQ_KEY), gemini: geminiKeysReady().length, openrouter: Boolean(OPENROUTER_KEY), cerebras: KEY_POOLS.cerebras.entries.length > 0 },
+      pools: allPoolStats()
     });
   }
 
@@ -4074,7 +5339,7 @@ export default async function handler(req, res) {
   try {
     /* ── chat ── */
     if (action === 'chat') {
-      if (!GROQ_KEY) return res.status(500).json({ error: 'GROQ_API_KEY not configured' });
+      if (!KEY_POOLS.groq.entries.length && !KEY_POOLS.gemini.entries.length) return res.status(500).json({ error: 'No AI provider configured (GROQ_API_KEYS / GEMINI_API_KEYS)' });
       const question = String(body.question || '').trim().slice(0, 4000);
       if (!question) return res.status(400).json({ error: 'Question is required' });
       console.log('[Doom] chat Q:', clip(question, 80));
@@ -4094,6 +5359,7 @@ export default async function handler(req, res) {
         ]).catch(() => {});
       }
       if (out && out.finalAnswer) out.finalAnswer = sanitizeAnswer(out.finalAnswer);
+      await Promise.race([autoExtractMemory(question), new Promise(r => setTimeout(r, 1200))]).catch(() => {});
       return res.status(200).json(out);
     }
 
@@ -4103,7 +5369,7 @@ export default async function handler(req, res) {
        (chat-list + chat-get) with localStorage as fallback. */
     if (action === 'chat-list') {
       const docs = await fsList('doom_chats', { pageSize: 100 });
-      const chats = docs.filter(d => d.id !== 'memory-owner' && d.id !== 'schedules-owner').map(d => ({ id: d.id, ...d.data }))
+      const chats = docs.filter(d => !['memory-owner', 'schedules-owner', 'push-owner'].includes(d.id)).map(d => ({ id: d.id, ...d.data }))
         .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
         .map(c => ({
           chatId: c.id, title: String(c.title || 'New Doom Chat'),
@@ -4197,10 +5463,12 @@ export default async function handler(req, res) {
       }
       if (!(body.resumeLongJob && body.resumeLongJob.jobId)) {
         try {
-          const memDoc = await fsGet('doom_chats/memory-owner').catch(() => null);
-          const facts = JSON.parse((memDoc && memDoc.factsJson) || '[]');
-          if (Array.isArray(facts) && facts.length) {
-            effectiveMessage = '[Long-term memory]\n' + facts.slice(0, 30).map(f => '- ' + String(f.fact || '').slice(0, 200)).join('\n') + '\n[User message]\n' + effectiveMessage;
+          const facts = await loadMemoryFacts();
+          if (facts.length) {
+            const ranked = rankMemoryFacts(facts, message, 12);
+            effectiveMessage = '[Long-term memory — most relevant first]\n' +
+              ranked.map(f => '- ' + String(f.fact || '').slice(0, 200)).join('\n') +
+              '\n[User message]\n' + effectiveMessage;
           }
         } catch (_e) { /* memory is best-effort */ }
       }
@@ -4240,6 +5508,12 @@ export default async function handler(req, res) {
           recordChatTurn(agentChatId, body.chatTitle, message, out.answer),
           new Promise(r => setTimeout(r, 1500))
         ]).catch(() => {});
+      }
+      if (!(body.resumeLongJob && body.resumeLongJob.jobId) && message) {
+        await Promise.race([autoExtractMemory(message), new Promise(r => setTimeout(r, 1200))]).catch(() => {});
+      }
+      if (out && out.needsApproval) {
+        await sendPush('Doom needs approval', `Sign in to ${out.needsApproval.site}?`, { kind: 'approval', site: out.needsApproval.site }).catch(() => {});
       }
       if (out && out.allProvidersBusy) return res.status(503).json({ error: 'all_providers_busy', answer: sanitizeAnswer(out.answer) });
       // v3.9.1: a turn leaving a running long job hands it to the
@@ -4325,6 +5599,17 @@ export default async function handler(req, res) {
         effectiveMessage = (message ? message + '\n' : '') + photoNote;
         if (!message) effectiveMessage = 'What is in this photo?\n' + photoNote;
       }
+      if (!jobId && message) {
+        try {
+          const facts = await loadMemoryFacts();
+          if (facts.length) {
+            const ranked = rankMemoryFacts(facts, message, 8);
+            effectiveMessage = '[Long-term memory — most relevant first]\n' +
+              ranked.map(f => '- ' + String(f.fact || '').slice(0, 200)).join('\n') +
+              '\n[User message]\n' + effectiveMessage;
+          }
+        } catch (_e) { /* best-effort */ }
+      }
       const collector = {};
       let out;
       if (jobId) {
@@ -4370,8 +5655,16 @@ export default async function handler(req, res) {
         needsLogin: out && out.needsLogin,
         needsApproval: out && out.needsApproval,
         codePending: out && out.codePending,
-        browserJob: out && out.browserJob
+        browserJob: out && out.browserJob,
+        files: (out && out.files) || [],
+        sources: (out && out.sources) || []
       });
+      if (!jobId && message) {
+        await Promise.race([autoExtractMemory(message), new Promise(r => setTimeout(r, 1200))]).catch(() => {});
+      }
+      if (out && out.needsApproval) {
+        await sendPush('Doom needs approval', `Sign in to ${out.needsApproval.site}?`, { kind: 'approval', site: out.needsApproval.site }).catch(() => {});
+      }
       if (!jobId && requestId) await storeAgentResult(requestId, shaped);
       if (job) await ensureBackgroundDrive(job).catch(() => {});
       if (agentChatId && shaped.answer && !jobId) {
@@ -4389,7 +5682,7 @@ export default async function handler(req, res) {
       if (!q) return res.status(400).json({ error: 'Search query (q) is required' });
       const out = await geminiSearchWithGrounding(q);
       if (!out) return res.status(503).json({ error: 'search_unavailable', hint: 'Web search is busy right now — try again in a moment.' });
-      return res.status(200).json({ answer: sanitizeAnswer(out.answer || ''), sources: out.sources || [] });
+      return res.status(200).json({ ok: true, answer: sanitizeAnswer(out.answer || ''), sources: out.sources || [] });
     }
 
     /* ── long jobs (v3.4) ── job-create / job-list / job-status /
@@ -4877,8 +6170,10 @@ export default async function handler(req, res) {
         const id = String(raw.id || ('sched_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8))).slice(0, 80);
         const repeat = ['daily', 'weekly'].includes(String(raw.repeat || '').toLowerCase())
           ? String(raw.repeat).toLowerCase() : 'none';
+        const kind = ['morning-briefing', 'watch'].includes(String(raw.kind || '').toLowerCase())
+          ? String(raw.kind).toLowerCase() : 'reminder';
         const prev = byId.get(id);
-        const item = { id, text, at, repeat, chatId: String(raw.chatId || '').trim().slice(0, 80) || null, done: false, doneAt: 0 };
+        const item = { id, text, at, repeat, kind, chatId: String(raw.chatId || '').trim().slice(0, 80) || null, done: false, doneAt: 0 };
         // Re-syncing an already-fired one-off must not re-fire it.
         if (prev && prev.done && Number(prev.at) === at && repeat === 'none') { item.done = true; item.doneAt = prev.doneAt || 0; }
         items.push(item);
@@ -4909,14 +6204,22 @@ export default async function handler(req, res) {
       await saveSchedules(items, { until: now + DRIVE_LEASE_MS, holder });
       try {
         const history = due.chatId ? await loadChatHistory(due.chatId) : [];
-        // v3.9.5: the chat history contains the ORIGINAL "schedule
-        // this in N minutes" order, so a bare due.text made the
-        // model answer "scheduled" again instead of executing
-        // (live 12 Dec). Mark it due-now, execute-don't-reschedule.
-        const out = await runAgent(
-          '[Scheduled task — due NOW. Execute it now and report the result. Do NOT schedule it again.]\n' + due.text,
-          history, null, null, null, null, false, null, {}, due.chatId || null);
-        const answer = sanitizeAnswer((out && out.answer) || 'Done.');
+        let answer;
+        if (due.kind === 'morning-briefing') {
+          const briefing = await buildBriefing();
+          answer = sanitizeAnswer('☀️ Morning briefing\n' + briefing.summary);
+        } else {
+          // v3.9.5: mark due-now, execute-don't-reschedule.
+          // watch kind: check the topic with search and report
+          // only what is new/relevant, with sources.
+          const instruction = due.kind === 'watch'
+            ? '[Watch task — due NOW. Use the search tool to check this topic and report what is new or changed, with sources. Do NOT schedule it again.]\n' + due.text
+            : '[Scheduled task — due NOW. Execute it now and report the result. Do NOT schedule it again.]\n' + due.text;
+          const out = await runAgent(instruction, history, null, null, null, null, false, null, {}, due.chatId || null);
+          answer = sanitizeAnswer((out && out.answer) || 'Done.');
+        }
+        await sendPush(due.kind === 'morning-briefing' ? 'Doom morning briefing' : 'Doom schedule',
+          clip(answer, 300), { kind: 'schedule', scheduleId: due.id }).catch(() => {});
         await recordChatTurn(due.chatId || 'doom-activity',
           due.chatId ? undefined : 'Doom activity', due.text, answer);
         if (due.repeat === 'daily' || due.repeat === 'weekly') {
@@ -4931,7 +6234,103 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: true, stop: !pending, ran: due.id, pending });
     }
 
-    return res.status(400).json({ error: `Unknown action: ${action || '(none)'}. Use ?action=health|chat|agent|agent-progress|gmail-unread|gmail-code|gmail-search|gmail-send|browser|browser-start|browser-status|browser-list|browser-code|browser-takeover|browser-input|browser-screenshot|browser-handback|browser-stop|vault-save|vault-list|vault-forget|vault-permission|search|job-create|job-list|job-status|job-cancel|job-pause|job-resume|job-login|job-file|chat-list|chat-get|chat-meta|chat-delete|connectors|direct|drive-tick|schedule-sync|schedule-tick` });
+
+    /* ── v3.10.0 memory CRUD ── */
+    if (action === 'memory-list') {
+      const facts = await loadMemoryFacts();
+      const q = String(body.q || body.query || '').trim();
+      const list = q ? rankMemoryFacts(facts, q, 100) : facts;
+      return res.status(200).json({ ok: true, count: facts.length, facts: list });
+    }
+    if (action === 'memory-save') {
+      const out = await saveMemoryFact(String(body.fact || ''), String(body.topic || 'general'));
+      if (!out.ok) return res.status(out.error === 'refused_secret' ? 400 : 500).json(out);
+      return res.status(200).json(out);
+    }
+    if (action === 'memory-delete') {
+      const out = await deleteMemoryFact(String(body.id || body.topic || ''));
+      if (!out.ok) return res.status(400).json(out);
+      return res.status(200).json(out);
+    }
+    if (action === 'memory-clear') {
+      if (body.confirm !== true) return res.status(400).json({ ok: false, error: 'confirm:true is required to clear all memory' });
+      await saveMemoryFacts([]);
+      return res.status(200).json({ ok: true, cleared: true, count: 0 });
+    }
+
+    /* ── v3.10.0 briefing ── */
+    if (action === 'briefing') {
+      return res.status(200).json(await buildBriefing());
+    }
+
+    /* ── v3.10.0 schedule-create (kinds: reminder|morning-briefing|watch) ── */
+    if (action === 'schedule-create') {
+      const text = String(body.text || (body.kind === 'morning-briefing' ? 'Morning briefing' : '')).trim().slice(0, 1000);
+      let at = typeof body.at === 'number' ? body.at : Date.parse(String(body.at || ''));
+      if (!Number.isFinite(at) && Number(body.delayMinutes) > 0) at = Date.now() + Number(body.delayMinutes) * 60000;
+      if (!text || !Number.isFinite(at)) return res.status(400).json({ ok: false, error: 'text and at (ISO/epoch) or delayMinutes are required' });
+      const repeat = ['daily', 'weekly'].includes(String(body.repeat || '').toLowerCase())
+        ? String(body.repeat).toLowerCase()
+        : (String(body.kind || '') === 'morning-briefing' ? 'daily' : 'none');
+      const kind = ['morning-briefing', 'watch'].includes(String(body.kind || '').toLowerCase())
+        ? String(body.kind).toLowerCase() : 'reminder';
+      const state = await loadSchedules();
+      const item = {
+        id: 'sched_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+        text, at, repeat, kind,
+        chatId: String(body.chatId || '').trim().slice(0, 80) || null,
+        done: false, doneAt: 0
+      };
+      state.items.push(item);
+      await saveSchedules(state.items.slice(-50));
+      await ensureScheduleDrive().catch(() => {});
+      return res.status(200).json({ ok: true, schedule: item });
+    }
+
+    /* ── v3.10.0 Google connectors ── */
+    if (action === 'calendar-list') {
+      const out = await calendarList(Number(body.days) || 7);
+      return res.status(out.ok ? 200 : (out.error === 'google_scope_missing' ? 403 : 503)).json(out);
+    }
+    if (action === 'drive-search') {
+      const out = await driveSearch(String(body.q || body.query || ''));
+      return res.status(out.ok ? 200 : (out.error === 'query_required' ? 400 : (out.error === 'google_scope_missing' ? 403 : 503))).json(out);
+    }
+    if (action === 'gmail-health') {
+      return res.status(200).json({ ok: true, gmail: await gmailHealthCheck(body.force === true) });
+    }
+
+    /* ── v3.10.0 work tools ── */
+    if (action === 'run-code') {
+      const out = runCodeSandbox(String(body.language || 'js'), String(body.code || ''));
+      return res.status(200).json(out);
+    }
+    if (action === 'make-file') {
+      const out = makeFilePayload({
+        filename: String(body.filename || ''),
+        content: String(body.content ?? ''),
+        kind: String(body.kind || '')
+      });
+      return res.status(out.ok ? 200 : 400).json(out);
+    }
+
+    /* ── v3.10.0 push ── */
+    if (action === 'push-register') {
+      const out = await pushRegister(String(body.token || ''), String(body.platform || 'android'));
+      return res.status(out.ok ? 200 : 400).json(out);
+    }
+    if (action === 'push-status') {
+      return res.status(200).json(await pushStatus());
+    }
+    if (action === 'push-test') {
+      const out = await sendPush(
+        String(body.title || 'Doom test').slice(0, 120),
+        String(body.body || 'Push is working.').slice(0, 400),
+        { kind: 'test' });
+      return res.status(200).json({ ok: out.sent === true, ...out });
+    }
+
+    return res.status(400).json({ error: `Unknown action: ${action || '(none)'}. Use ?action=health|chat|agent|agent-progress|gmail-unread|gmail-code|gmail-search|gmail-send|browser|browser-start|browser-status|browser-list|browser-code|browser-takeover|browser-input|browser-screenshot|browser-handback|browser-stop|vault-save|vault-list|vault-forget|vault-permission|search|job-create|job-list|job-status|job-cancel|job-pause|job-resume|job-login|job-file|chat-list|chat-get|chat-meta|chat-delete|connectors|direct|drive-tick|schedule-sync|schedule-tick|schedule-create|memory-list|memory-save|memory-delete|memory-clear|briefing|calendar-list|drive-search|gmail-health|run-code|make-file|push-register|push-status|push-test` });
   } catch (e) {
     logErr(action || 'handler', e);
     const msg = e.message || 'Internal error';
