@@ -117,7 +117,7 @@ import { existsSync } from 'node:fs';
 import { gunzipSync, deflateSync } from 'node:zlib';
 
 export const config = { maxDuration: 60 };
-const BACKEND_VERSION = '3.12.0'; // v3.12.0 brain routing/eval, python delegation, Ge'ez PDF, memory synthesis, connector status, push completeness
+const BACKEND_VERSION = '3.12.1'; // v3.12.0 brain routing/eval, python delegation, Ge'ez PDF, memory synthesis, connector status, push completeness
 
 /* ── Env ── */
 const GROQ_KEY = (process.env.GROQ_API_KEY || '').trim();
@@ -6698,6 +6698,53 @@ function runCodeSandbox(language, code) {
    Backend maps that to the run_code shape {ok, output, stdout,
    stderr, exitCode, error, ms, language}. Honest errors when the
    worker is unset, unreachable, or lacks the endpoint. */
+
+/* v3.12.1 EXEC TOKEN BOOTSTRAP: env WORKER_API_TOKEN wins; else a
+   generated token stored AES-GCM encrypted in Firestore; first
+   use encrypts it to the worker's X25519 bootstrap public key
+   (from /health) so the value never appears in chat/logs/files. */
+const EXEC_TOKEN_DOC = 'doom_chats/worker-exec-owner';
+async function resolveExecToken() {
+  if (WORKER_API_TOKEN) return WORKER_API_TOKEN;
+  const cached = globalThis.__doomExecToken;
+  if (cached && Date.now() - cached.at < 300000) return cached.token || '';
+  let token = '';
+  try {
+    if (VAULT_KEY) {
+      const doc = await fsGet(EXEC_TOKEN_DOC);
+      if (doc && doc.enc && doc.iv) token = await vaultDecrypt(doc.enc, doc.iv);
+    }
+    if (!token && BROWSER_WORKER_URL && VAULT_KEY) {
+      const h = await httpRequest(BROWSER_WORKER_URL + '/health', {}, 10000);
+      const pub = h.body && h.body.python && h.body.python.bootstrapPub || h.body && h.body.bootstrapPub;
+      const configured = h.body && (h.body.execAuthConfigured || (h.body.python && h.body.python.execAuthConfigured));
+      if (pub && !configured) {
+        const { generateKeyPairSync, createPublicKey, diffieHellman, hkdfSync, createCipheriv, randomBytes } = await import('node:crypto');
+        const kp = generateKeyPairSync('x25519');
+        const ephPub = kp.publicKey.export({ format: 'jwk' }).x;
+        const workerPub = createPublicKey({ key: { kty: 'OKP', crv: 'X25519', x: String(pub) }, format: 'jwk' });
+        const shared = diffieHellman({ privateKey: kp.privateKey, publicKey: workerPub });
+        const key = Buffer.from(hkdfSync('sha256', shared, Buffer.alloc(0), Buffer.from('doom-exec-token-v1'), 32));
+        const gen = randomBytes(32).toString('base64url');
+        const iv = randomBytes(12);
+        const cipher = createCipheriv('aes-256-gcm', key, iv);
+        const ct = Buffer.concat([cipher.update(gen, 'utf8'), cipher.final(), cipher.getAuthTag()]);
+        const boot = await httpRequest(BROWSER_WORKER_URL + '/bootstrap-token', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ephemeralPub: ephPub, iv: iv.toString('base64url'), ciphertext: ct.toString('base64url') })
+        }, 10000);
+        if (boot.ok && boot.body && boot.body.ok) {
+          token = gen;
+          const { enc, iv: encIv } = await vaultEncrypt(token);
+          await fsPatch(EXEC_TOKEN_DOC, { kind: 'worker-exec', enc, iv: encIv, updatedAt: Date.now() });
+        }
+      }
+    }
+  } catch (e) { logErr('exec-token', e); }
+  globalThis.__doomExecToken = { at: Date.now(), token };
+  return token;
+}
+
 async function runCode(language, code, opts = {}) {
   const lang = String(language || 'js').toLowerCase();
   if (lang !== 'python' && lang !== 'py') {
@@ -6712,11 +6759,12 @@ async function runCode(language, code, opts = {}) {
   }
   const timeoutMs = Math.min(20000, Math.max(1000, Number(opts.timeoutMs) || 10000));
   const started = Date.now();
+  const execToken = await resolveExecToken();
   let r;
   try {
     r = await httpRequest(BROWSER_WORKER_URL + '/exec/python', {
       method: 'POST',
-      headers: workerHeaders({ 'Content-Type': 'application/json' }),
+      headers: { 'Content-Type': 'application/json', ...(execToken ? { 'x-doom-worker-token': execToken } : {}) },
       body: JSON.stringify({ code: src, timeoutMs })
     }, timeoutMs + 5000);
   } catch (e) {
