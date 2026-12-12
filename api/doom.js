@@ -1,5 +1,5 @@
 /* ============================================================
-   Doom v3.7.1 — Ananya's personal AI, built on the Anu Council
+   Doom v3.8.0 — Ananya's personal AI, built on the Anu Council
    Vercel serverless, Node 20+, ESM, native fetch only.
    NO npm packages. maxDuration 60.
 
@@ -25,6 +25,10 @@
      browser-start owner — same body as browser → {jobId} (async job)
      browser-status owner — ?job=<id>&since=<seq> → live job state
                    (steps + latest screenshot, for the dashboard card)
+     browser-takeover/input/screenshot/handback/stop owner — inline
+                   Muse-style control of the held worker page; the
+                   agent pauses, Anani taps/types/scrolls, hand-back
+                   resumes Doom on the same page/session.
      browser-code  owner — {jobId, site} → resume a login paused on a
                    verification-code screen: polls Gmail for a FRESH
                    code, sends it to the worker, returns the final
@@ -597,6 +601,35 @@ async function browserWorkerCancel(jobId) {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}'
     }, 5000);
   } catch (_e) { /* best effort */ }
+}
+
+// v3.8 inline takeover proxy. The app never talks to the worker
+// directly and never sees this token: it is HMAC-derived here from
+// the owner key + jobId, and the worker stores only its SHA-256.
+async function takeoverToken(jobId) {
+  const key = await globalThis.crypto.subtle.importKey(
+    'raw', new TextEncoder().encode(COUNCIL_KEY),
+    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = await globalThis.crypto.subtle.sign(
+    'HMAC', key, new TextEncoder().encode('doom-takeover:' + String(jobId)));
+  return [...new Uint8Array(sig)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+async function browserWorkerTakeover(jobId, verb, payload) {
+  if (!BROWSER_WORKER_URL) throw new Error('Browser worker not configured — set BROWSER_WORKER_URL in Vercel.');
+  const token = await takeoverToken(jobId);
+  const r = await httpRequest(`${BROWSER_WORKER_URL}/run/${encodeURIComponent(jobId)}/${verb}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-doom-takeover': token },
+    body: JSON.stringify(payload || {})
+  }, verb === 'takeover' ? 45000 : 20000);
+  if (r.status === 429) { const e = new Error('browser busy'); e.status = 429; throw e; }
+  if (!r.ok) {
+    const e = new Error((r.body && r.body.error) || `browser worker failed: HTTP ${r.status}`);
+    e.status = r.status;
+    e.body = r.body || null;
+    throw e;
+  }
+  return r.body || {};
 }
 // status {status, steps, result, url} — even when the deadline hits
 // first (status then 'running' or 'waiting_code'); null only if the
@@ -1686,7 +1719,7 @@ async function agentToolCall(name, args, ctx) {
     ctx.longJob = job;
     prog('opening_browser');
     try {
-      const first = await browserWorkerStep(url, { loginSite: site, account: job.account, login, actions: [{ type: 'read' }] });
+      const first = await browserWorkerStep(url, { jobId: job.id, loginSite: site, account: job.account, login, actions: [{ type: 'read' }] });
       if (first && first.url) job.url = first.url;
       // v3.7.1: site in maintenance on the very first read — pause
       // with the reason instead of leaving a running job to retry.
@@ -1720,6 +1753,9 @@ async function agentToolCall(name, args, ctx) {
     if (!job) return { error: 'no_long_job', hint: 'No long job is active — start one with start_long_job first.' };
     if (job.status === 'done' || job.status === 'failed' || job.status === 'cancelled') {
       return { error: 'job_not_running', jobId: job.id, status: job.status };
+    }
+    if (job.userControlled) {
+      return { error: 'user_controlled', jobId: job.id, userControlled: true, waitingInput: 'You are controlling the browser — hand it back when Doom should continue.' };
     }
     if (job.status === 'waiting_input') {
       return { error: 'job_waiting_input', jobId: job.id, waitingInput: job.waitingInput || 'This job is waiting for Anani.' };
@@ -1831,6 +1867,12 @@ async function agentToolCall(name, args, ctx) {
         job.quizRecoveryTried = (job.quizRecoveryTried || 0) + 1;
         job.quizSameCount = 0;
       }
+    } else if (job.justHandedBack) {
+      // First step after hand-back reads the exact page Anani left;
+      // server navigation resumes only on later steps.
+      actions = [{ type: 'read' }];
+      baseUrl = job.url;
+      job.justHandedBack = false;
     } else {
       const visitedSet = new Set((job.visitedUrls || []).map(u => normActUrl(u)));
       const courseLinksArr = Array.isArray(job.courseLinks) ? job.courseLinks : [];
@@ -1855,7 +1897,7 @@ async function agentToolCall(name, args, ctx) {
       // screenshot — the app's live "Desktop use" card shows it. The
       // model is told shot:true too, but this forces it so the live view
       // never goes dark because the model forgot the flag.
-      out = await browserWorkerStep(baseUrl, { loginSite: job.site, account: job.account, login, actions, shot: (args && args.shot === true) || job.direct === true || ctx.direct === true });
+      out = await browserWorkerStep(baseUrl, { jobId: job.id, loginSite: job.site, account: job.account, login, actions, shot: (args && args.shot === true) || job.direct === true || ctx.direct === true });
     } catch (e) {
       if (e && e.status === 429) return { jobId: job.id, error: 'browser_busy', hint: 'The browser is busy — the job will advance on the next turn.' };
       return { jobId: job.id, error: clip(e.message || 'browser error', 160) };
@@ -2813,6 +2855,9 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
     if (job.status === 'failed' || job.status === 'cancelled') {
       return { answer: /[\u1200-\u137F]/.test(message) ? `Job ቆሟል — ${job.title}።` : `Job stopped — ${job.title}.`, toolCalls: [], browserJob: null, needsLogin: null, longJob: longJobPublic(job) };
     }
+    if (job.userControlled) {
+      return { answer: 'You are controlling the browser — Doom is paused. Hand it back when I should continue.', toolCalls: [], browserJob: null, needsLogin: null, longJob: longJobPublic(job), userControlled: true };
+    }
     if (job.status === 'waiting_input') {
       return { answer: job.waitingInput || 'This job is waiting for you.', toolCalls: [], browserJob: null, needsLogin: null, longJob: longJobPublic(job) };
     }
@@ -3202,9 +3247,9 @@ async function httpRequestBytes(url, timeoutMs = 30000) {
 // One step call to the worker: executes actions in a per-account
 // browser session and returns the page snapshot. A 429 is re-thrown
 // with status 429 so the caller can wait for the next turn.
-async function browserWorkerStep(url, { loginSite, account, login, actions, shot }) {
+async function browserWorkerStep(url, { jobId, loginSite, account, login, actions, shot }) {
   if (!BROWSER_WORKER_URL) throw new Error('Browser worker not configured — set BROWSER_WORKER_URL in Vercel.');
-  const payload = { url, loginSite: loginSite || null, account: account || null, actions, shot: shot === true };
+  const payload = { url, jobId: jobId || null, loginSite: loginSite || null, account: account || null, actions, shot: shot === true };
   if (login) {
     payload.login = { email: login.email };
     if (login.password && login.password !== CODE_LOGIN_MARKER) payload.login.password = login.password;
@@ -3277,7 +3322,7 @@ function longJobPublic(job) {
     currentLabel: (job.plan && job.plan[job.currentStep]) || '',
     plan: job.plan || [], log: (job.log || []).slice(-20),
     files: job.files || [], summary: job.summary || '',
-    waitingInput: job.waitingInput || '', url: job.url || ''
+    waitingInput: job.waitingInput || '', url: job.url || '', userControlled: !!job.userControlled
   };
 }
 /* v3.6.0 (Doom Browser direct mode) — the app-facing shape of one
@@ -3825,6 +3870,9 @@ export default async function handler(req, res) {
       if (jobId) {
         const existing = await getLongJob(jobId);
         if (!existing) return res.status(404).json({ error: 'session not found', jobId });
+        if (existing.userControlled) {
+          return res.status(200).json({ ...directShape({ answer: 'You are controlling the browser — Doom is paused. Hand it back when I should continue.', toolCalls: [], jobId, done: false, job: existing }), userControlled: true });
+        }
         if (existing.status === 'done' || existing.status === 'failed' || existing.status === 'cancelled' || existing.status === 'waiting_input') {
           // waiting_input = paused for the user (e.g. a Certification /
           // Final Assessment the agent must never take) — the session is
@@ -3926,7 +3974,9 @@ export default async function handler(req, res) {
       const job = await getLongJob(String(body.jobId || body.job || ''));
       if (!job) return res.status(404).json({ error: 'job not found' });
       job.status = 'cancelled';
+      job.userControlled = false;
       job.summary = 'Cancelled by Anani.';
+      await browserWorkerTakeover(job.id, 'stop', {}).catch(() => {});
       await saveLongJob(job);
       return res.status(200).json({ job: longJobPublic(job) });
     }
@@ -3943,6 +3993,7 @@ export default async function handler(req, res) {
       const job = await getLongJob(String(body.jobId || body.job || ''));
       if (!job) return res.status(404).json({ error: 'job not found' });
       if (job.status === 'done') return res.status(200).json({ job: longJobPublic(job) });
+      if (job.userControlled) return res.status(409).json({ error: 'user_controlled', job: longJobPublic(job) });
       job.status = 'running';
       job.waitingInput = '';
       // v3.7.1: a deliberate resume starts stall accounting fresh.
@@ -4111,6 +4162,80 @@ export default async function handler(req, res) {
       return res.status(200).json(out);
     }
 
+
+    /* ── browser takeover (v3.8) — Muse-style inline control ──
+       Owner-locked like every action here. The worker page is held
+       open; the agent pauses; input is proxied with a derived
+       capability token the app never sees. longJobId (when given)
+       marks the Firestore long job userControlled so auto-advance,
+       direct polls and browser_step cannot fight Anani. Hand-back
+       clears it and the next step reuses the held page. */
+    if (action === 'browser-takeover' || action === 'browser-input' ||
+        action === 'browser-screenshot' || action === 'browser-handback' ||
+        action === 'browser-stop') {
+      const jobId = String(body.jobId || body.job || '').trim().slice(0, 80);
+      if (!jobId) return res.status(400).json({ error: 'jobId is required' });
+      const longJobId = String(body.longJobId || '').trim().slice(0, 80);
+      let longJob = null;
+      if (longJobId) longJob = await getLongJob(longJobId).catch(() => null);
+      // A direct/long job id can be passed as jobId itself.
+      if (!longJob && /^job_/.test(jobId)) longJob = await getLongJob(jobId).catch(() => null);
+      const verb = action.replace('browser-', '');
+      const payload = {};
+      if (verb === 'takeover') {
+        payload.url = String(body.url || (longJob && longJob.url) || '').trim();
+        payload.loginSite = String(body.loginSite || (longJob && longJob.site) || '').trim() || null;
+        payload.account = String(body.account || (longJob && longJob.account) || '').trim() || null;
+        payload.longJob = !!longJob;
+        if (!/^https?:\/\//i.test(payload.url)) return res.status(400).json({ error: 'a valid http(s) URL is required to take over' });
+      }
+      if (verb === 'input') payload.input = body.input || {};
+      try {
+        const out = await browserWorkerTakeover(jobId, verb, payload);
+        if (longJob) {
+          if (verb === 'takeover') {
+            longJob.userControlled = true;
+            if (longJob.status !== 'done' && longJob.status !== 'cancelled') longJob.status = 'running';
+            longJob.waitingInput = 'You are controlling the browser — hand it back when Doom should continue.';
+            if (out.url) longJob.url = out.url;
+            if (out.screenshot && longJob.direct) longJob.lastScreenshot = out.screenshot;
+            await saveLongJob(longJob);
+          } else if (verb === 'handback') {
+            longJob.userControlled = false;
+            longJob.justHandedBack = true;
+            if (longJob.status !== 'done' && longJob.status !== 'cancelled') {
+              longJob.status = 'running';
+              longJob.waitingInput = '';
+            }
+            if (out.url) longJob.url = out.url;
+            if (out.snapshot && out.snapshot.text) longJob.lastPageText = clip(String(out.snapshot.text), 8000);
+            if (out.screenshot && longJob.direct) longJob.lastScreenshot = out.screenshot;
+            await saveLongJob(longJob);
+          } else if (verb === 'stop') {
+            longJob.userControlled = false;
+            longJob.status = 'cancelled';
+            longJob.summary = 'Cancelled by Anani.';
+            await saveLongJob(longJob);
+          } else if (out.url && out.url !== longJob.url) {
+            longJob.url = out.url;
+            if (out.screenshot && longJob.direct) longJob.lastScreenshot = out.screenshot;
+            await saveLongJob(longJob);
+          }
+          out.longJob = longJobPublic(longJob);
+        }
+        recordBrowserTask(jobId, {
+          url: out.url || payload.url || '',
+          status: verb === 'stop' ? 'stopped' : (out.userControlled ? 'user_controlled' : (out.status || 'running')),
+        }).catch(() => {});
+        return res.status(200).json(out);
+      } catch (e) {
+        if (e && e.status === 429) return res.status(429).json({ error: 'browser busy' });
+        if (e && e.status === 409) return res.status(409).json({ error: e.message, ...(e.body || {}) });
+        if (e && e.status === 404) return res.status(404).json({ error: 'browser job not found — it may have expired; retry the browser task' });
+        throw e;
+      }
+    }
+
     /* ── browser-list (v3.5) — durable browser-task registry: every
        browser-start task with its last-known state, newest first.
        Live state still comes from the worker (browser-status); a
@@ -4164,7 +4289,7 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: true, site });
     }
 
-    return res.status(400).json({ error: `Unknown action: ${action || '(none)'}. Use ?action=health|chat|agent|agent-progress|gmail-unread|gmail-code|gmail-search|gmail-send|browser|browser-start|browser-status|browser-list|browser-code|vault-save|vault-list|vault-forget|vault-permission|search|job-create|job-list|job-status|job-cancel|job-pause|job-resume|job-login|job-file|chat-list|chat-get|chat-meta|chat-delete|connectors` });
+    return res.status(400).json({ error: `Unknown action: ${action || '(none)'}. Use ?action=health|chat|agent|agent-progress|gmail-unread|gmail-code|gmail-search|gmail-send|browser|browser-start|browser-status|browser-list|browser-code|browser-takeover|browser-input|browser-screenshot|browser-handback|browser-stop|vault-save|vault-list|vault-forget|vault-permission|search|job-create|job-list|job-status|job-cancel|job-pause|job-resume|job-login|job-file|chat-list|chat-get|chat-meta|chat-delete|connectors` });
   } catch (e) {
     logErr(action || 'handler', e);
     return res.status(500).json({ error: e.message || 'Internal error' });
