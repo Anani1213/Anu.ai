@@ -1,5 +1,5 @@
 /* ============================================================
-   Doom v3.10.2 — Ananya's personal AI, built on the Anu Council
+   Doom v3.11.0 — Ananya's personal AI, built on the Anu Council
    Vercel serverless, Node 20+, ESM, native fetch only.
    NO npm packages. maxDuration 60.
 
@@ -106,6 +106,7 @@ import { createSign, createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 
 export const config = { maxDuration: 60 };
+const BACKEND_VERSION = '3.11.0'; // v3.11.0 endurance (checkpoints/watchdog/ladder)
 
 /* ── Env ── */
 const GROQ_KEY = (process.env.GROQ_API_KEY || '').trim();
@@ -2547,24 +2548,36 @@ async function agentToolCall(name, args, ctx) {
         return { error: 'wrong_account', site, account, savedEmail: login.email, hint: 'The saved login for this site belongs to a different account. Open the Long Jobs page to sign this job in with its own login.' };
       }
     }
-    const job = await createLongJob({ title, site, account: dlEmail || account || (login && login.email) || '', url, plan, direct: ctx.direct === true, loginEnc: dlEnc, loginIv: dlIv, loginEmail: dlEmail, chatId: ctx.chatId || null, anonymous: !login && !dlEmail });
+    const job = await createLongJob({ title, site, account: dlEmail || account || (login && login.email) || '', url, plan, direct: ctx.direct === true, loginEnc: dlEnc, loginIv: dlIv, loginEmail: dlEmail, chatId: ctx.chatId || null, anonymous: !login && !dlEmail, originalOrder: ctx.order || title });
     ctx.longJob = job;
     prog('opening_browser');
     try {
       const first = await browserWorkerStep(url, { jobId: job.id, loginSite: site, account: job.account, login, actions: [{ type: 'read' }] });
       if (first && first.url) job.url = first.url;
-      // v3.7.1: site in maintenance on the very first read — pause
-      // with the reason instead of leaving a running job to retry.
-      if (first && first.snapshot && isMaintenanceText(first.snapshot.text)) {
-        job.status = 'waiting_input';
-        job.waitingInput = 'The site is down for maintenance right now, so Doom paused instead of retrying. Resume the job when the site is back.';
-        jobLog(job, 'Paused — site in maintenance');
+      job.stepCount = Number(job.stepCount || 0) + 1;
+      appendJobHistory(job, 'opened ' + (job.url || url));
+      // v3.11.0: maintenance on the first read climbs the recovery
+      // ladder with backoff — it no longer pauses the job at once.
+      if (first && first.snapshot && isMaintenanceText(first.snapshot.text) && !isAssessmentText(first.snapshot.text)) {
+        const rec = escalateRecovery(job, 'maintenance',
+          'The site is down for maintenance and stayed down through every automatic recovery try (reload, re-navigate, alternative path, new strategy). Resume the job when the site is back.');
+        jobLog(job, rec.paused ? 'Paused — maintenance, ladder exhausted' : `Site in maintenance — recovery L${rec.level}, retrying automatically`);
       }
-      await saveLongJob(job);
+      await saveLongJob(job, 'opened ' + (job.url || url));
       return { jobId: job.id, status: job.status, currentStep: 0, totalSteps: job.totalSteps, currentLabel: plan[0], url: job.url, snapshot: first ? first.snapshot : null, steps: first ? first.notes : [] };
     } catch (e) {
-      if (e && e.status === 429) return { jobId: job.id, status: job.status, error: 'browser_busy', hint: 'The browser is busy — the job is saved and will advance when it is free.' };
-      return { jobId: job.id, status: job.status, currentStep: 0, totalSteps: job.totalSteps, currentLabel: plan[0], error: clip(e.message || 'browser error', 160) };
+      // v3.11.0: a worker/page error on the first read never kills
+      // the job — checkpoint + ladder + backoff, drive-tick retries.
+      if (e && e.status === 429) {
+        job.nextRetryAt = Date.now() + 30000;
+        await saveLongJob(job, 'browser busy — will retry').catch(() => {});
+        return { jobId: job.id, status: job.status, error: 'browser_busy', hint: 'The browser is busy — the job is saved and will advance when it is free.' };
+      }
+      const rec = escalateRecovery(job, 'worker_error',
+        'The browser worker kept failing through every automatic recovery try. Check the worker, then resume the job.');
+      jobLog(job, rec.paused ? 'Paused — worker error, ladder exhausted' : `Worker error — recovery L${rec.level}, retrying automatically`);
+      await saveLongJob(job).catch(() => {});
+      return { jobId: job.id, status: job.status, currentStep: 0, totalSteps: job.totalSteps, currentLabel: plan[0], recovering: !rec.paused, recovery: rec, error: clip(e.message || 'browser error', 160) };
     }
   }
 
@@ -2724,6 +2737,26 @@ async function agentToolCall(name, args, ctx) {
         baseUrl = job.url;
       }
     }
+    // v3.11.0 recovery-ladder enforcement: L1/L2 are server-driven
+    // (reload/re-read, re-navigate to the checkpoint URL) so they
+    // happen even if the model asks for something else; L3/L4 ride
+    // the resume-message directive and are consumed by this step.
+    // A quiz Submit/Finish click already chosen is never overridden.
+    {
+      const chosenSubmit = actions.some(a => a && a.type === 'click-text' && /submit all and finish|finish attempt/i.test(String(a.text || '')));
+      if (!chosenSubmit && job.recoveryAction === 'reload_reread') {
+        actions = [{ type: 'read' }];
+        baseUrl = job.url || baseUrl;
+        job.recoveryAction = '';
+      } else if (!chosenSubmit && job.recoveryAction === 'renavigate_checkpoint') {
+        const target = (job.checkpoint && job.checkpoint.lastUrl) || job.url || baseUrl;
+        if (target) { actions = [{ type: 'goto', url: target }]; baseUrl = target; }
+        job.recoveryAction = '';
+      } else if (job.recoveryAction === 'replan_alternative' || job.recoveryAction === 'summarise_continue') {
+        job.recoveryAction = '';
+      }
+      job.nextRetryAt = 0;
+    }
     let out;
     try {
       // v3.6.0 (Doom Browser direct mode): a direct job ALWAYS captures a
@@ -2732,11 +2765,33 @@ async function agentToolCall(name, args, ctx) {
       // never goes dark because the model forgot the flag.
       out = await browserWorkerStep(baseUrl, { jobId: job.id, loginSite: job.site, account: job.account, login: loginForWorker, actions, shot: (args && args.shot === true) || job.direct === true || ctx.direct === true });
     } catch (e) {
-      if (e && e.status === 429) return { jobId: job.id, error: 'browser_busy', hint: 'The browser is busy — the job will advance on the next turn.' };
-      return { jobId: job.id, error: clip(e.message || 'browser error', 160) };
+      if (e && e.status === 429) {
+        job.nextRetryAt = Date.now() + 30000;
+        await saveLongJob(job, 'browser busy — will retry').catch(() => {});
+        return { jobId: job.id, status: job.status, error: 'browser_busy', hint: 'The browser is busy — the job will advance on the next turn.' };
+      }
+      // v3.11.0 page-crash/worker error: retry the SAME step once
+      // after a short backoff when the turn budget allows; if it
+      // still fails, climb the ladder and let drive-tick retry —
+      // never surface a dead job.
+      let retried = null;
+      if (!ctx.deadline || Date.now() < ctx.deadline - 20000) {
+        await sleepMs(2000);
+        retried = await browserWorkerStep(baseUrl, { jobId: job.id, loginSite: job.site, account: job.account, login: loginForWorker, actions, shot: (args && args.shot === true) || job.direct === true || ctx.direct === true }).catch(() => null);
+      }
+      if (!retried) {
+        const rec = escalateRecovery(job, 'worker_error',
+          'The browser worker/page kept failing through every automatic recovery try (reload, re-navigate, alternative path, new strategy). Check the worker/site, then resume the job.');
+        jobLog(job, rec.paused ? 'Paused — worker error, ladder exhausted' : `Worker error — recovery L${rec.level}, retrying automatically`);
+        await saveLongJob(job).catch(() => {});
+        return { jobId: job.id, status: job.status, recovering: !rec.paused, recovery: rec, waitingInput: rec.paused ? job.waitingInput : '', error: clip(e.message || 'browser error', 160) };
+      }
+      out = retried;
     }
     if (!out) return { jobId: job.id, error: 'no_result' };
     if (out.url) job.url = out.url;
+    job.stepCount = Number(job.stepCount || 0) + 1;
+    appendJobHistory(job, 'step ' + job.stepCount + ': ' + actions.map(a => a.type).join(',') + ' -> ' + (out.url || job.url || ''));
     // v3.6.0 (Doom Browser direct mode): keep the latest screenshot on
     // the job so the direct action can return it to the app. Only for
     // direct (ephemeral) jobs — regular long jobs must not grow a
@@ -2814,11 +2869,13 @@ async function agentToolCall(name, args, ctx) {
        to defeat the identical-page guard. Assessment boundary is
        untouched: an assessment page still pauses below, unanswered. */
     if (isMaintenanceText(pageTextForJob) && !isAssessmentText(pageTextForJob)) {
-      job.status = 'waiting_input';
-      job.waitingInput = 'The site is down for maintenance right now, so Doom paused instead of retrying. Resume the job when the site is back.';
-      jobLog(job, 'Paused — site in maintenance');
+      // v3.11.0: maintenance climbs the ladder with growing
+      // backoff (1m/3m/10m/15m) and only pauses when exhausted.
+      const rec = escalateRecovery(job, 'maintenance',
+        'The site is down for maintenance and stayed down through every automatic recovery try (reload, re-navigate, alternative path, new strategy). Resume the job when the site is back.');
+      jobLog(job, rec.paused ? 'Paused — maintenance, ladder exhausted' : `Site in maintenance — recovery L${rec.level}, retrying automatically`);
       await saveLongJob(job);
-      return { jobId: job.id, status: 'waiting_input', waitingInput: job.waitingInput, url: job.url, snapshot: out.snapshot || null, maintenance: true };
+      return { jobId: job.id, status: job.status, waitingInput: rec.paused ? job.waitingInput : '', recovering: !rec.paused, recovery: rec, url: job.url, snapshot: out.snapshot || null, maintenance: true };
     }
     /* v3.7.0 post-step stall accounting, v3.7.1 similarity-based.
        Progress = URL changed, page text changed, or plan step
@@ -2829,9 +2886,16 @@ async function agentToolCall(name, args, ctx) {
     {
       const normText = normalizePageText(pageTextForJob).slice(0, 3000);
       const sigBase = [normActUrl(out.url || job.url || ''), String(job.currentStep || 0)].join('|');
+      const prevSig = job.stallSigBase, prevNorm = job.stallNormText;
       if (job.stallSigBase === sigBase && job.stallNormText && samePageText(job.stallNormText, normText, 0.9)) job.stallCount = (job.stallCount || 0) + 1;
       else { job.stallSigBase = sigBase; job.stallCount = 1; }
       job.stallNormText = normText;
+      // v3.11.0 real progress (URL/step/page changed) resets the
+      // recovery ladder — a job that is moving is not stuck.
+      if (prevSig && (sigBase !== prevSig || (prevNorm && !samePageText(prevNorm, normText, 0.9)))) {
+        if (Number(job.strategyLevel || 0) > 0) jobLog(job, 'Progress — recovery ladder reset');
+        resetRecovery(job);
+      }
       if (/\/mod\/quiz\//.test(String(out.url || ''))) {
         const aKey = quizAttemptKey(out.url);
         if (job.quizAttemptKey !== aKey) { job.quizAttemptKey = aKey; job.quizSameCount = 1; job.quizRecoveryTried = 0; }
@@ -2839,32 +2903,47 @@ async function agentToolCall(name, args, ctx) {
         else job.quizSameCount = 1;
         job.quizLastNorm = normText;
         if ((job.quizSameCount || 0) >= 6 && (job.quizRecoveryTried || 0) >= 2 && !isAssessmentText(pageTextForJob)) {
-          job.status = 'waiting_input';
-          job.waitingInput = 'Doom paused instead of looping: this quiz attempt stayed on the same page after automatic Next/Finish/Submit recovery tries. Open the attempt, check the unanswered question or submit it, then resume the job.';
-          jobLog(job, 'Paused — quiz loop guard (same attempt page after recovery tries)');
+          // v3.11.0: quiz loop climbs the ladder before pausing.
+          const rec = escalateRecovery(job, 'quiz_loop',
+            'Doom paused instead of looping: this quiz attempt stayed on the same page after automatic Next/Finish/Submit tries and every recovery strategy (reload, re-navigate, alternative path, new strategy). Open the attempt, check the unanswered question or submit it, then resume the job.');
+          job.quizSameCount = 0;
+          jobLog(job, rec.paused ? 'Paused — quiz loop, ladder exhausted' : `Quiz loop — recovery L${rec.level}, retrying automatically`);
           await saveLongJob(job);
-          return { jobId: job.id, status: 'waiting_input', waitingInput: job.waitingInput, url: job.url, snapshot: out.snapshot || null };
+          return { jobId: job.id, status: job.status, waitingInput: rec.paused ? job.waitingInput : '', recovering: !rec.paused, recovery: rec, url: job.url, snapshot: out.snapshot || null };
         }
       } else if ((job.stallCount || 0) >= 4) {
-        job.status = 'waiting_input';
-        job.waitingInput = 'Doom paused instead of looping: the same page (' + String(job.url || 'unknown') + ') did not change after repeated automatic navigation tries. Check the page or login, then resume the job.';
-        jobLog(job, 'Paused — anti-stall guard (same page, no progress)');
+        // v3.11.0 anti-stall recovery ladder: L1 reload/re-read,
+        // L2 re-navigate to checkpoint, L3 re-plan, L4 summarise +
+        // new strategy — pause only when all four are exhausted.
+        const rec = escalateRecovery(job, 'stall',
+          'Doom paused instead of looping: the same page (' + String(job.url || 'unknown') + ') did not change after every recovery strategy (reload, re-navigate to checkpoint, alternative path, summarise + new strategy). Check the page or login, then resume the job.');
+        job.stallCount = 0;
+        jobLog(job, rec.paused ? 'Paused — anti-stall ladder exhausted' : `Anti-stall recovery L${rec.level} (${rec.action}) — retrying automatically`);
         await saveLongJob(job);
-        return { jobId: job.id, status: 'waiting_input', waitingInput: job.waitingInput, url: job.url, snapshot: out.snapshot || null };
+        return { jobId: job.id, status: job.status, waitingInput: rec.paused ? job.waitingInput : '', recovering: !rec.paused, recovery: rec, url: job.url, snapshot: out.snapshot || null };
       }
     }
     // Boundary: a page showing a Certification / Final Assessment
     // pauses the job for Anani — Doom never answers it.
     const pageText = (out.snapshot && out.snapshot.text) || '';
     if (isAssessmentText(pageText)) {
+      // Immediate pause — an allowed reason (his own assessment).
       job.status = 'waiting_input';
+      job.waitingReason = 'certification_final_assessment';
       job.waitingInput = 'This page is a Certification / Final Assessment — Anani must do it himself. The job is paused here; nothing was answered.';
       jobLog(job, 'Paused — certification / final assessment page');
-      await saveLongJob(job);
+      await saveLongJob(job, 'paused — certification / final assessment');
       return { jobId: job.id, status: 'waiting_input', waitingInput: job.waitingInput, url: job.url, snapshot: out.snapshot || null };
     }
-    await saveLongJob(job);
-    if (out.error) return { jobId: job.id, error: out.error, url: out.url, snapshot: out.snapshot || null, notes: out.notes || [] };
+    if (out.error) {
+      const rec = escalateRecovery(job, 'worker_error',
+        'The browser worker kept returning errors through every automatic recovery try. Check the worker/site, then resume the job.');
+      jobLog(job, rec.paused ? 'Paused — worker error, ladder exhausted' : `Worker error — recovery L${rec.level}, retrying automatically`);
+      await saveLongJob(job);
+      return { jobId: job.id, status: job.status, recovering: !rec.paused, recovery: rec, error: out.error, url: out.url, snapshot: out.snapshot || null, notes: out.notes || [] };
+    }
+    await maybeRollingSummary(job, ctx.deadline).catch(() => {});
+    await saveLongJob(job, 'browser step ' + job.stepCount + ' at ' + (job.url || ''));
     // NOTE: out.screenshot is deliberately NOT returned — the model
     // cannot see images, and a base64 screenshot would flood its
     // context. Screenshots are for the dashboard; the long-job card
@@ -2879,12 +2958,20 @@ async function agentToolCall(name, args, ctx) {
     const label = (job.plan && job.plan[job.currentStep]) || `Step ${job.currentStep + 1}`;
     const result = String((args && args.result) || '').trim();
     jobLog(job, `✓ ${label}${result ? ' — ' + result : ''}`);
+    if (!Array.isArray(job.partialResults)) job.partialResults = [];
+    job.partialResults.push(clip(label + (result ? ' — ' + result : ''), 300));
+    if (job.partialResults.length > 50) job.partialResults = job.partialResults.slice(-50);
+    appendJobHistory(job, 'completed: ' + label + (result ? ' — ' + result : ''));
+    resetRecovery(job); // real progress resets the ladder
     job.currentStep = Math.min((job.currentStep || 0) + 1, job.totalSteps || 0);
+    job.nextAction = (job.plan && job.plan[job.currentStep]) || 'finish the job';
     if (job.currentStep >= (job.totalSteps || 0) && (job.totalSteps || 0) > 0) {
       job.status = 'done';
       job.summary = job.summary || `All ${job.totalSteps} steps completed.`;
+      job.nextAction = 'finished';
     }
-    await saveLongJob(job);
+    await maybeRollingSummary(job, ctx.deadline).catch(() => {});
+    await saveLongJob(job, 'completed step: ' + label);
     return longJobPublic(job);
   }
 
@@ -2893,8 +2980,11 @@ async function agentToolCall(name, args, ctx) {
     if (!job) return { error: 'no_long_job' };
     job.status = 'done';
     job.summary = sanitizeAnswer(String((args && args.summary) || job.summary || 'Job finished.')).slice(0, 500);
+    job.nextAction = 'finished';
+    resetRecovery(job);
+    appendJobHistory(job, 'finished: ' + job.summary);
     jobLog(job, `Finished — ${job.summary}`);
-    await saveLongJob(job);
+    await saveLongJob(job, 'finished');
     return longJobPublic(job);
   }
 
@@ -3244,7 +3334,7 @@ async function callAgentCerebras(messages, tools, timeoutMs, deadline) {
    long -> Gemini first; else Groq first), each provider failing
    over across its own key pool before the next provider is tried.
    Bounded by the turn deadline — no user-visible stall. */
-async function callAgentWithFallback(messages, tools, timeoutMs, deadline) {
+async function callAgentWithFallbackOnce(messages, tools, timeoutMs, deadline) {
   const lastUser = [...(messages || [])].reverse().find(m => m && m.role === 'user');
   const route = routeTask(lastUser ? lastUser.content : '');
   const configured = {
@@ -3285,6 +3375,27 @@ async function callAgentWithFallback(messages, tools, timeoutMs, deadline) {
     if (out.ok) return { ...out, provider: 'groq', route };
   }
   return { ok: false, error: 'all_providers_busy', route };
+}
+/* v3.11.0 NEVER GIVE UP EARLY (model side): one full provider/key
+   sweep already fails over across pools; if EVERY provider is
+   429/503/timing out, back off once and sweep again while the turn
+   budget allows, instead of surfacing all_providers_busy at once.
+   Longer outages are handled by the job-level recovery ladder +
+   nextRetryAt backoff in drive-tick (minutes, across turns). */
+function modelRetryBackoffMs(attempt, retryAfterSec) {
+  const stated = Number(retryAfterSec || 0) * 1000;
+  if (stated > 0) return Math.min(10000, Math.max(500, stated));
+  return Math.min(8000, 1500 * Math.pow(2, Math.max(0, Number(attempt || 1) - 1)));
+}
+async function callAgentWithFallback(messages, tools, timeoutMs, deadline) {
+  const first = await callAgentWithFallbackOnce(messages, tools, timeoutMs, deadline);
+  if (first.ok || first.error !== 'all_providers_busy') return first;
+  if (deadline && Date.now() > deadline - 12000) return first;
+  await sleepMs(modelRetryBackoffMs(1));
+  if (deadline && Date.now() > deadline - 8000) return first;
+  logErr('agent', 'all providers busy — second sweep after backoff (v3.11.0)');
+  const second = await callAgentWithFallbackOnce(messages, tools, timeoutMs, deadline);
+  return second.ok ? second : first;
 }
 function allBusyAnswer(message) {
   if (/[\u1200-\u137F]/.test(String(message || ''))) return 'ሁሉም AI አሁን ተጠምዷል — መልእክትህ ተቀምጧል፣ ሲመለስ እልካለሁ።';
@@ -3905,7 +4016,16 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
     // model loop's tools accept it.
     if (job.status === 'paused') {
       job.status = 'running';
-      await saveLongJob(job);
+      resetRecovery(job);
+      await saveLongJob(job, 'resumed');
+    }
+    // v3.11.0: inside a recovery backoff the job is alive and will
+    // retry itself — do not burn a model call (or hammer a down
+    // site) before nextRetryAt. A user follow-up (keepMessage)
+    // still gets answered.
+    if (!resumeLongJob.keepMessage && Number(job.nextRetryAt || 0) > Date.now()) {
+      const secs = Math.max(1, Math.round((Number(job.nextRetryAt) - Date.now()) / 1000));
+      return { answer: `Job is recovering automatically (strategy L${Number(job.strategyLevel || 0)}) — next try in ${secs}s. It will keep going until finished.`, toolCalls: [], browserJob: null, needsLogin: null, longJob: longJobPublic(job), recovering: true, retryInMs: Number(job.nextRetryAt) - Date.now() };
     }
     resumeJob = job;
     if (chatId && !job.chatId) { job.chatId = String(chatId).slice(0, 80); await saveLongJob(job).catch(() => {}); }
@@ -4046,7 +4166,7 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
       toolCalls.push('request_login');
       return { answer: needsLoginAnswer(site, message), toolCalls, browserJob: null, needsLogin: { site: normSite(site) } };
     }
-    const lctx = { history: hist, deadline, browserJob: null, allowLogin, progress: prog };
+    const lctx = { history: hist, deadline, browserJob: null, allowLogin, progress: prog, order: message };
     toolCalls.push('open_browser');
     prog('signing_in'); // v3.3
     let lresult = await agentToolCall('open_browser', { instruction: message, url, loginSite: site }, lctx);
@@ -4174,6 +4294,14 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
         return { answer: firstLine(lastBrowserResult) || 'Browser opened — no result text came back.', toolCalls, browserJob, needsLogin: null };
       }
       if (out.error === 'all_providers_busy') {
+        // v3.11.0: providers busy during a long job = ladder
+        // backoff on the job (drive-tick retries), not a dead end.
+        if (resumeJob && resumeJob.status === 'running') {
+          const rec = escalateRecovery(resumeJob, 'model_busy',
+            'All AI providers stayed busy/rate-limited through every automatic recovery try. Resume the job when providers are back.');
+          await saveLongJob(resumeJob).catch(() => {});
+          return { answer: allBusyAnswer(message), toolCalls, browserJob, needsLogin: null, allProvidersBusy: true, longJob: longJobPublic(resumeJob), recovering: !rec.paused };
+        }
         return { answer: allBusyAnswer(message), toolCalls, browserJob, needsLogin: null, allProvidersBusy: true };
       }
       return { answer: agentFailAnswer(message), toolCalls, browserJob, needsLogin: null };
@@ -4194,7 +4322,7 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
     if (safeCalls.length > 1) {
       await Promise.all(safeCalls.map(async (tc) => {
         let a = {}; try { a = JSON.parse((tc.function && tc.function.arguments) || '{}'); } catch (_e) {}
-        const c = { history: hist, deadline, browserJob, allowLogin, progress: prog, longJob: resumeJob, direct: !!directMode, directLogin: directLogin || null, chatId: chatId || null, sources: turnSources, files: turnFiles };
+        const c = { history: hist, deadline, browserJob, allowLogin, progress: prog, longJob: resumeJob, direct: !!directMode, directLogin: directLogin || null, chatId: chatId || null, sources: turnSources, files: turnFiles, order: message };
         try { precomputed.set(tc.id, await agentToolCall(tc.function.name, a, c)); }
         catch (e) { precomputed.set(tc.id, { error: 'tool_failed', detail: clip(e.message || 'tool error', 160) }); }
       }));
@@ -4204,7 +4332,7 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
       try { fnArgs = JSON.parse((tc.function && tc.function.arguments) || '{}'); } catch (_e) {}
       const toolName = (tc.function && tc.function.name) || '';
       toolCalls.push(toolName);
-      const ctx = { history: hist, deadline, browserJob, allowLogin, progress: prog, longJob: resumeJob, direct: !!directMode, directLogin: directLogin || null, chatId: chatId || null, sources: turnSources, files: turnFiles };
+      const ctx = { history: hist, deadline, browserJob, allowLogin, progress: prog, longJob: resumeJob, direct: !!directMode, directLogin: directLogin || null, chatId: chatId || null, sources: turnSources, files: turnFiles, order: message };
       const result = precomputed.has(tc.id) ? precomputed.get(tc.id) : await agentToolCall(toolName, fnArgs, ctx);
       if (ctx.browserJob) browserJob = ctx.browserJob;
       if (ctx.longJob) resumeJob = ctx.longJob;
@@ -4345,6 +4473,295 @@ async function browserWorkerStep(url, { jobId, loginSite, account, login, action
   return r.body || {};
 }
 
+
+/* ── v3.11.0 ENDURANCE — work beyond 5 hours until done ──────────
+   Anani's order: like Muse, a long job keeps going until the
+   ordered task is finished. Four mechanisms, all durable in the
+   job doc (doom_jobs), so Vercel cold starts / worker restarts /
+   app closure lose nothing:
+   1. CHECKPOINT after every save (saveLongJob is the choke point):
+      plan, currentStep, progress, partialResults, nextAction,
+      lastUrl/pageState, stepCount, startedAt, lastHeartbeatAt,
+      recoveryAttempts, strategyLevel, originalOrder, rollingSummary.
+      getLongJob restores from it — resume never restarts from zero
+      and never redoes a finished step.
+   2. WATCHDOG: schedule-tick (60s worker callback) + drive-tick +
+      boot/first-request scan revive running jobs whose lease has
+      expired and whose heartbeat is stale (>90s), regardless of
+      age (the old >2h stale guard is gone), capped at 6 revivals
+      per hour with exponential backoff. Cancelled / paused / done /
+      waiting_input (approval, credentials, code, certification)
+      and user-controlled jobs are NEVER revived.
+   3. RECOVERY LADDER before any waiting_input pause:
+      L1 reload/re-read, L2 re-navigate to checkpoint URL,
+      L3 alternative path / re-plan, L4 summarise + different
+      strategy. Only when the ladder is exhausted does the job
+      pause, with the exact blocker. Immediate pause ONLY for
+      approval / credentials / verification code / certification
+      or final assessment (and user control / cancel).
+   4. ROLLING SUMMARY: long job history is folded into
+      job.rollingSummary (cheap Gemini pool call, extractive
+      fallback when the turn budget is tight) and trimmed; the
+      original order is kept and replayed verbatim. */
+const HEARTBEAT_STALE_MS = 90000;
+const REVIVAL_CAP_PER_HOUR = 6;
+const ROLLING_HISTORY_MAX_ENTRIES = 24;
+const ROLLING_HISTORY_MAX_CHARS = 12000;
+const RECOVERY_LADDER = ['reload_reread', 'renavigate_checkpoint', 'replan_alternative', 'summarise_continue'];
+
+function extractOriginalOrder(text) {
+  let t = String(text || '');
+  const marker = '[User message]';
+  const idx = t.lastIndexOf(marker);
+  if (idx >= 0) t = t.slice(idx + marker.length);
+  return t.trim().slice(0, 4000);
+}
+function jobStartedAt(job) {
+  return Number(job.startedAt || (job.checkpoint && job.checkpoint.startedAt) || job.createdAt || 0);
+}
+function jobHeartbeatAt(job) {
+  return Number(job.lastHeartbeatAt || (job.checkpoint && job.checkpoint.lastHeartbeatAt) || job.updatedAt || 0);
+}
+function buildCheckpoint(job, now) {
+  const plan = Array.isArray(job.plan) ? job.plan : [];
+  const currentStep = Math.max(0, Number(job.currentStep || 0));
+  const startedAt = jobStartedAt(job) || now;
+  return {
+    plan: plan.slice(0, 200),
+    currentStep,
+    progress: `step ${Math.min(currentStep + 1, Math.max(1, Number(job.totalSteps || plan.length || 1)))} of ${Number(job.totalSteps || plan.length || 0)}, ${Number(job.stepCount || 0)} browser steps, status ${job.status || 'running'}`,
+    partialResults: (Array.isArray(job.partialResults) ? job.partialResults : []).slice(-50),
+    nextAction: String(job.status === 'done' ? 'finished' : (job.nextAction || plan[currentStep] || 'continue current step')).slice(0, 500),
+    lastUrl: String(job.url || '').slice(0, 500),
+    pageState: job.lastPageText
+      ? { url: String(job.url || '').slice(0, 500), text: clip(String(job.lastPageText), 1500) }
+      : null,
+    stepCount: Number(job.stepCount || 0),
+    startedAt,
+    lastHeartbeatAt: now,
+    recoveryAttempts: Number(job.recoveryAttempts || 0),
+    strategyLevel: Number(job.strategyLevel || 0),
+    originalOrder: String(job.originalOrder || '').slice(0, 4000),
+    rollingSummary: String(job.rollingSummary || '').slice(0, 3000),
+    updatedAt: now
+  };
+}
+/* Stamp heartbeat/elapsed/lastAction + checkpoint onto the job.
+   Called by saveLongJob (every step) and createLongJob. */
+function applyCheckpoint(job, now, lastAction) {
+  const t = Number(now || Date.now());
+  if (!job.startedAt) job.startedAt = jobStartedAt(job) || t;
+  job.lastHeartbeatAt = t;
+  job.elapsedMs = Math.max(0, t - Number(job.startedAt || t));
+  if (lastAction) job.lastAction = String(lastAction).slice(0, 200);
+  else if (!job.lastAction) job.lastAction = 'working';
+  job.stepCount = Number(job.stepCount || 0);
+  job.recoveryAttempts = Number(job.recoveryAttempts || 0);
+  job.strategyLevel = Number(job.strategyLevel || 0);
+  if (!Array.isArray(job.partialResults)) job.partialResults = [];
+  if (!Array.isArray(job.history)) job.history = [];
+  if (job.rollingSummary === undefined) job.rollingSummary = '';
+  if (job.originalOrder === undefined) job.originalOrder = '';
+  job.checkpoint = buildCheckpoint(job, t);
+  return job.checkpoint;
+}
+/* Resume path: fold the checkpoint back into the job so a partial
+   or older doc continues from the checkpoint, never from zero.
+   Counters only ever move forward (finished steps never redo). */
+function restoreFromCheckpoint(job) {
+  if (!job || !job.checkpoint || typeof job.checkpoint !== 'object') return job;
+  const cp = job.checkpoint;
+  if ((!Array.isArray(job.plan) || !job.plan.length) && Array.isArray(cp.plan) && cp.plan.length) {
+    job.plan = cp.plan;
+    job.totalSteps = Number(job.totalSteps || cp.plan.length);
+  }
+  job.currentStep = Math.max(Number(job.currentStep || 0), Number(cp.currentStep || 0));
+  job.stepCount = Math.max(Number(job.stepCount || 0), Number(cp.stepCount || 0));
+  if (!job.url && cp.lastUrl) job.url = cp.lastUrl;
+  if (!job.lastPageText && cp.pageState && cp.pageState.text) job.lastPageText = cp.pageState.text;
+  if (!job.startedAt && cp.startedAt) job.startedAt = Number(cp.startedAt);
+  if (!job.lastHeartbeatAt && cp.lastHeartbeatAt) job.lastHeartbeatAt = Number(cp.lastHeartbeatAt);
+  if (!job.nextAction && cp.nextAction) job.nextAction = cp.nextAction;
+  if (!job.originalOrder && cp.originalOrder) job.originalOrder = cp.originalOrder;
+  if (!job.rollingSummary && cp.rollingSummary) job.rollingSummary = cp.rollingSummary;
+  if ((!Array.isArray(job.partialResults) || !job.partialResults.length) && Array.isArray(cp.partialResults)) {
+    job.partialResults = cp.partialResults;
+  }
+  job.recoveryAttempts = Math.max(Number(job.recoveryAttempts || 0), Number(cp.recoveryAttempts || 0));
+  job.strategyLevel = Math.max(Number(job.strategyLevel || 0), Number(cp.strategyLevel || 0));
+  return job;
+}
+/* Watchdog decision (pure): revive only a running, not
+   user-controlled job whose lease expired AND heartbeat is stale,
+   within the hourly revival cap and past the revival backoff.
+   Age alone never blocks revival (no more >2h stale guard). */
+function watchdogDecision(job, now) {
+  const t = Number(now || Date.now());
+  if (!job) return { revive: false, reason: 'missing' };
+  if (job.status !== 'running') return { revive: false, reason: 'not_running:' + String(job.status || 'unknown') };
+  if (job.userControlled) return { revive: false, reason: 'user_controlled' };
+  if (job.cancelledAt) return { revive: false, reason: 'cancelled' };
+  if (Number(job.driveLeaseUntil || 0) > t) return { revive: false, reason: 'lease_live' };
+  const heartbeat = jobHeartbeatAt(job);
+  if (heartbeat && t - heartbeat <= HEARTBEAT_STALE_MS) return { revive: false, reason: 'heartbeat_fresh' };
+  const windowStart = Number(job.revivalWindowStart || 0);
+  const inWindow = windowStart && t - windowStart < 3600000 ? Number(job.revivalsInWindow || 0) : 0;
+  if (inWindow >= REVIVAL_CAP_PER_HOUR) return { revive: false, reason: 'revival_cap', retryAt: windowStart + 3600000 };
+  if (Number(job.nextRevivalAt || 0) > t) return { revive: false, reason: 'revival_backoff', retryAt: Number(job.nextRevivalAt) };
+  return { revive: true, reason: heartbeat ? 'lease_expired_heartbeat_stale' : 'lease_expired_no_heartbeat', revivalsInWindow: inWindow };
+}
+function revivalBackoffMs(revivalsInWindow) {
+  return Math.min(900000, 30000 * Math.pow(2, Math.max(0, Number(revivalsInWindow || 1) - 1)));
+}
+function recordRevival(job, now) {
+  const t = Number(now || Date.now());
+  if (!job.revivalWindowStart || t - Number(job.revivalWindowStart) >= 3600000) {
+    job.revivalWindowStart = t;
+    job.revivalsInWindow = 0;
+  }
+  job.revivalsInWindow = Number(job.revivalsInWindow || 0) + 1;
+  job.revivalAttempts = Number(job.revivalAttempts || 0) + 1;
+  job.lastRevivalAt = t;
+  job.nextRevivalAt = t + revivalBackoffMs(job.revivalsInWindow);
+  job.lastAction = 'watchdog revival #' + job.revivalsInWindow + ' this hour';
+  return job;
+}
+/* Immediate pause is allowed ONLY for these reasons. Everything
+   else (maintenance, stall, worker crash, model busy, quiz loop)
+   must climb the recovery ladder first. */
+function pauseAllowedReason(reason) {
+  return /approval|credential|login|password|verification.?code|needs.?code|certification|final.?assessment|user.?controlled|cancel/i
+    .test(String(reason || ''));
+}
+function recoveryLadderNext(job) {
+  const level = Number((job && job.strategyLevel) || 0) + 1;
+  if (level > RECOVERY_LADDER.length) return { level, action: 'pause', exhausted: true };
+  return { level, action: RECOVERY_LADDER[level - 1], exhausted: false };
+}
+function recoveryBackoffMs(reason, level) {
+  const r = String(reason || '');
+  const table = /maintenance|site_down/.test(r) ? [60000, 180000, 600000, 900000]
+    : /model|provider|429|503/.test(r) ? [60000, 180000, 600000, 900000]
+    : /worker|crash|timeout/.test(r) ? [30000, 60000, 180000, 300000]
+    : [15000, 30000, 60000, 120000]; // stall / quiz loop / generic
+  return table[Math.min(table.length - 1, Math.max(0, Number(level || 1) - 1))];
+}
+function recoveryDirective(job) {
+  const action = String((job && job.recoveryAction) || '');
+  const lastUrl = (job && job.checkpoint && job.checkpoint.lastUrl) || (job && job.url) || '';
+  if (action === 'reload_reread') return `RECOVERY L1: reload and re-read the current page (${lastUrl || 'job URL'}) with browser_step read before deciding anything.`;
+  if (action === 'renavigate_checkpoint') return `RECOVERY L2: re-navigate directly to the checkpoint URL ${lastUrl || '(job URL)'} with browser_step goto, then continue the current step from there.`;
+  if (action === 'replan_alternative') return 'RECOVERY L3: the previous path is blocked — re-plan: choose a DIFFERENT route to the same step goal (different link, menu, search, or order of sub-steps). Do not repeat the action that stalled.';
+  if (action === 'summarise_continue') return 'RECOVERY L4: summarise what is proven done so far, then continue with a different strategy for the current step. Never redo finished steps.';
+  return '';
+}
+/* Escalate one ladder level (or pause when exhausted / when the
+   reason is an immediate-pause reason). Mutates the job; caller
+   saves. blockerText is the exact waiting_input text used only
+   when the job really pauses. */
+function escalateRecovery(job, reason, blockerText, now) {
+  const t = Number(now || Date.now());
+  if (pauseAllowedReason(reason)) {
+    job.status = 'waiting_input';
+    job.waitingReason = String(reason || 'waiting_input');
+    job.waitingInput = String(blockerText || 'Doom is waiting for you.').slice(0, 500);
+    job.nextRetryAt = 0;
+    return { paused: true, exhausted: false, level: Number(job.strategyLevel || 0), action: 'pause', nextRetryAt: 0 };
+  }
+  const next = recoveryLadderNext(job);
+  job.recoveryAttempts = Number(job.recoveryAttempts || 0) + 1;
+  if (next.exhausted) {
+    job.status = 'waiting_input';
+    job.waitingReason = 'recovery_exhausted:' + String(reason || 'unknown');
+    job.waitingInput = String(blockerText || 'Doom tried every recovery strategy and paused.').slice(0, 500);
+    job.nextRetryAt = 0;
+    job.recoveryAction = '';
+    job.lastAction = 'paused — recovery ladder exhausted (' + String(reason || 'unknown') + ')';
+    return { paused: true, exhausted: true, level: next.level, action: 'pause', nextRetryAt: 0 };
+  }
+  job.strategyLevel = next.level;
+  job.recoveryAction = next.action;
+  job.recoveryReason = String(reason || 'unknown');
+  job.nextRetryAt = t + recoveryBackoffMs(reason, next.level);
+  job.nextAction = recoveryDirective(job) || job.nextAction || '';
+  job.lastAction = `recovery L${next.level} ${next.action} (${String(reason || 'unknown')})`;
+  return { paused: false, exhausted: false, level: next.level, action: next.action, nextRetryAt: job.nextRetryAt };
+}
+function resetRecovery(job) {
+  job.strategyLevel = 0;
+  job.recoveryAttempts = 0;
+  job.recoveryAction = '';
+  job.recoveryReason = '';
+  job.nextRetryAt = 0;
+  job.nextAction = ''; // checkpoint falls back to the current plan step
+  return job;
+}
+function appendJobHistory(job, text) {
+  if (!Array.isArray(job.history)) job.history = [];
+  const line = clip(sanitizeAnswer(String(text || '')).replace(/\s+/g, ' '), 300);
+  if (line) job.history.push({ t: Date.now(), text: line });
+  if (job.history.length > 200) job.history = job.history.slice(-200);
+  return job.history;
+}
+function jobHistoryChars(job) {
+  return (Array.isArray(job.history) ? job.history : [])
+    .reduce((a, h) => a + String((h && h.text) || h || '').length, 0);
+}
+function rollingSummaryDue(job) {
+  const hist = Array.isArray(job && job.history) ? job.history : [];
+  return hist.length > ROLLING_HISTORY_MAX_ENTRIES || jobHistoryChars(job) > ROLLING_HISTORY_MAX_CHARS;
+}
+/* Fold older history into rollingSummary and trim what the model
+   is sent. Cheap-provider model call (Gemini lite pool) when the
+   turn budget allows; deterministic extractive fold otherwise —
+   history is never silently dropped. Original order untouched. */
+async function maybeRollingSummary(job, deadline) {
+  if (!rollingSummaryDue(job)) return false;
+  const hist = Array.isArray(job.history) ? job.history : [];
+  const keep = hist.slice(-8);
+  const older = hist.slice(0, hist.length - keep.length);
+  if (!older.length) return false;
+  const olderText = older.map(h => '- ' + String((h && h.text) || h || '')).join('\n').slice(0, 6000);
+  let summary = '';
+  if (!deadline || Date.now() < deadline - 20000) {
+    try {
+      summary = await askGeminiApi(
+        'Summarise this long-running job progress in at most 8 short lines. Keep: what is DONE (never to redo), key results/IDs/URLs, current blocker. No preamble.\n' +
+        (job.rollingSummary ? 'Previous summary:\n' + String(job.rollingSummary).slice(0, 1500) + '\n' : '') +
+        'Older steps:\n' + olderText);
+    } catch (_e) { summary = ''; }
+  }
+  if (!summary) {
+    summary = [job.rollingSummary, older.slice(-14).map(h => String((h && h.text) || h || '')).join(' | ')]
+      .filter(Boolean).join('\n');
+  }
+  job.rollingSummary = clip(sanitizeAnswer(String(summary)), 3000);
+  job.history = keep;
+  job.lastAction = 'rolling summary updated (' + older.length + ' older steps folded)';
+  return true;
+}
+/* What the model is sent about the past: original order verbatim,
+   rolling summary, recent history only. */
+function jobContextForModel(job) {
+  const lines = [];
+  if (job.originalOrder) lines.push('ORIGINAL ORDER (verbatim, never changes):\n' + String(job.originalOrder));
+  if (job.rollingSummary) lines.push('ROLLING SUMMARY of earlier work (done — never redo):\n' + clip(String(job.rollingSummary), 2500));
+  const recent = (Array.isArray(job.history) ? job.history : []).slice(-8)
+    .map(h => '- ' + String((h && h.text) || h || ''));
+  if (recent.length) lines.push('Recent steps:\n' + recent.join('\n'));
+  const partial = (Array.isArray(job.partialResults) ? job.partialResults : []).slice(-10);
+  if (partial.length) lines.push('Partial results so far:\n' + partial.map(x => '- ' + String(x)).join('\n'));
+  return lines.join('\n');
+}
+export const __endurance = {
+  BACKEND_VERSION, HEARTBEAT_STALE_MS, REVIVAL_CAP_PER_HOUR, RECOVERY_LADDER,
+  extractOriginalOrder, buildCheckpoint, applyCheckpoint, restoreFromCheckpoint,
+  watchdogDecision, recordRevival, revivalBackoffMs, pauseAllowedReason,
+  recoveryLadderNext, recoveryBackoffMs, recoveryDirective, escalateRecovery,
+  resetRecovery, appendJobHistory, rollingSummaryDue, jobContextForModel,
+  modelRetryBackoffMs, jobHeartbeatAt, jobStartedAt
+};
+
 function longJobId() {
   return 'job_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 }
@@ -4352,11 +4769,16 @@ async function getLongJob(jobId) {
   if (!jobId) return null;
   const doc = await fsGet(`doom_jobs/${String(jobId).slice(0, 80)}`);
   if (!doc) return null;
-  return { id: String(jobId).slice(0, 80), ...doc };
+  // v3.11.0: resume from the durable checkpoint, never from zero.
+  return restoreFromCheckpoint({ id: String(jobId).slice(0, 80), ...doc });
 }
-async function saveLongJob(job) {
+async function saveLongJob(job, lastAction) {
+  // v3.11.0: EVERY save is a checkpoint (heartbeat + progress), so
+  // a crash/restart between steps loses at most the in-flight step.
+  applyCheckpoint(job, Date.now(), lastAction);
   const { id, ...data } = job;
   data.updatedAt = Date.now();
+  job.updatedAt = data.updatedAt;
   await fsPatch(`doom_jobs/${id}`, data);
   return job;
 }
@@ -4376,6 +4798,21 @@ async function createLongJob(data) {
     files: [],
     summary: '',
     waitingInput: '',
+    // v3.11.0 endurance fields (checkpoint stamped below).
+    originalOrder: extractOriginalOrder(data.originalOrder || data.order || data.title || ''),
+    startedAt: Date.now(),
+    lastHeartbeatAt: Date.now(),
+    elapsedMs: 0,
+    lastAction: 'created',
+    stepCount: 0,
+    recoveryAttempts: 0,
+    strategyLevel: 0,
+    recoveryAction: '',
+    nextRetryAt: 0,
+    nextAction: '',
+    partialResults: [],
+    history: [],
+    rollingSummary: '',
     createdAt: Date.now(),
     updatedAt: Date.now()
   };
@@ -4393,6 +4830,8 @@ async function createLongJob(data) {
   // anonymous job (e.g. example.com) — browser_step must not demand a
   // login for it. Account jobs keep the exact old login gate.
   if (data.anonymous || (!job.account && !job.loginEnc)) job.anonymous = true;
+  job.nextAction = job.plan[0] || 'continue current step';
+  applyCheckpoint(job, Date.now(), 'created');
   const { id: _omitId, ...rest } = job;
   await fsPatch(`doom_jobs/${id}`, rest);
   return job;
@@ -4408,7 +4847,31 @@ function longJobPublic(job) {
     files: job.files || [], summary: sanitizeAnswer(job.summary || ''),
     waitingInput: sanitizeAnswer(job.waitingInput || ''), url: job.url || '', userControlled: !!job.userControlled,
     chatId: job.chatId || null, createdAt: Number(job.createdAt || 0), updatedAt: Number(job.updatedAt || 0),
-    deliveredAt: Number(job.deliveredAt || 0), background: job.status === 'running' && !job.userControlled
+    deliveredAt: Number(job.deliveredAt || 0), background: job.status === 'running' && !job.userControlled,
+    // v3.11.0 progress (no page text / summary / order leak here).
+    startedAt: jobStartedAt(job),
+    elapsedMs: job.status === 'running' && jobStartedAt(job)
+      ? Math.max(Number(job.elapsedMs || 0), Date.now() - jobStartedAt(job))
+      : Number(job.elapsedMs || 0),
+    lastAction: String(job.lastAction || '').slice(0, 200),
+    lastHeartbeatAt: jobHeartbeatAt(job),
+    heartbeat: jobHeartbeatAt(job),
+    stepCount: Number(job.stepCount || 0),
+    recoveryAttempts: Number(job.recoveryAttempts || 0),
+    strategyLevel: Number(job.strategyLevel || 0),
+    nextRetryAt: Number(job.nextRetryAt || 0),
+    partialResults: (Array.isArray(job.partialResults) ? job.partialResults : []).slice(-10),
+    checkpoint: job.checkpoint ? {
+      currentStep: Number(job.checkpoint.currentStep || 0),
+      progress: String(job.checkpoint.progress || ''),
+      nextAction: String(job.checkpoint.nextAction || '').slice(0, 300),
+      lastUrl: String(job.checkpoint.lastUrl || ''),
+      stepCount: Number(job.checkpoint.stepCount || 0),
+      startedAt: Number(job.checkpoint.startedAt || 0),
+      lastHeartbeatAt: Number(job.checkpoint.lastHeartbeatAt || 0),
+      recoveryAttempts: Number(job.checkpoint.recoveryAttempts || 0),
+      strategyLevel: Number(job.checkpoint.strategyLevel || 0)
+    } : null
   };
 }
 /* v3.6.0 (Doom Browser direct mode) — the app-facing shape of one
@@ -4445,6 +4908,9 @@ function directShape(o) {
     timing: o.timing || (o.browserJob && o.browserJob.timing) || null,
     steps,
     files,
+    elapsedMs: job ? Number(longJobPublic(job).elapsedMs || 0) : 0,
+    lastAction: job ? String(job.lastAction || '') : '',
+    lastHeartbeatAt: job ? jobHeartbeatAt(job) : 0,
     needsLogin: o.needsLogin || null,
     needsApproval: o.needsApproval || null,
     needsEmailApproval: o.needsEmailApproval || null,
@@ -4553,8 +5019,12 @@ function longJobResumeMessage(job) {
     : nextAct
       ? `NEXT ACTIVITY: use browser_step with a goto action to open ${nextAct.href}${nextAct.title ? ` (${nextAct.title})` : ''} — this is the next activity for the current step. Go DIRECTLY there now; do NOT go back to the course page first.`
       : (urlMatch ? `FIRST: use browser_step with a goto action to open ${urlMatch[0]} - do NOT stay on the current page (${job.url || 'the job URL'}); go to that URL now, then work on the step there.` : '');
+  const recovery = recoveryDirective(job);
+  const context = jobContextForModel(job);
   const lines = [
-    `Continue the long job "${job.title}" (id ${job.id}).`,
+    `Continue the long job "${job.title}" (id ${job.id}). This job runs until finished — do not give up, do not restart from zero, resume from the checkpoint.`,
+    context,
+    recovery,
     `Progress: step ${job.currentStep + 1} of ${job.totalSteps} — current step: "${current}".`,
     done.length ? `Already finished (NEVER redo these): ${done.join(' | ')}.` : 'No steps finished yet.',
     nextInstr,
@@ -4565,7 +5035,7 @@ function longJobResumeMessage(job) {
   // act on it (e.g. answer the quiz) without spending a whole browser
   // step re-reading the same page.
   if (job.lastPageText) lines.push(`Last page seen at ${job.url || 'the job URL'} (do NOT re-read it unless it changed — act on it):\n${clip(String(job.lastPageText), 6000)}`);
-  return lines.join('\n');
+  return lines.filter(Boolean).join('\n');
 }
 
 /* ── v3.5 SERVER-BACKED STATE — chat threads, browser-task
@@ -4839,14 +5309,65 @@ async function unregisterWorkerCallback(id, token) {
     }, 8000);
   } catch (_e) { /* best effort — tick stop:true also removes it */ }
 }
-async function ensureBackgroundDrive(job) {
-  if (!job || job.status !== 'running' || job.userControlled) return false;
-  // Stale guard: a job untouched for >2h is not resurrected by a
-  // job-list/status contact — old jobs must not restart themselves.
-  if (job.updatedAt && Date.now() - Number(job.updatedAt) > 2 * 60 * 60 * 1000) return false;
+async function ensureBackgroundDrive(job, opts = {}) {
+  if (!job || job.status !== 'running' || job.userControlled || job.cancelledAt) return false;
+  // v3.11.0: the old >2h stale guard is GONE — a running job is
+  // revived regardless of age (5h+ work must finish). A stale
+  // heartbeat + expired lease is a watchdog revival: gated by the
+  // hourly cap + backoff and recorded on the job. A fresh job
+  // (normal drive hand-off) registers without counting a revival.
+  const now = Date.now();
+  const stale = now - jobHeartbeatAt(job) > HEARTBEAT_STALE_MS && Number(job.driveLeaseUntil || 0) <= now;
+  if (stale && !opts.force) {
+    const decision = watchdogDecision(job, now);
+    if (!decision.revive) return false;
+    recordRevival(job, now);
+    await saveLongJob(job).catch(() => {});
+    logErr('watchdog', `reviving job ${job.id} (${decision.reason}, revival ${job.revivalsInWindow}/${REVIVAL_CAP_PER_HOUR} this hour)`);
+  }
   const token = await driveToken('job:' + job.id);
   return registerWorkerCallback('job:' + job.id,
     'https://anu-ai.vercel.app/api/doom?action=drive-tick', token, 15000, { jobId: job.id });
+}
+/* v3.11.0 WATCHDOG SCAN: every running job with an expired lease
+   and a stale heartbeat (>90s) is revived (lease-safe: the
+   drive-tick it triggers still claims the lease before advancing,
+   so two drivers can never advance the same job). Cancelled /
+   paused / done / waiting_input / user-controlled never revive.
+   Returns counts; activeRunning keeps the schedule callback alive
+   while any job still needs watching. */
+async function watchdogScan(opts = {}) {
+  let docs = [];
+  try { docs = await fsList('doom_jobs', { pageSize: 50 }); } catch (_e) { return { revived: 0, activeRunning: 0, scanned: 0 }; }
+  const now = Date.now();
+  let revived = 0, activeRunning = 0;
+  for (const d of docs) {
+    const job = restoreFromCheckpoint({ id: d.id, ...d.data });
+    if (job.status !== 'running' || job.userControlled || job.cancelledAt) continue;
+    activeRunning++;
+    if (opts.excludeJobId && job.id === opts.excludeJobId) continue;
+    const decision = watchdogDecision(job, now);
+    if (!decision.revive) continue;
+    recordRevival(job, now);
+    await saveLongJob(job).catch(() => {});
+    const ok = await ensureBackgroundDrive(job, { force: true }).catch(() => false);
+    if (ok) revived++;
+    logErr('watchdog', `scan revival job ${job.id} (${decision.reason}) registered=${Boolean(ok)}`);
+  }
+  return { revived, activeRunning, scanned: docs.length };
+}
+/* Boot / first-request recovery: a cold Vercel instance scans for
+   orphaned running jobs and re-arms the 60s schedule-tick watchdog
+   callback, throttled per instance. Fire-and-forget. */
+function maybeBootRecovery() {
+  const now = Date.now();
+  if (globalThis.__doomBootRecoveryAt && now - globalThis.__doomBootRecoveryAt < 300000) return;
+  globalThis.__doomBootRecoveryAt = now;
+  (async () => {
+    const scan = await watchdogScan();
+    if (scan.activeRunning > 0) await ensureScheduleDrive().catch(() => {});
+    if (scan.revived) logErr('watchdog', `boot recovery revived ${scan.revived} job(s), ${scan.activeRunning} running`);
+  })().catch(e => logErr('watchdog-boot', e));
 }
 async function ensureScheduleDrive() {
   const token = await driveToken('schedules');
@@ -4911,11 +5432,12 @@ async function closeActiveBrowser() {
   const closed = [];
   let jobs = [];
   try { jobs = (await fsList('doom_jobs', { pageSize: 50 })).map(d => ({ id: d.id, ...d.data })); } catch (_e) {}
-  const fresh = (t) => !t || Date.now() - Number(t) < 2 * 60 * 60 * 1000;
-  const activeJobs = jobs.filter(j => fresh(j.updatedAt) && (['running','paused','waiting_input'].includes(j.status) || j.userControlled));
+  // v3.11.0: no age filter — a >2h running job is still live work
+  // (watchdog would revive it), so close must cancel it too.
+  const activeJobs = jobs.filter(j => ['running','paused','waiting_input'].includes(j.status) || j.userControlled);
   for (const job of activeJobs) {
     await browserWorkerTakeover(job.id, 'stop', {}).catch(() => {});
-    job.status = 'cancelled'; job.userControlled = false;
+    job.status = 'cancelled'; job.userControlled = false; job.cancelledAt = Date.now(); job.nextRetryAt = 0;
     job.summary = 'Closed by Anani.';
     await saveLongJob(job).catch(() => {});
     unregisterWorkerCallback('job:' + job.id, await driveToken('job:' + job.id)).catch(() => {});
@@ -4923,7 +5445,7 @@ async function closeActiveBrowser() {
   }
   let tasks = [];
   try { tasks = await fsList('doom_browser_tasks', { pageSize: 50 }); } catch (_e) {}
-  const activeTasks = tasks.filter(t => fresh(t.data.updatedAt) && ['running','user_controlled','waiting_code'].includes(String(t.data.status || '')));
+  const activeTasks = tasks.filter(t => ['running','user_controlled','waiting_code'].includes(String(t.data.status || '')));
   for (const t of activeTasks) {
     await browserWorkerTakeover(t.id, 'stop', {}).catch(() => {});
     await recordBrowserTask(t.id, { status: 'stopped', result: 'Closed by Anani.' }).catch(() => {});
@@ -4933,9 +5455,9 @@ async function closeActiveBrowser() {
   let stillActive = 0;
   try {
     const after = (await fsList('doom_jobs', { pageSize: 50 })).map(d => d.data);
-    stillActive += after.filter(j => fresh(j.updatedAt) && (['running','paused','waiting_input'].includes(j.status) || j.userControlled)).length;
+    stillActive += after.filter(j => ['running','paused','waiting_input'].includes(j.status) || j.userControlled).length;
     const afterTasks = await fsList('doom_browser_tasks', { pageSize: 50 });
-    stillActive += afterTasks.filter(t => fresh(t.data.updatedAt) && ['running','user_controlled','waiting_code'].includes(String(t.data.status || ''))).length;
+    stillActive += afterTasks.filter(t => ['running','user_controlled','waiting_code'].includes(String(t.data.status || ''))).length;
   } catch (_e) { stillActive = -1; }
   return { ok: stillActive === 0, closed, closedCount: closed.length, noneOpen: closed.length === 0, verified: stillActive === 0, stillActive };
 }
@@ -5617,7 +6139,7 @@ async function saveAppManifest(manifest) {
 function appManifestPublic(manifest) {
   return {
     ok: true,
-    backendVersion: '3.10.2',
+    backendVersion: BACKEND_VERSION,
     frontend: manifest.frontend,
     apk: manifest.apk,
     updatedAt: manifest.updatedAt || 0
@@ -5631,6 +6153,7 @@ export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-council-key, x-doom-drive-token');
   if (req.method === 'OPTIONS') return res.status(200).end();
 
+  maybeBootRecovery(); // v3.11.0 boot/first-request watchdog scan (throttled, fire-and-forget)
   const action = String((req.query && req.query.action) || (req.body && req.body.action) || '').trim().toLowerCase();
   let body = req.body || {};
   if (typeof body === 'string') {
@@ -5643,8 +6166,9 @@ export default async function handler(req, res) {
     return res.status(200).json({
       ok: true,
       agent: 'doom',
-      version: '3.10.2',
+      version: BACKEND_VERSION,
       background: true,
+      endurance: true,
       keySet: Boolean(COUNCIL_KEY),
       gmail: gmailConfigured(),
       vault: Boolean(VAULT_KEY),
@@ -5661,7 +6185,7 @@ export default async function handler(req, res) {
   }
 
   /* ── google-auth-start / callback: public, state+PKCE bound ──
-     Paste-free Google (re)connect (v3.10.2). Start 302s to Google
+     Paste-free Google (re)connect (v3.11.0). Start 302s to Google
      consent; callback exchanges the code server-side. Neither
      response ever contains a code, token or secret. */
   if (action === 'google-auth-start' || action === 'google-auth-callback') {
@@ -6119,7 +6643,7 @@ export default async function handler(req, res) {
         const dupe = existingJobs.map(d => ({ id: d.id, ...d.data })).find(j => j.idempotencyKey === idemKey);
         if (dupe) return res.status(200).json({ job: longJobPublic(dupe), deduped: true });
       }
-      const data = { title, site, account, url, plan, chatId: String(body.chatId || body.chat || '').trim().slice(0, 80) || null };
+      const data = { title, site, account, url, plan, chatId: String(body.chatId || body.chat || '').trim().slice(0, 80) || null, originalOrder: String(body.order || body.message || title) };
       const email = String(body.email || account || '').trim();
       const password = String(body.password || '');
       if (email && password) {
@@ -6160,6 +6684,8 @@ export default async function handler(req, res) {
       if (!job) return res.status(404).json({ error: 'job not found' });
       job.status = 'cancelled';
       job.userControlled = false;
+      job.cancelledAt = Date.now();
+      job.nextRetryAt = 0;
       job.summary = 'Cancelled by Anani.';
       await browserWorkerTakeover(job.id, 'stop', {}).catch(() => {});
       await saveLongJob(job);
@@ -6169,8 +6695,8 @@ export default async function handler(req, res) {
     if (action === 'job-pause') {
       const job = await getLongJob(String(body.jobId || body.job || ''));
       if (!job) return res.status(404).json({ error: 'job not found' });
-      if (job.status === 'running') job.status = 'paused';
-      await saveLongJob(job);
+      if (job.status === 'running') { job.status = 'paused'; job.pausedByUser = true; }
+      await saveLongJob(job, 'paused by Anani');
       return res.status(200).json({ job: longJobPublic(job) });
     }
     if (action === 'job-resume') {
@@ -6182,11 +6708,18 @@ export default async function handler(req, res) {
       if (job.userControlled) return res.status(409).json({ error: 'user_controlled', job: longJobPublic(job) });
       job.status = 'running';
       job.waitingInput = '';
+      job.waitingReason = '';
+      job.cancelledAt = 0;
+      job.pausedByUser = false;
       // v3.7.1: a deliberate resume starts stall accounting fresh.
+      // v3.11.0: and the recovery ladder/backoff fresh too — but
+      // the checkpoint (plan step, partial results) is kept, so
+      // the job continues where it stopped, never from zero.
       job.stallCount = 0; job.stallSigBase = ''; job.stallNormText = '';
       job.quizSameCount = 0; job.quizRecoveryTried = 0; job.quizLastNorm = '';
       job.deliveredAt = 0; job.deliveredStatus = '';
-      await saveLongJob(job);
+      resetRecovery(job);
+      await saveLongJob(job, 'resumed by Anani');
       await ensureBackgroundDrive(job).catch(() => {});
       return res.status(200).json({ job: longJobPublic(job) });
     }
@@ -6556,13 +7089,20 @@ export default async function handler(req, res) {
       if (!jobId) return res.status(400).json({ ok: false, stop: true, error: 'jobId is required' });
       let job = await getLongJob(jobId);
       if (!job) return res.status(200).json({ ok: true, stop: true, missing: true });
-      if (job.updatedAt && Date.now() - Number(job.updatedAt) > 2 * 60 * 60 * 1000 && !job.driveLeaseUntil) {
-        return res.status(200).json({ ok: true, stop: true, stale: true, status: job.status });
+      // v3.11.0: NO stale stop — a running job revives regardless
+      // of age. Also watchdog-scan the OTHER running jobs
+      // (throttled per instance) so one live callback watches all.
+      if (!globalThis.__doomDriveScanAt || Date.now() - globalThis.__doomDriveScanAt > 60000) {
+        globalThis.__doomDriveScanAt = Date.now();
+        watchdogScan({ excludeJobId: jobId }).catch(() => {});
       }
-      const settled = job.status !== 'running' || job.userControlled;
+      const settled = job.status !== 'running' || job.userControlled || job.cancelledAt;
       if (settled) {
         await deliverJobResult(job, '').catch(() => {});
         return res.status(200).json({ ok: true, stop: true, status: job.status, currentStep: job.currentStep, updatedAt: job.updatedAt });
+      }
+      if (Number(job.nextRetryAt || 0) > Date.now()) {
+        return res.status(200).json({ ok: true, stop: false, skipped: true, recovering: true, retryInMs: Number(job.nextRetryAt) - Date.now(), status: job.status, currentStep: job.currentStep, strategyLevel: Number(job.strategyLevel || 0), lastHeartbeatAt: jobHeartbeatAt(job) });
       }
       const holder = 'drive:' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
       if (!(await claimDriveLease(job, holder))) {
@@ -6576,11 +7116,24 @@ export default async function handler(req, res) {
       job = (await releaseDriveLease(jobId, holder)) || await getLongJob(jobId);
       if (!job) return res.status(200).json({ ok: true, stop: true, missing: true });
       if (tickError) {
+        // v3.11.0: a failed tick climbs the ladder with backoff and
+        // keeps the callback alive (stop:false) — never a dead job,
+        // never a 500 that could make the worker drop the callback.
         logErr('drive-tick', tickError);
-        return res.status(500).json({ ok: false, stop: false, error: 'drive tick failed' });
+        if (job.status === 'running' && !job.userControlled) {
+          const rec = escalateRecovery(job, 'worker_error',
+            'Background driving kept failing through every automatic recovery try. Check the worker/site, then resume the job.');
+          await saveLongJob(job).catch(() => {});
+          if (!rec.paused) {
+            return res.status(200).json({ ok: true, stop: false, recovering: true, retryInMs: Math.max(0, Number(job.nextRetryAt || 0) - Date.now()), status: job.status, currentStep: job.currentStep, strategyLevel: Number(job.strategyLevel || 0) });
+          }
+        }
+        await deliverJobResult(job, '').catch(() => {});
+        return res.status(200).json({ ok: true, stop: true, status: job.status, currentStep: job.currentStep, totalSteps: job.totalSteps, updatedAt: job.updatedAt });
       }
       if (job.status === 'running' && !job.userControlled) {
-        return res.status(200).json({ ok: true, stop: false, status: job.status, currentStep: job.currentStep, totalSteps: job.totalSteps, updatedAt: job.updatedAt });
+        const pub = longJobPublic(job);
+        return res.status(200).json({ ok: true, stop: false, status: job.status, currentStep: job.currentStep, totalSteps: job.totalSteps, updatedAt: job.updatedAt, elapsedMs: pub.elapsedMs, lastAction: pub.lastAction, lastHeartbeatAt: pub.lastHeartbeatAt, stepCount: pub.stepCount, strategyLevel: pub.strategyLevel, nextRetryAt: pub.nextRetryAt });
       }
       await deliverJobResult(job, out && out.answer).catch(() => {});
       return res.status(200).json({ ok: true, stop: true, status: job.status, currentStep: job.currentStep, totalSteps: job.totalSteps, updatedAt: job.updatedAt });
@@ -6625,6 +7178,10 @@ export default async function handler(req, res) {
        schedules server-side (one per tick, so a tick fits the
        turn budget), delivering into the item's chat thread. */
     if (action === 'schedule-tick') {
+      // v3.11.0 watchdog: revive orphaned running jobs every tick,
+      // and keep this callback alive while any job needs watching
+      // even when no schedule is pending.
+      const watchdog = await watchdogScan().catch(() => ({ revived: 0, activeRunning: 0 }));
       const state = await loadSchedules();
       const holder = 'sched:' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
       if (state.driveLeaseUntil > Date.now() && state.driveLeaseHolder !== holder) {
@@ -6635,7 +7192,7 @@ export default async function handler(req, res) {
       const due = items.find(i => !i.done && Number(i.at) <= now);
       if (!due) {
         const pending = items.some(i => !i.done);
-        return res.status(200).json({ ok: true, stop: !pending, pending });
+        return res.status(200).json({ ok: true, stop: !pending && !watchdog.activeRunning, pending, watchdog });
       }
       await saveSchedules(items, { until: now + DRIVE_LEASE_MS, holder });
       try {
@@ -6679,7 +7236,7 @@ export default async function handler(req, res) {
         await saveSchedules(items, { until: 0, holder: '' }).catch(() => {});
       }
       const pending = items.some(i => !i.done);
-      return res.status(200).json({ ok: true, stop: !pending, ran: due.id, pending });
+      return res.status(200).json({ ok: true, stop: !pending && !watchdog.activeRunning, ran: due.id, pending, watchdog });
     }
 
 
