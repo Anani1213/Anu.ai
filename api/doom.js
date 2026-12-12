@@ -1,5 +1,5 @@
 /* ============================================================
-   Doom v3.9.3 — Ananya's personal AI, built on the Anu Council
+   Doom v3.9.4 — Ananya's personal AI, built on the Anu Council
    Vercel serverless, Node 20+, ESM, native fetch only.
    NO npm packages. maxDuration 60.
 
@@ -4021,7 +4021,7 @@ export default async function handler(req, res) {
     return res.status(200).json({
       ok: true,
       agent: 'doom',
-      version: '3.9.3',
+      version: '3.9.4',
       background: true,
       keySet: Boolean(COUNCIL_KEY),
       gmail: gmailConfigured(),
@@ -4686,16 +4686,43 @@ export default async function handler(req, res) {
       return res.status(200).json({ tasks });
     }
 
-    /* ── vault-save ── */
+    /* ── vault-save (v3.9.4 CRUD: add + edit) ──
+       Add: {site, email|username, password, auto?|permission?}.
+       Edit: same call with any subset — only the given fields
+       change (username-only, password-only and permission-only
+       edits all work; untouched fields, including the stored
+       password and the Automatic/Ask-first choice, are preserved).
+       permission accepts true/false, 'automatic', or 'ask' /
+       'ask-first'. The password is never returned. */
     if (action === 'vault-save') {
       if (!VAULT_KEY) return res.status(503).json({ error: 'Vault is not configured. Set ANU_VAULT_KEY in Vercel.' });
       const site = normSite(body.site);
-      const email = String(body.email || '').trim();
+      const email = String(body.email || body.username || '').trim();
       const password = String(body.password || '');
-      if (!site || !email || !password) return res.status(400).json({ error: 'site, email and password are all required' });
-      const { enc, iv } = await vaultEncrypt(password);
-      await fsPatch(`anu_logins/${site}`, { email, enc, iv, updatedAt: Date.now() });
-      return res.status(200).json({ ok: true, site });
+      const permRaw = body.auto !== undefined ? body.auto : body.permission;
+      const auto = permRaw === true || permRaw === 'true' || permRaw === 'automatic' ? true
+        : permRaw === false || permRaw === 'false' || permRaw === 'ask' || permRaw === 'ask-first' ? false : null;
+      if (!site) return res.status(400).json({ error: 'site is required' });
+      const existing = await fsGet(`anu_logins/${site}`).catch(() => null);
+      if (!existing && (!email || !password)) {
+        return res.status(400).json({ error: 'site, email (or username) and password are required to add a login' });
+      }
+      if (existing && !email && !password && auto === null) {
+        return res.status(400).json({ error: 'nothing to edit — give email/username, password, or permission' });
+      }
+      const patch = { updatedAt: Date.now() };
+      if (email) patch.email = email;
+      if (password) { const { enc, iv } = await vaultEncrypt(password); patch.enc = enc; patch.iv = iv; }
+      if (auto !== null) patch.auto = auto;
+      await fsPatch(`anu_logins/${site}`, patch);
+      const back = await fsGet(`anu_logins/${site}`).catch(() => null);
+      return res.status(200).json({
+        ok: true, site, created: !existing,
+        email: back && typeof back.email === 'string' ? back.email : email,
+        username: back && typeof back.email === 'string' ? back.email : email,
+        auto: back ? back.auto !== false : auto !== false,
+        verified: Boolean(back && back.enc)
+      });
     }
 
     /* ── vault-permission (per-login Agent choice: automatic vs ask first) ──
@@ -4703,8 +4730,10 @@ export default async function handler(req, res) {
     if (action === 'vault-permission') {
       if (!VAULT_KEY) return res.status(503).json({ error: 'Vault is not configured. Set ANU_VAULT_KEY in Vercel.' });
       const site = normSite(body.site);
-      const auto = body.auto === true || body.auto === 'true' ? true : body.auto === false || body.auto === 'false' ? false : null;
-      if (!site || auto === null) return res.status(400).json({ error: 'site and auto (true/false) are required' });
+      const permRaw = body.auto !== undefined ? body.auto : body.permission;
+      const auto = permRaw === true || permRaw === 'true' || permRaw === 'automatic' ? true
+        : permRaw === false || permRaw === 'false' || permRaw === 'ask' || permRaw === 'ask-first' ? false : null;
+      if (!site || auto === null) return res.status(400).json({ error: 'site and auto (true/false) or permission (automatic/ask-first) are required' });
       const existing = await fsGet(`anu_logins/${site}`);
       if (!existing) return res.status(404).json({ error: 'No saved login for ' + site });
       await fsPatch(`anu_logins/${site}`, { auto, updatedAt: Date.now() });
@@ -4715,16 +4744,38 @@ export default async function handler(req, res) {
     if (action === 'vault-list') {
       const docs = await fsList('anu_logins');
       return res.status(200).json({
-        logins: docs.map(d => ({ site: d.id, email: typeof d.data.email === 'string' ? d.data.email : '', auto: d.data.auto !== false }))
+        logins: docs.map(d => ({
+          site: d.id,
+          email: typeof d.data.email === 'string' ? d.data.email : '',
+          username: typeof d.data.email === 'string' ? d.data.email : '',
+          auto: d.data.auto !== false,
+          permission: d.data.auto !== false ? 'automatic' : 'ask-first',
+          updatedAt: Number(d.data.updatedAt || 0)
+        }))
       });
     }
 
-    /* ── vault-forget ── */
+    /* ── vault-forget (v3.9.4: verified delete) ──
+       Deletes the entry AND any site-key variant of it (a login
+       saved as "example.com" must not survive a delete of
+       "example" through getLogin's variant matching), then reads
+       back and only reports verified when nothing matching
+       remains — after this, no login attempt can use the entry. */
     if (action === 'vault-forget') {
       const site = normSite(body.site);
       if (!site) return res.status(400).json({ error: 'site is required' });
-      await fsDelete(`anu_logins/${site}`);
-      return res.status(200).json({ ok: true, site });
+      const docs = await fsList('anu_logins').catch(() => []);
+      const matches = docs.filter(d => normSite(d.id) === site || siteFromHost(d.id) === site);
+      for (const d of matches) await fsDelete(`anu_logins/${d.id}`);
+      if (!matches.length) await fsDelete(`anu_logins/${site}`).catch(() => {});
+      const after = await fsList('anu_logins').catch(() => []);
+      const remaining = after.filter(d => normSite(d.id) === site || siteFromHost(d.id) === site).length;
+      return res.status(200).json({
+        ok: remaining === 0, site,
+        deleted: matches.map(d => d.id),
+        existed: matches.length > 0,
+        verified: remaining === 0
+      });
     }
 
 
