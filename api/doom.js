@@ -915,6 +915,18 @@ HOW TO ORCHESTRATE:
   secret). If no code has arrived YET, the login stays pending — say
   the code is still on its way, never that the login failed.
 - Match his language turn by turn (Amharic → Amharic, English → English).
+- MEMORY: when he shares a durable fact, preference, goal, person, or
+  correction, call save_memory with one short fact (it replaces any
+  older fact on the same topic). Never save passwords, codes, or keys.
+- CHOICES: when you ask a bounded either/or question, end the answer
+  with exactly one line: [[options: First choice | Second choice]]
+  (2-4 short choices). The app turns it into tappable buttons.
+- VERIFY BEFORE DONE: never claim sent/done/logged-in/submitted
+  unless a tool result proves it. If proof is missing, say what is
+  still unverified instead of claiming success.
+- PARALLEL: independent read-only calls (search, read_gmail,
+  check_login, list_logins, job_status) may be issued together in one
+  round; stateful/browser steps stay sequential, in order.
 
 LONG JOBS — when an order is a whole course or a long queue:
 - Plan it FIRST (ask_council for the step list if it is long), then
@@ -1270,6 +1282,21 @@ const AGENT_TOOLS = [
   {
     type: 'function',
     function: {
+      name: 'save_memory',
+      description: 'Save one durable fact about the user (preference, goal, person, correction) to long-term memory. Replaces an older fact on the same topic. Never save passwords, codes, or keys.',
+      parameters: {
+        type: 'object',
+        properties: {
+          fact: { type: 'string', description: 'One short fact, e.g. "Prefers Amharic replies"' },
+          topic: { type: 'string', description: 'Short topic key, e.g. "language", "goal", "school"' }
+        },
+        required: ['fact']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
       name: 'list_logins',
       description: 'List all saved logins (site names + emails only, never passwords).',
       parameters: { type: 'object', properties: {} }
@@ -1545,6 +1572,26 @@ async function agentToolCall(name, args, ctx) {
       return { ok: true, id: sent && sent.id ? sent.id : null, to, subject };
     } catch (e) {
       return { error: 'gmail_send_failed', detail: clip(e.message || 'Gmail error', 160) };
+    }
+  }
+
+  if (name === 'save_memory') {
+    const fact = String((args && args.fact) || '').trim().slice(0, 300);
+    const topic = String((args && args.topic) || 'general').trim().toLowerCase().slice(0, 40) || 'general';
+    if (!fact) return { error: 'fact_required' };
+    if (/password|verification code|api[_ ]?key|token|secret/i.test(fact)) return { error: 'refused_secret', hint: 'Never save secrets to memory.' };
+    try {
+      const doc = await fsGet('doom_chats/memory-owner').catch(() => null);
+      let facts = [];
+      try { facts = JSON.parse((doc && doc.factsJson) || '[]'); } catch (_e) { facts = []; }
+      if (!Array.isArray(facts)) facts = [];
+      facts = facts.filter(f => f && f.topic !== topic);
+      facts.unshift({ topic, fact, at: Date.now() });
+      facts = facts.slice(0, 60);
+      await fsPatch('doom_chats/memory-owner', { factsJson: JSON.stringify(facts), updatedAt: Date.now() });
+      return { ok: true, saved: fact, topic, total: facts.length };
+    } catch (e) {
+      return { error: 'memory_failed', detail: clip(e.message || 'memory error', 160) };
     }
   }
 
@@ -3018,13 +3065,27 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
       return { answer: guardLoginClaim(msg.content || ''), toolCalls, browserJob, needsLogin: null };
     }
     messages.push({ role: 'assistant', content: msg.content || '', tool_calls: calls });
+    // v3.7.3: independent READ-ONLY calls in one round run in parallel
+    // (Muse-style orchestration); stateful/browser steps stay sequential
+    // below and results are consumed in the original order.
+    const SAFE_PARALLEL = new Set(['search', 'read_gmail', 'check_login', 'list_logins', 'job_status']);
+    const precomputed = new Map();
+    const safeCalls = calls.filter(tc => SAFE_PARALLEL.has((tc.function && tc.function.name) || ''));
+    if (safeCalls.length > 1) {
+      await Promise.all(safeCalls.map(async (tc) => {
+        let a = {}; try { a = JSON.parse((tc.function && tc.function.arguments) || '{}'); } catch (_e) {}
+        const c = { history: hist, deadline, browserJob, allowLogin, progress: prog, longJob: resumeJob, direct: !!directMode, directLogin: directLogin || null };
+        try { precomputed.set(tc.id, await agentToolCall(tc.function.name, a, c)); }
+        catch (e) { precomputed.set(tc.id, { error: 'tool_failed', detail: clip(e.message || 'tool error', 160) }); }
+      }));
+    }
     for (const tc of calls) {
       let fnArgs = {};
       try { fnArgs = JSON.parse((tc.function && tc.function.arguments) || '{}'); } catch (_e) {}
       const toolName = (tc.function && tc.function.name) || '';
       toolCalls.push(toolName);
       const ctx = { history: hist, deadline, browserJob, allowLogin, progress: prog, longJob: resumeJob, direct: !!directMode, directLogin: directLogin || null };
-      const result = await agentToolCall(toolName, fnArgs, ctx);
+      const result = precomputed.has(tc.id) ? precomputed.get(tc.id) : await agentToolCall(toolName, fnArgs, ctx);
       if (ctx.browserJob) browserJob = ctx.browserJob;
       if (ctx.longJob) resumeJob = ctx.longJob;
       if (collector && resumeJob) collector.longJob = resumeJob;
@@ -3666,6 +3727,15 @@ export default async function handler(req, res) {
       if (ctx.memory) ctxParts.push('MEMORY (what you should remember about the user): ' + String(ctx.memory).slice(0, 4000));
       if (ctxParts.length && !(body.resumeLongJob && body.resumeLongJob.jobId)) {
         effectiveMessage = '[Doom context — follow this]\n' + ctxParts.join('\n') + '\n[User message]\n' + effectiveMessage;
+      }
+      if (!(body.resumeLongJob && body.resumeLongJob.jobId)) {
+        try {
+          const memDoc = await fsGet('doom_chats/memory-owner').catch(() => null);
+          const facts = JSON.parse((memDoc && memDoc.factsJson) || '[]');
+          if (Array.isArray(facts) && facts.length) {
+            effectiveMessage = '[Long-term memory]\n' + facts.slice(0, 30).map(f => '- ' + String(f.fact || '').slice(0, 200)).join('\n') + '\n[User message]\n' + effectiveMessage;
+          }
+        } catch (_e) { /* memory is best-effort */ }
       }
       if (agentImage && !(body.resumeLongJob && body.resumeLongJob.jobId)) {
         const desc = await describeImageWithGemini(agentImage, message);
