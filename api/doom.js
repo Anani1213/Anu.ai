@@ -1,5 +1,5 @@
 /* ============================================================
-   Doom v3.11.0 — Ananya's personal AI, built on the Anu Council
+   Doom v3.12.0 — Ananya's personal AI, built on the Anu Council
    Vercel serverless, Node 20+, ESM, native fetch only.
    NO npm packages. maxDuration 60.
 
@@ -62,14 +62,24 @@
      drive-tick    worker callback (capability token) — advance one
                    long job in the background (app may be closed)
      schedule-sync owner — {schedules:[{id,text,at,repeat,chatId}]}
+     schedule-create/list/detail/toggle/delete/edit owner — Muse-style
+                   scheduled tasks (recurrence incl. every-N-hours,
+                   title, nextRunAt, enabled, permissions, history)
      schedule-tick worker callback (capability token) — run due
-                   schedules server-side, deliver into chat
+                   schedules server-side, deliver into chat + push
      memory-list/save/delete/clear owner — long-term memory CRUD
      briefing      owner — unfinished jobs, schedules, memory, Gmail
      calendar-list / drive-search owner — Google OAuth (scope-honest)
-     run-code      owner — {language:'js', code} sandboxed node:vm
-     make-file     owner — {filename, content, kind} text/md/csv/html/pdf
-     push-register/status/test owner — FCM device registry + send
+     run-code      owner — {language:'js'|'python', code} JS sandboxed
+                   node:vm; Python delegated to worker POST /exec/python
+     make-file     owner — {filename, content, kind, images?} text/md/
+                   csv/html/pdf (PDF embeds Noto Sans Ethiopic: Ge'ez
+                   renders, markdown tables + JPEG images supported)
+     push-register/unregister/status/test owner — FCM registry + send
+     memory-synthesis owner — grouped goals/people/preferences (derived,
+                   deletable via memory-delete/clear; nothing new stored)
+     connector-status / telegram-status / facebook-status /
+     instagram-status / whatsapp-status owner — honest status + setup
      google-auth-start    public — 302 to Google consent (Desktop
                    client + loopback redirect + PKCE + HMAC state);
                    paste-free Gmail/Calendar/Drive (re)connect
@@ -104,15 +114,20 @@
 import vm from 'node:vm';
 import { createSign, createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { gunzipSync, deflateSync } from 'node:zlib';
 
 export const config = { maxDuration: 60 };
-const BACKEND_VERSION = '3.11.0'; // v3.11.0 endurance (checkpoints/watchdog/ladder)
+const BACKEND_VERSION = '3.12.0'; // v3.12.0 brain routing/eval, python delegation, Ge'ez PDF, memory synthesis, connector status, push completeness
 
 /* ── Env ── */
 const GROQ_KEY = (process.env.GROQ_API_KEY || '').trim();
 const FCM_SERVICE_ACCOUNT = (process.env.FCM_SERVICE_ACCOUNT || '').trim();
 const FCM_SERVER_KEY = (process.env.FCM_SERVER_KEY || '').trim();
 const TELEGRAM_BOT_TOKEN = (process.env.TELEGRAM_BOT_TOKEN || process.env.BUSINESS_BOT_TOKEN || '').trim();
+const FACEBOOK_ACCESS_TOKEN = (process.env.FACEBOOK_PAGE_ACCESS_TOKEN || process.env.META_ACCESS_TOKEN || '').trim();
+const INSTAGRAM_ACCESS_TOKEN = (process.env.INSTAGRAM_ACCESS_TOKEN || '').trim();
+const WHATSAPP_ACCESS_TOKEN = (process.env.WHATSAPP_ACCESS_TOKEN || '').trim();
+const WHATSAPP_PHONE_NUMBER_ID = (process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim();
 const COUNCIL_KEY = process.env.COUNCIL_KEY || '';
 const VAULT_KEY = process.env.ANU_VAULT_KEY || '';
 const BROWSER_WORKER_URL = (process.env.BROWSER_WORKER_URL || '').trim().replace(/\/$/, '');
@@ -306,35 +321,70 @@ function allPoolStats() {
 }
 const sleepMs = (ms) => new Promise(r => setTimeout(r, ms));
 
-/* ── v3.10.0 BRAIN ROUTING ───────────────────────────────────────
-   Difficulty / language / length decide provider order.
-   Amharic-heavy or long-context turns go Gemini-first (Groq's
-   8k/min/key budget + weaker Ge'ez); hard/planning turns get a
-   council draft that the agent then verifies before answering. */
+/* ── v3.12.0 BRAIN ROUTING (eval: v312-brain-eval.js) ───────────
+   Language (Ge'ez / Latin-Amharic / mixed / English), task type and
+   difficulty decide provider order + draft+verify. Amharic (either
+   script) and Amharic writing go Gemini-first (Groq's 8k/min/key
+   budget + weaker Ge'ez); English code/math go Groq-first
+   (gpt-oss-120b); hard planning/code/math/reasoning get a council
+   draft the agent verifies; current-fact questions flag search. */
+const LATIN_AMHARIC_WORDS = new Set(('selam selimno endemen endemenesh endemenesh endemenachu nesh neh nenyu ' +
+  'aydel aydelam awo eshi ishi beka ere wendime aydelm yihonal tichilaleh tichilalesh ' +
+  'felige felegegn alfelegim degmo lela kezhit bezu tinish hulet sost arat amist ' +
+  'timhirt lijwa geday zare nege tinnant amarigna endet aynet malet').split(' '));
 function routeTask(message) {
   const m = String(message || '');
+  const lower = m.toLowerCase();
   const letters = (m.match(/[\p{L}]/gu) || []).length || 1;
   const geez = (m.match(/[ሀ-፿]/g) || []).length;
   const amharicRatio = geez / letters;
-  const hard = m.length > 900 ||
-    /\b(plan|planning|design|architect|compare|trade-?offs?|analy[sz]e|strategy|roadmap|debug|prove|optimi[sz]e|best way|how should|step by step)\b/i.test(m) ||
-    /(እቅድ|አወዳድር|ተንትን|ስትራቴጂ|ምርጥ መንገድ|እንዴት ል)/.test(m) ||
-    (m.match(/\?/g) || []).length >= 3;
+  const words = lower.split(/[^a-z]+/).filter(Boolean);
+  const latinAmharicHits = new Set(words.filter(w => LATIN_AMHARIC_WORDS.has(w))).size;
+  const latinAmharic = geez === 0 && latinAmharicHits >= 2;
+  const language = amharicRatio >= 0.3 ? 'amharic'
+    : latinAmharic ? 'amharic-latin'
+    : (geez > 0 ? 'mixed' : 'english');
+  const isAmharic = language === 'amharic' || language === 'amharic-latin' || language === 'mixed';
+  // Task type — first strong signal wins, in specificity order.
+  let taskType = 'chat';
+  if (/\b(translate|translation)\b|ተርጉም|ወደ\s+(እንግሊዝኛ|አማርኛ)\s+ቀይር/i.test(m)) taskType = 'translation';
+  else if (/```|\b(javascript|python|typescript|java|c\+\+|html|css|sql|function|array|bug|debug|code|script|api|error)\b|ኮድ|ፕሮግራም/i.test(m)) taskType = 'code';
+  else if (/\b(plan|planning|roadmap|strategy|compare|trade-?offs?|step by step|prepare|preparation)\b|እቅድ|አወዳድር|ስትራቴጂ|ዝግጅት/i.test(m)) taskType = 'planning';
+  else if (/\b(calculate|how much|how many|percent|equation|solve for|probability)\b|ሂሳብ|ስንት\s+(ይሆናል|ነው)|\d+\s*[-+*/x×]\s*\d+|\d+\s+(birr|notebooks?|students?|kg|km|%)\b/i.test(m)) taskType = 'math';
+  else if (/\b(poem|story|song|lyrics|essay|write|writing|letter)\b|ግጥም|ታሪክ|ዘፈን|ጽሑፍ|ጻፍ/i.test(m)) taskType = 'writing';
+  else if (/\b(current|latest|today|deadline|price|news|when is|202[6-9])\b|አሁን|ዛሬ|የመጨረሻ\s+ቀን/i.test(m) &&
+           /\?|what|when|how|ምን|መቼ|ስንት/i.test(m)) taskType = 'factual';
+  else if (/\b(why|explain|prove|reason|logic|if all|therefore)\b|ለምን|አስረዳ|ምክንያት/i.test(m)) taskType = 'reasoning';
+  const greeting = m.trim().length <= 40 &&
+    /^(hi|hello|hey|selam|ሰላም|እንደምን|good (morning|evening|afternoon))(?=$|[\s,.!?።])/i.test(m.trim());
+  const hard = !greeting && (m.length > 900 ||
+    taskType === 'planning' ||
+    (taskType === 'code' && /debug|fix|optimi[sz]e|architect|design|why/i.test(m)) ||
+    /\b(analy[sz]e|best way|how should|prove)\b/i.test(m) ||
+    /(እቅድ|አወዳድር|ተንትን|ምርጥ መንገድ|እንዴት ል)/.test(m) ||
+    (m.match(/\?/g) || []).length >= 3);
   const est = estimateTokens(m);
-  const geminiFirst = amharicRatio >= 0.3 || est > 2200;
+  const geminiFirst = isAmharic || est > 2200 || taskType === 'factual';
+  const needsVerify = hard || taskType === 'math' ||
+    (taskType === 'reasoning' && m.length > 60) ||
+    (taskType === 'code' && /debug|fix|why/i.test(m));
   return {
-    language: amharicRatio >= 0.3 ? 'amharic' : (geez > 0 ? 'mixed' : 'english'),
+    language, taskType,
     amharicRatio: Math.round(amharicRatio * 100) / 100,
-    difficulty: hard ? 'hard' : (m.length > 280 ? 'medium' : 'simple'),
+    latinAmharicHits,
+    difficulty: greeting ? 'simple' : hard ? 'hard' : (m.length > 280 ? 'medium' : 'simple'),
     hard, estTokens: est,
+    needsVerify,
+    needsSearch: taskType === 'factual',
+    // Council draft+verify only where independent drafts help:
+    // planning / hard code / hard reasoning. Writing, translation,
+    // greetings and stable facts answer directly (faster, no quota).
+    councilDraft: hard && ['planning', 'code', 'reasoning', 'math', 'chat'].includes(taskType),
     providerOrder: geminiFirst
       ? ['gemini', 'groq', 'openrouter', 'cerebras']
       : ['groq', 'gemini', 'openrouter', 'cerebras']
   };
 }
-/* Context trimming: keep the recent turns verbatim, summarise the
-   older ones extractively (intents + conclusions) so a long chat
-   never blows the Groq per-minute budget or drowns the order. */
 function trimHistoryMessages(history, maxChars) {
   const cap = maxChars || 7000;
   const turns = (Array.isArray(history) ? history : [])
@@ -350,8 +400,21 @@ function trimHistoryMessages(history, maxChars) {
     used += turns[i].content.length;
   }
   const older = turns.slice(0, turns.length - recent.length);
-  const summaryLines = older.slice(-14).map(m =>
-    `${m.role === 'user' ? 'Ananya asked/said' : 'Doom answered'}: ${clip(m.content.replace(/\s+/g, ' '), 160)}`);
+  const seenSummary = new Set();
+  const summaryLines = older.slice(-14).map(m => {
+    const flat = m.content.replace(/\s+/g, ' ').trim();
+    // Assistant turns: keep the conclusion (last sentence), not the
+    // preamble; user turns keep the intent (head).
+    const sentences = flat.split(/(?<=[.!?።])\s+/).filter(Boolean);
+    const kept = m.role === 'assistant' && sentences.length > 1
+      ? clip(sentences[sentences.length - 1], 160) : clip(flat, 160);
+    return `${m.role === 'user' ? 'Ananya asked/said' : 'Doom concluded'}: ${kept}`;
+  }).filter(line => {
+    const k = line.toLowerCase();
+    if (seenSummary.has(k)) return false;
+    seenSummary.add(k);
+    return true;
+  });
   return [
     { role: 'user', content: '[Earlier conversation — summary, for context only]\n' + summaryLines.join('\n') },
     ...recent
@@ -409,6 +472,9 @@ VERIFY BEFORE ANSWERING (draft + verify): the council drafts are
 DRAFTS. Check each claim against the others and against any search
 sources given; drop unsupported or contradicted claims, keep only
 what survives verification. Never invent a fact, date, price or link.
+Recompute any arithmetic yourself; check code for off-by-one and
+undefined-variable errors before keeping it. If drafts disagree on a
+number or date and no source settles it, say it is uncertain.
 If sources are given, cite them inline as [1], [2] matching the
 source list and end with a short Sources list (title + URL).
 AMHARIC QUALITY: when he writes Amharic, answer in natural Ge'ez-script
@@ -1482,16 +1548,21 @@ async function runCouncil(question, history) {
   // with no key falls back to a Groq pool key. Amharic-heavy
   // questions put more drafts on Gemini (better Ge'ez).
   const route = routeTask(question);
+  // Draft temperature by task: code/math/reasoning stay precise,
+  // writing keeps variety. Scout (idx 3) is always the divergent one.
+  const draftTemp = route.taskType === 'writing' ? 0.8
+    : ['code', 'math', 'reasoning'].includes(route.taskType) ? 0.3 : 0.55;
   const councilResults = await Promise.all(COUNCIL_MODELS.map(async (model, idx) => {
     const t0 = Date.now();
     let result;
+    const isAmharicRoute = route.language === 'amharic' || route.language === 'amharic-latin' || route.language === 'mixed';
     const wantGemini = KEY_POOLS.gemini.entries.length &&
-      (idx === 1 || (route.language === 'amharic' && idx === 2));
+      (idx === 1 || (isAmharicRoute && idx !== 3));
     const wantCompat = idx === 3 &&
       (KEY_POOLS.openrouter.entries.length || KEY_POOLS.cerebras.entries.length);
     if (wantGemini) {
       result = await geminiPlain(model.systemPrompt, userMessage, { maxTokens: 900, timeoutMs: 12000 });
-      if (!result.ok) result = await callModel(model.id, model.systemPrompt, userMessage, { maxTokens: 900, temperature: 0.7, timeoutMs: 8000 });
+      if (!result.ok) result = await callModel(model.id, model.systemPrompt, userMessage, { maxTokens: 900, temperature: idx === 3 ? Math.max(draftTemp, 0.7) : draftTemp, timeoutMs: 8000 });
     } else if (wantCompat) {
       result = KEY_POOLS.cerebras.entries.length
         ? await openAICompatPlain(KEY_POOLS.cerebras, 'https://api.cerebras.ai/v1/chat/completions',
@@ -1500,9 +1571,9 @@ async function runCouncil(question, history) {
             (OPENROUTER_MODELS.length ? OPENROUTER_MODELS : OPENROUTER_DEFAULT_MODELS),
             model.systemPrompt, userMessage,
             { maxTokens: 900, headers: { 'HTTP-Referer': 'https://anu-ai.vercel.app/', 'X-Title': 'Doom' } });
-      if (!result.ok) result = await callModel(model.id, model.systemPrompt, userMessage, { maxTokens: 900, temperature: 0.7, timeoutMs: 8000 });
+      if (!result.ok) result = await callModel(model.id, model.systemPrompt, userMessage, { maxTokens: 900, temperature: idx === 3 ? Math.max(draftTemp, 0.7) : draftTemp, timeoutMs: 8000 });
     } else {
-      result = await callModel(model.id, model.systemPrompt, userMessage, { maxTokens: 900, temperature: 0.7, timeoutMs: 8000 });
+      result = await callModel(model.id, model.systemPrompt, userMessage, { maxTokens: 900, temperature: idx === 3 ? Math.max(draftTemp, 0.7) : draftTemp, timeoutMs: 8000 });
       if (!result.ok && KEY_POOLS.gemini.entries.length) {
         result = await geminiPlain(model.systemPrompt, userMessage, { maxTokens: 900, timeoutMs: 12000 });
       }
@@ -1530,11 +1601,11 @@ async function runCouncil(question, history) {
 
   const phase2Start = Date.now();
   const synthesisInput = `${histText}USER QUESTION:\n${question}\n\n═══════════════════════════════════════\nCOUNCIL RESPONSES (${validResponses.length} members):\n═══════════════════════════════════════\n${validResponses.map((r) => `\n─── ${r.icon} ${r.name} ───\n${r.response}\n`).join('\n')}\n\n═══════════════════════════════════════\nNow synthesize ONE unified, superior answer to the question. Output ONLY the final answer.`;
-  let synthesisResult = route.language === 'amharic' && KEY_POOLS.gemini.entries.length
+  let synthesisResult = (route.language === 'amharic' || route.language === 'amharic-latin') && KEY_POOLS.gemini.entries.length
     ? await geminiPlain(DOOM_COORDINATOR_PROMPT, synthesisInput, { maxTokens: 2000, timeoutMs: 15000 })
     : await callModel(COORDINATOR_MODEL, DOOM_COORDINATOR_PROMPT, synthesisInput, { maxTokens: 2000, temperature: 0.4, timeoutMs: 9000 });
   if (!synthesisResult.ok) {
-    synthesisResult = route.language === 'amharic'
+    synthesisResult = (route.language === 'amharic' || route.language === 'amharic-latin')
       ? await callModel(COORDINATOR_MODEL, DOOM_COORDINATOR_PROMPT, synthesisInput, { maxTokens: 2000, temperature: 0.4, timeoutMs: 9000 })
       : await geminiPlain(DOOM_COORDINATOR_PROMPT, synthesisInput, { maxTokens: 2000, timeoutMs: 15000 });
   }
@@ -1599,6 +1670,9 @@ HOW TO ORCHESTRATE:
 - If a step fails, retry it ONCE with a DIFFERENT approach (a
   different tool, a different URL, or a new plan from ask_council).
   Only after that retry fails do you report a short, honest failure.
+- Multi-part orders (lists, several questions, "and also") are split
+  by the server into parallel sub-agents automatically and merged —
+  you do not need to ask for that.
 - Call ask_council ALONE first when an order needs a plan or hard
   thinking before acting (multi-step tasks, trade-offs, "how should
   I…" questions). Wait for its answer before starting browser work.
@@ -1624,9 +1698,12 @@ HOW TO ORCHESTRATE:
 - CLOSE/STOP: "close the browser", "ብሮውሰር ዝጋ", "ዝጋው", "stop",
   "አቁም" → call close_browser and report only its verified result
   (if none was open, say none was open).
-- SCHEDULE: "remind me / schedule ..." → call schedule_task with the
-  time; report only after it returns ok. Ideas/goals → save_memory
-  with topic "idea" / "goal".
+- SCHEDULE: "remind me / schedule / every day 6:30 / every 2 hours
+  check ..." → call schedule_task (repeat daily|weekly|interval +
+  intervalHours, or timeOfDay "HH:MM" EAT, title, permissions).
+  It runs server-side with the app closed. Report title + next run
+  only after it returns ok. Ideas/goals → save_memory topic
+  "idea" / "goal".
 - PARALLEL: independent read-only calls (search, read_gmail,
   check_login, list_logins, job_status) may be issued together in one
   round; stateful/browser steps stay sequential, in order.
@@ -1639,10 +1716,18 @@ HOW TO ORCHESTRATE:
 - SEARCH CITATIONS: after a search tool result, cite sources inline
   as [1], [2] and keep the source list the server appends. Never
   invent a source or URL.
-- WORK TOOLS: run_code runs sandboxed JavaScript (calculations,
-  data transforms, checking code he pasted) — use it instead of
-  mental arithmetic. make_file creates a downloadable file
-  (text/md/csv/html/pdf) when he asks for a file/document/PDF.
+- WORK TOOLS: run_code runs sandboxed JavaScript, and Python via the
+  worker (calculations, data transforms, checking code he pasted) —
+  use it instead of mental arithmetic, and to test code you write
+  when the result matters. make_file creates a downloadable file
+  (text/md/csv/html/pdf; PDF renders Amharic and markdown tables)
+  when he asks for a file/document/PDF.
+- TASK FIT: current facts/deadlines/prices → search tool first, cite
+  sources, never guess a date. Hard planning/code/math → ask_council
+  draft, then verify numbers/code yourself before answering.
+  Amharic writing (poem/story/letter) → write it directly, natural
+  Ge'ez Amharic, no council. Translation → translation only, no
+  extra explanation unless asked.
   get_briefing answers "what's pending / morning briefing".
   calendar_list / drive_search read his Google Calendar / Drive.
 
@@ -1678,7 +1763,9 @@ ANSWER LENGTH — SHORT, LIKE DOOM. This is the most important rule:
 - Every answer is 1–3 SHORT lines, maximum. Direct, no preamble
   ("Sure!", "Here's what I found…"), no long explanations.
 - NO bullet lists, NO headings, NO step-by-step text — unless he
-  explicitly asks for a list or an explanation.
+  explicitly asks for a list or an explanation, OR the task itself
+  needs structure: a plan/roadmap, code, a poem/story, a comparison,
+  or a worked calculation. Those get the full structured answer.
 - Progress and status NEVER go in the answer text — the dashboard
   shows a live status line and the live browser card for that.
 - When a browser job ran, REPORT WHAT THE BROWSER FOUND in 1–3 short
@@ -1730,7 +1817,7 @@ TOOLS — use them when he asks for an ACTION, not for plain questions:
   dashboard shows an approval card with those exact fields and sends only
   if he taps Allow. Never claim it was sent before the tool returns ok.
 - check_login / list_logins: check saved logins (sites + emails only).
-- run_code: sandboxed JS, no network/files. make_file: downloadable
+- run_code: sandboxed JS (backend) / Python (worker). make_file: downloadable
   file (pdf included). get_briefing: pending jobs/schedules/mail.
   calendar_list / drive_search: Google Calendar / Drive (read-only).
 
@@ -2012,15 +2099,19 @@ const AGENT_TOOLS = [
     type: 'function',
     function: {
       name: 'schedule_task',
-      description: 'Schedule a task/reminder to run server-side at a time, even with the app closed. Give text and either at (ISO time) or delayMinutes. repeat: none|daily|weekly. Report only after it returns ok.',
+      description: 'Create a scheduled task that runs server-side even with the app closed, delivers to chat + notification, and records run history. Give text/title and at (ISO) or delayMinutes or timeOfDay "HH:MM" (Ethiopia time). repeat: none|daily|weekly|interval (interval + intervalHours = every N hours). Report title + next run only after it returns ok.',
       parameters: {
         type: 'object',
         properties: {
-          text: { type: 'string', description: 'What Doom should do/say then, e.g. "Remind Anani to study Physics"' },
+          text: { type: 'string', description: 'What Doom should do then, e.g. "Check scholarship deadlines and report what is new"' },
+          title: { type: 'string', description: 'Short task title, e.g. "Scholarship check"' },
           at: { type: 'string', description: 'ISO datetime, e.g. 2026-12-13T09:00:00+03:00' },
           delayMinutes: { type: 'number', description: 'Minutes from now (alternative to at)' },
-          repeat: { type: 'string', enum: ['none','daily','weekly'] },
-          kind: { type: 'string', enum: ['reminder','morning-briefing','watch'], description: 'morning-briefing = daily briefing delivery; watch = check a topic and report; default reminder' }
+          timeOfDay: { type: 'string', description: 'HH:MM Ethiopia time for daily/weekly, e.g. "06:30"' },
+          repeat: { type: 'string', enum: ['none','daily','weekly','interval'] },
+          intervalHours: { type: 'number', description: 'For repeat=interval: run every N hours (0.5 = 30 min)' },
+          kind: { type: 'string', enum: ['reminder','morning-briefing','watch'], description: 'morning-briefing = daily briefing delivery; watch = check a topic and report; default reminder' },
+          permissions: { type: 'object', description: 'What it may do without asking: {browser,search,gmailRead,emailSend,files,code} booleans. Default: all true except emailSend.' }
         },
         required: ['text']
       }
@@ -2045,11 +2136,11 @@ const AGENT_TOOLS = [
     type: 'function',
     function: {
       name: 'run_code',
-      description: 'Run sandboxed JavaScript (no network, no files, 3s limit) and return its console output. Use for calculations, data transforms, and checking code instead of mental arithmetic.',
+      description: 'Run code and return its output: JavaScript sandboxed in the backend (no network/files, 3s), Python delegated to the worker sandbox. Use for calculations, data transforms, and checking code instead of mental arithmetic.',
       parameters: {
         type: 'object',
         properties: {
-          code: { type: 'string', description: 'JavaScript code; console.log the result' },
+          code: { type: 'string', description: 'Code to run; print/console.log the result' },
           language: { type: 'string', enum: ['js', 'javascript', 'python'] }
         },
         required: ['code']
@@ -2060,12 +2151,12 @@ const AGENT_TOOLS = [
     type: 'function',
     function: {
       name: 'make_file',
-      description: 'Create a downloadable file for the user (text, markdown, CSV, HTML, or PDF). Use when he asks for a file, document, notes, table, or PDF.',
+      description: 'Create a downloadable file for the user (text, markdown, CSV, HTML, or PDF). PDF renders Amharic (Ge\'ez) and markdown pipe tables — use # headings, - bullets and | tables | in PDF content. Use when he asks for a file, document, notes, table, or PDF.',
       parameters: {
         type: 'object',
         properties: {
           filename: { type: 'string', description: 'e.g. "physics-notes.pdf"' },
-          content: { type: 'string', description: 'Full file content (plain text for PDF)' },
+          content: { type: 'string', description: 'Full file content (markdown for PDF: headings, bullets, pipe tables; Amharic OK)' },
           kind: { type: 'string', enum: ['text', 'md', 'csv', 'html', 'pdf'] }
         },
         required: ['filename', 'content']
@@ -2200,6 +2291,18 @@ function emailConfirmed(history, to) {
    browserJob (set when open_browser starts a job, so the response
    can point the frontend at the live card). Never returns secrets. */
 async function agentToolCall(name, args, ctx) {
+  // v3.12.0 per-scheduled-task permissions (ctx.permissions set only
+  // for scheduled runs; interactive turns are unrestricted here —
+  // email approval etc. still apply as before).
+  if (ctx && ctx.permissions) {
+    const permFor = { open_browser: 'browser', start_long_job: 'browser', browser_step: 'browser',
+      search: 'search', read_gmail: 'gmailRead', send_email: 'emailSend',
+      make_file: 'files', run_code: 'code' }[name];
+    if (permFor && ctx.permissions[permFor] === false) {
+      return { error: 'permission_denied', permission: permFor,
+        hint: `This scheduled task may not use ${permFor} without asking. Report that honestly; do not retry.` };
+    }
+  }
   // v3.3: report the live phase for the dashboard pill. The caller
   // passes ctx.progress; tools without one simply don't report.
   const prog = (ctx && ctx.progress) || (() => {});
@@ -2427,18 +2530,15 @@ async function agentToolCall(name, args, ctx) {
     return out;
   }
   if (name === 'schedule_task') {
-    const text = String((args && args.text) || '').trim().slice(0, 1000);
-    let at = args && args.at ? Date.parse(String(args.at)) : NaN;
-    if (!Number.isFinite(at) && args && Number(args.delayMinutes) > 0) at = Date.now() + Number(args.delayMinutes) * 60000;
-    if (!text || !Number.isFinite(at)) return { error: 'text_and_time_required', hint: 'Give text and at (ISO) or delayMinutes.' };
-    const repeat = ['daily','weekly'].includes(String(args.repeat || '').toLowerCase()) ? String(args.repeat).toLowerCase() : 'none';
-    const kind = ['morning-briefing','watch'].includes(String(args.kind || '').toLowerCase()) ? String(args.kind).toLowerCase() : 'reminder';
+    const made = createScheduleItem({ ...(args || {}), chatId: ctx.chatId || null });
+    if (!made.ok) return { error: made.error, hint: made.hint };
     const state = await loadSchedules();
-    const item = { id: 'sched_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), text, at, repeat, kind, chatId: ctx.chatId || null, done: false, doneAt: 0 };
-    state.items.push(item);
+    state.items.push(made.item);
     await saveSchedules(state.items.slice(-50));
     await ensureScheduleDrive().catch(() => {});
-    return { ok: true, scheduled: item.id, at: new Date(at).toISOString(), repeat, kind };
+    const pub = schedulePublic(made.item, true);
+    return { ok: true, scheduled: made.item.id, schedule: pub,
+      at: new Date(made.item.nextRunAt).toISOString(), repeat: made.item.repeat, kind: made.item.kind };
   }
   if (name === 'save_memory') {
     const out = await saveMemoryFact(String((args && args.fact) || ''), String((args && args.topic) || 'general'));
@@ -2996,7 +3096,7 @@ async function agentToolCall(name, args, ctx) {
 
   if (name === 'run_code') {
     prog('thinking');
-    return runCodeSandbox(String((args && args.language) || 'js'), String((args && args.code) || ''));
+    return await runCode(String((args && args.language) || 'js'), String((args && args.code) || ''));
   }
   if (name === 'make_file') {
     prog('writing_reply');
@@ -3663,11 +3763,31 @@ async function webSearch(query, deadline) {
       sources.push({ title: host, uri });
       if (sources.length >= 8) break;
     }
+    // v3.12.0: do not dump raw result-page text as the "answer".
+    // Synthesize a cited answer from the results only; if every
+    // model is busy, fall back to the cleaned extract, labelled.
+    const extract = clip(text, 3500);
+    let answer = '';
+    if (sources.length && (!deadline || Date.now() < deadline - 12000)) {
+      const synthPrompt = 'Answer the question using ONLY the web results below. ' +
+        'Cite sources inline as [1], [2] matching the numbered source list. ' +
+        'If the results do not settle it, say so plainly — never invent a date, price or fact. ' +
+        'Match the question language (Amharic question -> Amharic answer). Be concise.';
+      const synthInput = `QUESTION:\n${q}\n\nSOURCES:\n` +
+        sources.map((x, i) => `${i + 1}. ${x.title} — ${x.uri}`).join('\n') +
+        `\n\nWEB RESULTS:\n${extract}`;
+      const synth = routeTask(q).language.startsWith('amharic') && KEY_POOLS.gemini.entries.length
+        ? await geminiPlain(synthPrompt, synthInput, { maxTokens: 900, timeoutMs: 12000 }).catch(() => null)
+        : await callModel(COORDINATOR_MODEL, synthPrompt, synthInput, { maxTokens: 900, temperature: 0.3, timeoutMs: 9000 }).catch(() => null);
+      if (synth && synth.ok && synth.content) answer = sanitizeAnswer(synth.content);
+    }
     return {
-      answer: clip(text, 2500),
+      answer: answer || clip(text, 2500),
       sources,
       via: 'bing-worker',
-      note: 'Gemini grounding quota is exhausted right now; these are web results via the browser worker (Bing/DuckDuckGo).'
+      synthesized: Boolean(answer),
+      note: 'Gemini grounding quota is exhausted right now; these are web results via the browser worker (Bing/DuckDuckGo)' +
+        (answer ? ', synthesized with citations.' : ' (raw extract — synthesis unavailable).')
     };
   } catch (e) {
     logErr('web-search-fallback', e);
@@ -3925,6 +4045,239 @@ async function getAgentResult(requestId) {
 
 /* v3.3: thin wrapper — runAgentInner does the work; the wrapper only
    owns the progress lifetime so every return path clears it. */
+/* ── v3.12.0 COORDINATOR — multi-agent parallelism ───────────────
+   Big / multi-part orders split into up to 5 sub-tasks that run
+   CONCURRENTLY (Promise.all), spread across key pools/providers by
+   rotating each sub-task's provider order. Failure isolation: a
+   failing sub-agent retries once reassigned (next provider in its
+   rotation); others are unaffected; partial results are preserved
+   and merged with honest gaps. Progress checkpoints to Firestore
+   (doom_chats/coordinator-owner, latest run) and, when a long job
+   is attached, into the job record (job.subAgents). Sub-agent
+   status {id,title,status,progress,startedAt,elapsedMs,provider,
+   attempts} rides in the agent response + job-status for frontend
+   cards. Thinking/research/writing orders only — browser/login/
+   email/schedule action orders keep the sequential tool loop
+   (parallel long JOBS already run independently, lease per job). */
+function splitOrder(message) {
+  const raw = String(message || '').trim();
+  const explicit = /\b(in parallel|parallel(ly)?|at the same time|simultaneously|multi-?agent|sub-?agents?)\b|በትይዩ|በአንድ\s*ጊዜ/i.test(raw);
+  const cleaned = raw
+    .replace(/\b(in parallel|parallel(ly)?|at the same time|simultaneously)\b[:,]?/gi, '')
+    .replace(/በትይዩ|በአንድ\s*ጊዜ/g, '')
+    .trim();
+  let parts = [];
+  const lines = cleaned.split('\n').map(l => l.trim()).filter(Boolean);
+  const listLines = lines.filter(l => /^(\d{1,2}[.)]|[-*•])\s+/.test(l));
+  if (listLines.length >= 2) {
+    parts = listLines.map(l => l.replace(/^(\d{1,2}[.)]|[-*•])\s+/, '').trim());
+  } else if ((cleaned.match(/;/g) || []).length >= 1 && cleaned.split(';').filter(p => p.trim().length >= 12).length >= 2) {
+    parts = cleaned.split(';').map(p => p.trim()).filter(p => p.length >= 8);
+  } else if (/\b(and also|then also|also,)\b|በተጨማሪም?|እንዲሁም/i.test(cleaned)) {
+    parts = cleaned.split(/\b(?:and also|then also|also,)\b|በተጨማሪም?|እንዲሁም/i)
+      .map(p => p.trim()).filter(p => p.length >= 8);
+  } else if ((cleaned.match(/\?/g) || []).length >= 2) {
+    parts = (cleaned.match(/[^?]+\?/g) || []).map(p => p.trim()).filter(p => p.length >= 10);
+  } else if (explicit && /\s+and\s+|\s+እና\s+/i.test(cleaned)) {
+    parts = cleaned.split(/\s+and\s+|\s+እና\s+/i).map(p => p.trim()).filter(p => p.length >= 8);
+  }
+  parts = parts.slice(0, 5);
+  if (parts.length < 2) return { parallel: false, explicit, subtasks: [] };
+  const subtasks = parts.map((instruction, i) => ({
+    id: 'sub_' + (i + 1),
+    title: clip(instruction.replace(/\s+/g, ' '), 60),
+    instruction: instruction.slice(0, 1500)
+  }));
+  return { parallel: true, explicit, subtasks };
+}
+function coordinatorEligible(message, plan) {
+  if (!plan || !plan.parallel || plan.subtasks.length < 2) return false;
+  const m = String(message || '');
+  // Action orders stay sequential (dependencies, logins, sends).
+  if (/\b(open|browser|log ?in|sign ?in|send|email|schedule|remind|download|upload|close|delete|pay|buy)\b|ክፈት|ግባ|ላክ|ዝጋ|ሰርዝ/i.test(m)) return false;
+  // Two tiny fragments are not worth parallel overhead unless asked.
+  if (!plan.explicit && plan.subtasks.length === 2 &&
+      plan.subtasks.every(t => t.instruction.length < 35)) return false;
+  return true;
+}
+function subAgentPublic(st) {
+  return {
+    id: st.id, title: st.title, status: st.status,
+    progress: st.status === 'done' ? 100 : st.status === 'failed' ? 100
+      : st.status === 'running' ? (st.attempts > 1 ? 60 : 30) : 0,
+    startedAt: st.startedAt || 0,
+    elapsedMs: st.startedAt ? (st.endedAt || Date.now()) - st.startedAt : 0,
+    provider: st.provider || null, attempts: st.attempts || 0,
+    ...(st.error ? { error: clip(String(st.error), 160) } : {})
+  };
+}
+async function plainProviderCall(provider, systemPrompt, userMessage, timeoutMs) {
+  if (provider === 'gemini' && KEY_POOLS.gemini.entries.length) {
+    return geminiPlain(systemPrompt, userMessage, { maxTokens: 1400, timeoutMs: timeoutMs || 20000 });
+  }
+  if (provider === 'groq' && KEY_POOLS.groq.entries.length) {
+    return callModel(AGENT_MODEL, systemPrompt, userMessage,
+      { maxTokens: 1400, temperature: 0.4, timeoutMs: Math.min(timeoutMs || 15000, 20000) });
+  }
+  if (provider === 'openrouter' && KEY_POOLS.openrouter.entries.length) {
+    return openAICompatPlain(KEY_POOLS.openrouter, OPENROUTER_ENDPOINT,
+      OPENROUTER_MODELS.length ? OPENROUTER_MODELS : OPENROUTER_DEFAULT_MODELS,
+      systemPrompt, userMessage,
+      { maxTokens: 1400, timeoutMs: timeoutMs || 20000, headers: { 'HTTP-Referer': 'https://anu-ai.vercel.app/', 'X-Title': 'Doom' } });
+  }
+  if (provider === 'cerebras' && KEY_POOLS.cerebras.entries.length) {
+    return openAICompatPlain(KEY_POOLS.cerebras, 'https://api.cerebras.ai/v1/chat/completions',
+      (process.env.CEREBRAS_MODEL || 'gpt-oss-120b').trim(), systemPrompt, userMessage,
+      { maxTokens: 1400, timeoutMs: timeoutMs || 20000 });
+  }
+  return { ok: false, error: provider + '_not_configured' };
+}
+/* Default sub-agent runner: provider order rotated by sub-task
+   index + attempt, so parallel sub-agents spread across pools and
+   a retry lands on a different provider/key. Factual sub-tasks
+   search first. Returns {ok, content, provider, sources?}. */
+async function defaultSubtaskRunner(subtask, attempt, ctx) {
+  const route = routeTask(subtask.instruction);
+  if (attempt === 0 && route.needsSearch) {
+    const found = await webSearch(subtask.instruction, ctx && ctx.deadline).catch(() => null);
+    if (found && !found.error && found.answer) {
+      return { ok: true, content: found.answer, provider: 'search', sources: found.sources || [] };
+    }
+  }
+  const configured = route.providerOrder.filter(p => KEY_POOLS[p] && KEY_POOLS[p].entries.length);
+  if (!configured.length) return { ok: false, error: 'no_provider_configured' };
+  const offset = ((subtask.index || 0) + attempt) % configured.length;
+  const order = [...configured.slice(offset), ...configured.slice(0, offset)];
+  const system = 'You are one Doom sub-agent working in parallel with others. ' +
+    'Complete ONLY this sub-task, completely and accurately. Match its language ' +
+    '(Ge\'ez Amharic -> Ge\'ez Amharic, Latin Amharic -> Latin Amharic, English -> English). ' +
+    'Recompute numbers; never invent facts/dates. No preamble about being a sub-agent.';
+  let lastError = 'subtask_failed';
+  for (const provider of order) {
+    const out = await plainProviderCall(provider, system,
+      `SUB-TASK:\n${subtask.instruction}`, ctx && ctx.timeoutMs).catch(e => ({ ok: false, error: e.message }));
+    if (out && out.ok && out.content) return { ok: true, content: sanitizeAnswer(out.content), provider };
+    lastError = (out && out.error) || lastError;
+    // One provider per attempt: reassignment happens on retry, so a
+    // dead provider cannot eat the whole turn budget serially.
+    break;
+  }
+  return { ok: false, error: lastError, provider: order[0] };
+}
+async function mergeCoordinatorResults(message, states, opts) {
+  const done = states.filter(st => st.status === 'done' && st.result);
+  const gaps = states.filter(st => st.status !== 'done')
+    .map(st => ({ id: st.id, title: st.title, error: st.error || 'failed' }));
+  if (!done.length) {
+    return { answer: '', gaps, merged: false };
+  }
+  const deterministic = () => done.map((st, i) =>
+    `${i + 1}. ${st.title}\n${st.result}`).join('\n\n') +
+    (gaps.length ? `\n\nCould not finish: ${gaps.map(g => g.title).join('; ')}.` : '');
+  if (opts && typeof opts.merger === 'function') {
+    const out = await opts.merger(message, done, gaps);
+    return { answer: String((out && out.answer) || out || deterministic()), gaps, merged: true };
+  }
+  // Verify-merge: one model pass checks every part against the
+  // original order; deterministic concatenation if it fails.
+  try {
+    const system = 'You are Doom, merging parallel sub-agent results into ONE final answer. ' +
+      'Verify each part against the original order: drop anything wrong/unsupported, ' +
+      'keep every completed part, name any gap honestly in one short line. ' +
+      'Match the order language. Structure with short headings/numbers. No meta-commentary.';
+    const input = `ORIGINAL ORDER:\n${clip(String(message), 2000)}\n\nPARTS:\n` +
+      done.map(st => `--- ${st.title} ---\n${clip(st.result, 2500)}`).join('\n\n') +
+      (gaps.length ? `\n\nFAILED PARTS (name as gaps): ${gaps.map(g => g.title).join('; ')}` : '');
+    const route = routeTask(message);
+    const provider = route.providerOrder.find(p => KEY_POOLS[p] && KEY_POOLS[p].entries.length);
+    if (provider) {
+      const out = await plainProviderCall(provider, system, input, 18000);
+      if (out && out.ok && out.content) {
+        return { answer: sanitizeAnswer(out.content), gaps, merged: true };
+      }
+    }
+  } catch (_e) { /* deterministic merge below */ }
+  return { answer: deterministic(), gaps, merged: false };
+}
+/* Run sub-tasks concurrently with failure isolation + checkpoint
+   callback. opts: {runner, merger, onUpdate(publicStates, states),
+   deadline, sources[]}. Never throws for a sub-task failure. */
+async function runCoordinator(message, subtasks, opts = {}) {
+  const runner = opts.runner || defaultSubtaskRunner;
+  const states = subtasks.map((t, i) => ({
+    id: t.id || 'sub_' + (i + 1), index: i, title: t.title || clip(t.instruction, 60),
+    instruction: t.instruction, status: 'queued', attempts: 0,
+    startedAt: 0, endedAt: 0, provider: null, result: '', error: ''
+  }));
+  const notify = () => {
+    if (typeof opts.onUpdate === 'function') {
+      try { opts.onUpdate(states.map(subAgentPublic), states); } catch (_e) { /* checkpoint best-effort */ }
+    }
+  };
+  notify();
+  await Promise.all(states.map(async (st) => {
+    st.status = 'running';
+    st.startedAt = Date.now();
+    notify();
+    for (let attempt = 0; attempt < 2; attempt++) {
+      st.attempts = attempt + 1;
+      const remaining = opts.deadline ? opts.deadline - Date.now() - 9000 : 40000;
+      if (remaining < 4000) { st.error = 'out_of_time'; break; }
+      try {
+        const out = await Promise.race([
+          runner({ ...st }, attempt, { deadline: opts.deadline, timeoutMs: Math.min(30000, remaining) }),
+          sleepMs(Math.min(35000, remaining + 5000)).then(() => ({ ok: false, error: 'subtask_timeout' }))
+        ]);
+        if (out && out.ok && out.content) {
+          st.status = 'done';
+          st.result = String(out.content);
+          st.provider = out.provider || st.provider;
+          st.error = '';
+          if (Array.isArray(opts.sources) && Array.isArray(out.sources)) {
+            for (const src of out.sources) {
+              if (src && src.uri && !opts.sources.some(x => x.uri === src.uri)) opts.sources.push(src);
+            }
+          }
+          break;
+        }
+        st.provider = (out && out.provider) || st.provider;
+        st.error = (out && out.error) || 'subtask_failed';
+      } catch (e) {
+        st.error = clip(redact(e.message || 'subtask_failed'), 200);
+      }
+      // Retry once, reassigned (runner rotates provider by attempt).
+      if (attempt === 0) { st.status = 'running'; notify(); }
+    }
+    if (st.status !== 'done') st.status = 'failed';
+    st.endedAt = Date.now();
+    notify();
+  }));
+  const merged = await mergeCoordinatorResults(message, states, opts);
+  return {
+    answer: merged.answer,
+    subAgents: states.map(subAgentPublic),
+    partial: merged.gaps.length > 0,
+    gaps: merged.gaps,
+    merged: merged.merged,
+    results: states.map(st => ({ id: st.id, title: st.title, status: st.status, result: st.result }))
+  };
+}
+async function saveCoordinatorCheckpoint(publicStates, meta) {
+  try {
+    await fsPatch('doom_chats/coordinator-owner', {
+      coordinatorJson: JSON.stringify({ ...(meta || {}), subAgents: publicStates, updatedAt: Date.now() }),
+      updatedAt: Date.now()
+    });
+  } catch (_e) { /* checkpoint best-effort until rules land */ }
+}
+async function loadCoordinatorCheckpoint() {
+  try {
+    const doc = await fsGet('doom_chats/coordinator-owner');
+    if (!doc || !doc.coordinatorJson) return null;
+    return JSON.parse(doc.coordinatorJson);
+  } catch (_e) { return null; }
+}
+
 async function runAgent(message, history, resumeCodeJob, allowLogin, requestId, resumeLongJob, directMode, directLogin, collector, chatId) {
   const rid = String(requestId || '').trim().slice(0, 80) || null;
   if (collector) { collector.sources = collector.sources || []; collector.files = collector.files || []; }
@@ -4254,14 +4607,69 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
     return { answer: firstLine(lastBrowserResult) || (am ? `ገብተሃል — ${site} ተከፍቷል።` : `Logged in — ${site} is open.`), toolCalls, browserJob, needsLogin: null };
   }
 
+  // v3.12.0 deterministic recurring-schedule orders ("every day
+  // 6:30 check X", "every 2 hours ...", Amharic equivalents):
+  // register server-side in code, confirm with the real next run.
+  if (!resumeJob) {
+    const schedOrder = parseScheduleOrder(message);
+    if (schedOrder) {
+      const made = createScheduleItem({ ...schedOrder, chatId: chatId || null });
+      if (made.ok) {
+        prog('thinking');
+        const state = await loadSchedules();
+        state.items.push(made.item);
+        await saveSchedules(state.items.slice(-50));
+        await ensureScheduleDrive().catch(() => {});
+        const pub = schedulePublic(made.item, true);
+        const am = /[ሀ-፿]/.test(message);
+        return {
+          answer: am
+            ? `ተቀምጧል ወንድሜ — "${pub.title}" (${pub.recurrence})፣ ቀጣይ: ${pub.nextRunLabel}።`
+            : `Scheduled, ወንድሜ — "${pub.title}" (${pub.recurrence}), next run ${pub.nextRunLabel}. It runs even with the app closed.`,
+          toolCalls: ['schedule_task'], browserJob: null, needsLogin: null,
+          schedule: pub
+        };
+      }
+    }
+  }
+
+  // v3.12.0 COORDINATOR: multi-part thinking/research/writing
+  // orders split into parallel sub-agents (spread across pools),
+  // merged + verified against the original order. Action orders
+  // and long-job resumes keep the sequential loop below.
+  if (!resumeJob) {
+    const plan = splitOrder(message);
+    if (coordinatorEligible(message, plan)) {
+      prog('thinking');
+      const coordId = 'coord_' + Date.now().toString(36);
+      const out = await runCoordinator(message, plan.subtasks, {
+        deadline,
+        sources: turnSources,
+        onUpdate: (publicStates) => {
+          saveCoordinatorCheckpoint(publicStates, { id: coordId, order: clip(message, 300), chatId: chatId || null });
+          if (collector) collector.subAgents = publicStates;
+        }
+      }).catch(e => { logErr('coordinator', e); return null; });
+      if (out && out.answer) {
+        return {
+          answer: guardLoginClaim(out.answer),
+          toolCalls: ['coordinator'], browserJob: null, needsLogin: null,
+          subAgents: out.subAgents,
+          coordinator: { id: coordId, partial: out.partial, gaps: out.gaps, merged: out.merged }
+        };
+      }
+      // Every sub-agent failed: fall through to the normal loop.
+    }
+  }
+
   // v3.10.0 BRAIN: hard/planning questions get a council DRAFT
   // first (parallel, spread across keys/providers); the agent loop
   // then VERIFIES it before answering. Action orders (browser /
   // login / email / schedule / file / code) skip this — they act.
   {
     const route = routeTask(message);
-    const actionOrder = /open|browser|log ?in|sign ?in|email|send|schedule|remind|download|upload|ክፈት|ገባ|ላክ|ዝጋ/i.test(message);
-    if (!resumeJob && route.hard && !actionOrder && Date.now() < start + 8000) {
+    const actionOrder = /open|browser|log ?in|sign ?in|email|send|schedule|remind|download|upload|make (a |the )?file|create (a |the )?(pdf|file)|run (this )?code|ክፈት|ገባ|ላክ|ዝጋ|ፋይል\s*(ፍጠር|ስራ)/i.test(message);
+    if (!resumeJob && route.councilDraft && !actionOrder && Date.now() < start + 8000) {
       prog('thinking');
       try {
         const draft = await runCouncil(message, hist);
@@ -4270,7 +4678,7 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
           toolCalls.push('ask_council');
           messages.push({
             role: 'user',
-            content: '[Council draft — VERIFY before using: check every claim, drop anything unsupported or wrong, then give the final answer in 1-3 short lines unless he asked for detail/list/explanation. Do not mention the council.]\n' + draftText
+            content: '[Council draft — VERIFY before using: check every claim and recompute numbers, drop anything unsupported or wrong, then give the final answer. Plans/code/comparisons keep their structure; otherwise 1-3 short lines. Do not mention the council.]\n' + draftText
           });
         }
       } catch (_e) { /* draft is best-effort; the loop still answers */ }
@@ -4322,7 +4730,7 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
     if (safeCalls.length > 1) {
       await Promise.all(safeCalls.map(async (tc) => {
         let a = {}; try { a = JSON.parse((tc.function && tc.function.arguments) || '{}'); } catch (_e) {}
-        const c = { history: hist, deadline, browserJob, allowLogin, progress: prog, longJob: resumeJob, direct: !!directMode, directLogin: directLogin || null, chatId: chatId || null, sources: turnSources, files: turnFiles, order: message };
+        const c = { history: hist, deadline, browserJob, allowLogin, progress: prog, longJob: resumeJob, direct: !!directMode, directLogin: directLogin || null, chatId: chatId || null, sources: turnSources, files: turnFiles, order: message, permissions: (collector && collector.permissions) || null };
         try { precomputed.set(tc.id, await agentToolCall(tc.function.name, a, c)); }
         catch (e) { precomputed.set(tc.id, { error: 'tool_failed', detail: clip(e.message || 'tool error', 160) }); }
       }));
@@ -4332,7 +4740,7 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
       try { fnArgs = JSON.parse((tc.function && tc.function.arguments) || '{}'); } catch (_e) {}
       const toolName = (tc.function && tc.function.name) || '';
       toolCalls.push(toolName);
-      const ctx = { history: hist, deadline, browserJob, allowLogin, progress: prog, longJob: resumeJob, direct: !!directMode, directLogin: directLogin || null, chatId: chatId || null, sources: turnSources, files: turnFiles, order: message };
+      const ctx = { history: hist, deadline, browserJob, allowLogin, progress: prog, longJob: resumeJob, direct: !!directMode, directLogin: directLogin || null, chatId: chatId || null, sources: turnSources, files: turnFiles, order: message, permissions: (collector && collector.permissions) || null };
       const result = precomputed.has(tc.id) ? precomputed.get(tc.id) : await agentToolCall(toolName, fnArgs, ctx);
       if (ctx.browserJob) browserJob = ctx.browserJob;
       if (ctx.longJob) resumeJob = ctx.longJob;
@@ -4861,6 +5269,12 @@ function longJobPublic(job) {
     strategyLevel: Number(job.strategyLevel || 0),
     nextRetryAt: Number(job.nextRetryAt || 0),
     partialResults: (Array.isArray(job.partialResults) ? job.partialResults : []).slice(-10),
+    subAgents: (Array.isArray(job.subAgents) ? job.subAgents : []).slice(0, 8).map(st => ({
+      id: String(st.id || ''), title: String(st.title || '').slice(0, 80),
+      status: String(st.status || ''), progress: Number(st.progress || 0),
+      startedAt: Number(st.startedAt || 0), elapsedMs: Number(st.elapsedMs || 0),
+      provider: st.provider || null, attempts: Number(st.attempts || 0)
+    })),
     checkpoint: job.checkpoint ? {
       currentStep: Number(job.checkpoint.currentStep || 0),
       progress: String(job.checkpoint.progress || ''),
@@ -4916,7 +5330,9 @@ function directShape(o) {
     needsEmailApproval: o.needsEmailApproval || null,
     codePending: o.codePending || null,
     browserJob: o.browserJob || null,
-    sources: Array.isArray(o.sources) ? o.sources : []
+    sources: Array.isArray(o.sources) ? o.sources : [],
+    subAgents: Array.isArray(o.subAgents) ? o.subAgents : (job && Array.isArray(job.subAgents) ? longJobPublic(job).subAgents : []),
+    coordinator: o.coordinator || null
   };
 }
 
@@ -5147,6 +5563,10 @@ const CONNECTOR_DEFS = [
   { id: 'openrouter', label: 'OpenRouter' },
   { id: 'cerebras', label: 'Cerebras' },
   { id: 'browser_worker', label: 'Browser worker' },
+  { id: 'python_sandbox', label: 'Python sandbox (worker)' },
+  { id: 'facebook', label: 'Facebook' },
+  { id: 'instagram', label: 'Instagram' },
+  { id: 'whatsapp', label: 'WhatsApp' },
   { id: 'vault', label: 'Vault' },
   { id: 'firestore', label: 'Firestore' },
   { id: 'push', label: 'Push notifications (FCM)' }
@@ -5190,6 +5610,21 @@ function liveConnectorStatus() {
       : { status: 'unconfigured', detail: 'Set BROWSER_WORKER_URL in Vercel.' },
     vault: VAULT_KEY ? { status: 'ok', detail: '' } : { status: 'unconfigured', detail: 'Set ANU_VAULT_KEY in Vercel.' },
     firestore: FIREBASE_KEY ? { status: 'ok', detail: '' } : { status: 'unconfigured', detail: 'Set FIREBASE_API_KEY in Vercel.' },
+    python_sandbox: BROWSER_WORKER_URL
+      ? { status: 'configured', detail: 'Delegates to worker POST /exec/python {code, timeoutMs} -> {stdout, stderr, exitCode}; run-code returns an honest python_worker_missing error until the worker implements it.' }
+      : { status: 'not_configured', detail: 'No BROWSER_WORKER_URL — Python has no worker to run on.', setup: 'Set BROWSER_WORKER_URL in Vercel Production and redeploy; worker must implement POST /exec/python.' },
+    facebook: FACEBOOK_ACCESS_TOKEN
+      ? { status: 'configured', detail: 'Meta access token present in env (validity checked on use, not here).' }
+      : { status: 'not_configured', detail: 'No Facebook/Meta access token in this Vercel project — Doom cannot read or post to Facebook from the backend.',
+          setup: 'developers.facebook.com -> create app -> add Facebook Login/Pages product -> generate a Page access token for the Page -> set FACEBOOK_PAGE_ACCESS_TOKEN in Vercel Production -> redeploy. (Muse connector access does not transfer to Doom.)' },
+    instagram: INSTAGRAM_ACCESS_TOKEN
+      ? { status: 'configured', detail: 'Instagram access token present in env (validity checked on use, not here).' }
+      : { status: 'not_configured', detail: 'No Instagram access token in this Vercel project — Doom cannot read or post to Instagram from the backend.',
+          setup: 'Convert IG to Business/Creator, link to a Facebook Page, developers.facebook.com app with instagram_basic + instagram_content_publish, generate token -> set INSTAGRAM_ACCESS_TOKEN in Vercel Production -> redeploy.' },
+    whatsapp: (WHATSAPP_ACCESS_TOKEN && WHATSAPP_PHONE_NUMBER_ID)
+      ? { status: 'configured', detail: 'WhatsApp Cloud API token + phone number id present in env.' }
+      : { status: 'not_configured', detail: 'No WhatsApp Cloud API credentials in this Vercel project — Doom cannot send/read WhatsApp from the backend.',
+          setup: 'developers.facebook.com -> app -> WhatsApp product -> register a sender number -> set WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID in Vercel Production -> redeploy. Personal WhatsApp accounts cannot be automated legitimately.' },
     push: pushConfigured()
       ? { status: 'configured', detail: FCM_SERVICE_ACCOUNT ? 'FCM HTTP v1 service account present.' : 'Legacy FCM server key present.' }
       : { status: 'unconfigured', detail: 'FCM not configured — push sends are honest no-ops.', setup: 'Firebase console → add Android app com.anani.doom → google-services.json into the app build; Service accounts → generate key → FCM_SERVICE_ACCOUNT env in Vercel Production → redeploy.' }
@@ -5211,6 +5646,56 @@ function recordConnectors() {
     }).catch(() => {});
   }
 }
+/* v3.12.0 Telegram (Anu bot) live health via Bot API getMe +
+   getWebhookInfo. Token stays in the request URL only — never
+   logged (redact() covers it) and never returned; webhook URL is
+   reduced to its host. Cached 5 min per warm instance. */
+let telegramHealthCache = { at: 0, value: null };
+async function telegramHealthCheck(force) {
+  if (!TELEGRAM_BOT_TOKEN) {
+    return { status: 'not_configured',
+      detail: 'No TELEGRAM_BOT_TOKEN / BUSINESS_BOT_TOKEN in this Vercel project env (the Anu bot may run in a separate project).',
+      setup: 'Only if Doom itself must talk to Telegram: set TELEGRAM_BOT_TOKEN in Vercel Production and redeploy.' };
+  }
+  if (!force && telegramHealthCache.value && Date.now() - telegramHealthCache.at < 5 * 60 * 1000) {
+    return telegramHealthCache.value;
+  }
+  let value;
+  try {
+    const me = await httpRequest(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getMe`, {}, 8000);
+    if (!me.ok || !(me.body && me.body.ok)) {
+      value = { status: 'error', detail: `Telegram getMe failed: HTTP ${me.status} — token may be revoked/invalid.`,
+        setup: 'Check the bot token with @BotFather (/token), update TELEGRAM_BOT_TOKEN in Vercel Production, redeploy.' };
+    } else {
+      const bot = me.body.result || {};
+      let webhook = {};
+      try {
+        const wh = await httpRequest(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getWebhookInfo`, {}, 8000);
+        const info = (wh.body && wh.body.result) || {};
+        let host = '';
+        try { host = info.url ? new URL(info.url).host : ''; } catch (_e) { host = ''; }
+        webhook = {
+          webhookSet: Boolean(info.url), webhookHost: host,
+          pendingUpdates: Number(info.pending_update_count || 0),
+          ...(info.last_error_message ? { lastError: clip(redact(String(info.last_error_message)), 200) } : {})
+        };
+      } catch (_e) { webhook = {}; }
+      value = {
+        status: webhook.lastError ? 'error' : 'ok',
+        detail: `Bot @${bot.username || 'unknown'} reachable` +
+          (webhook.webhookSet ? `; webhook -> ${webhook.webhookHost}, ${webhook.pendingUpdates} pending update(s).`
+            : '; no webhook set (polling or not connected).') +
+          (webhook.lastError ? ` Last webhook error: ${webhook.lastError}` : '') +
+          ' Paused/running reply mode is owned by the Anu bot itself.',
+        botUsername: String(bot.username || ''), ...webhook
+      };
+    }
+  } catch (e) {
+    value = { status: 'error', detail: 'Telegram health check failed: ' + clip(redact(e.message || 'network error'), 160) };
+  }
+  telegramHealthCache = { at: Date.now(), value };
+  return value;
+}
 async function listConnectors() {
   const live = liveConnectorStatus();
   // v3.10.0: real Gmail token health (cached 5 min) — an expired
@@ -5227,6 +5712,7 @@ async function listConnectors() {
       live.drive = { status: 'error', detail: health.detail, setup: health.fix };
     }
   } catch (_e) { /* live status still returned */ }
+  try { live.telegram = await telegramHealthCheck(false); } catch (_e) { /* env status stands */ }
   let stored = {};
   try {
     const docs = await fsList('doom_connectors', { pageSize: 50 });
@@ -5243,7 +5729,9 @@ async function listConnectors() {
       detail: cur.detail || String(st.detail || ''),
       ...(cur.setup ? { setup: cur.setup } : {}),
       ...(cur.pool ? { pool: cur.pool } : {}),
-      ...(cur.tokenValid !== undefined ? { tokenValid: cur.tokenValid } : {})
+      ...(cur.tokenValid !== undefined ? { tokenValid: cur.tokenValid } : {}),
+      ...(cur.botUsername ? { botUsername: cur.botUsername } : {}),
+      ...(cur.webhookSet !== undefined ? { webhookSet: cur.webhookSet, webhookHost: cur.webhookHost || '', pendingUpdates: cur.pendingUpdates || 0 } : {})
     };
   });
 }
@@ -5341,19 +5829,26 @@ async function watchdogScan(opts = {}) {
   try { docs = await fsList('doom_jobs', { pageSize: 50 }); } catch (_e) { return { revived: 0, activeRunning: 0, scanned: 0 }; }
   const now = Date.now();
   let revived = 0, activeRunning = 0;
-  for (const d of docs) {
-    const job = restoreFromCheckpoint({ id: d.id, ...d.data });
+  // v3.12.0 fairness: oldest-heartbeat jobs first, revivals run in
+  // parallel — one slow registration never blocks the other jobs.
+  const jobs = docs.map(d => restoreFromCheckpoint({ id: d.id, ...d.data }))
+    .sort((a, b) => jobHeartbeatAt(a) - jobHeartbeatAt(b));
+  const toRevive = [];
+  for (const job of jobs) {
     if (job.status !== 'running' || job.userControlled || job.cancelledAt) continue;
     activeRunning++;
     if (opts.excludeJobId && job.id === opts.excludeJobId) continue;
     const decision = watchdogDecision(job, now);
     if (!decision.revive) continue;
     recordRevival(job, now);
+    toRevive.push({ job, decision });
+  }
+  await Promise.all(toRevive.map(async ({ job, decision }) => {
     await saveLongJob(job).catch(() => {});
     const ok = await ensureBackgroundDrive(job, { force: true }).catch(() => false);
     if (ok) revived++;
     logErr('watchdog', `scan revival job ${job.id} (${decision.reason}) registered=${Boolean(ok)}`);
-  }
+  }));
   return { revived, activeRunning, scanned: docs.length };
 }
 /* Boot / first-request recovery: a cold Vercel instance scans for
@@ -5394,7 +5889,10 @@ async function releaseDriveLease(jobId, holder) {
   } catch (_e) { return null; }
 }
 async function deliverJobResult(job, answerText) {
-  if (!job || job.deliveredAt) return false;
+  if (!job) return false;
+  // v3.12.0: a job delivered as waiting_input must deliver AGAIN
+  // when it later finishes/fails — status change re-opens delivery.
+  if (job.deliveredAt && job.deliveredStatus === job.status) return false;
   const text = sanitizeAnswer(String(
     job.summary || job.waitingInput || answerText ||
     (job.status === 'done' ? `Job finished — ${job.title}.`
@@ -5409,11 +5907,243 @@ async function deliverJobResult(job, answerText) {
     job.chatId ? undefined : 'Doom activity', '', text);
   // v3.10.0 push (honest no-op until FCM is configured).
   await sendPush(
-    job.status === 'waiting_input' ? 'Doom needs you' : 'Doom job finished',
+    job.status === 'waiting_input' ? 'Doom needs you'
+      : job.status === 'done' ? 'Doom job finished'
+      : job.status === 'failed' ? 'Doom job stopped'
+      : job.status === 'paused' ? 'Doom job paused'
+      : 'Doom job update',
     text, { jobId: job.id, status: job.status, kind: 'job' }
   ).catch(() => {});
   return true;
 }
+/* ── v3.12.0 SCHEDULED TASKS (Muse-style) ────────────────────────
+   Item: {id,title,text,at,nextRunAt,repeat:'none|daily|weekly|
+   interval',intervalHours,kind,chatId,enabled,done,permissions,
+   history[],lastRunAt,lastStatus,lastResult,runCount,attempts}.
+   Stored in doom_chats/schedules-owner (existing store). Fires via
+   worker schedule-tick (60s) + watchdog; executes via the agent
+   with per-task permissions enforced in agentToolCall; result is
+   delivered to chat + push and recorded in history (last 20). */
+const SCHEDULE_PERMISSION_DEFAULTS = {
+  browser: true, search: true, gmailRead: true,
+  emailSend: false, files: true, code: true
+};
+function normalizePermissions(input, prev) {
+  const out = { ...SCHEDULE_PERMISSION_DEFAULTS, ...(prev || {}) };
+  if (input && typeof input === 'object') {
+    for (const k of Object.keys(SCHEDULE_PERMISSION_DEFAULTS)) {
+      if (typeof input[k] === 'boolean') out[k] = input[k];
+    }
+  }
+  return out;
+}
+function scheduleStepMs(item) {
+  if (item.repeat === 'daily') return 86400000;
+  if (item.repeat === 'weekly') return 604800000;
+  if (item.repeat === 'interval') {
+    const h = Number(item.intervalHours) || 0;
+    return h > 0 ? Math.max(60000, h * 3600000) : 0;
+  }
+  return 0;
+}
+function computeNextRun(item, fromMs) {
+  const step = scheduleStepMs(item);
+  if (!step) return 0;
+  let next = Number(item.nextRunAt || item.at || fromMs) + step;
+  const from = Number(fromMs) || Date.now();
+  while (next <= from) next += step;
+  return next;
+}
+/* Next HH:MM in Africa/Addis_Ababa (UTC+3, no DST). */
+function nextTimeOfDayEAT(hour, minute, now) {
+  const t = Number(now) || Date.now();
+  const eat = new Date(t + 3 * 3600000);
+  let cand = Date.UTC(eat.getUTCFullYear(), eat.getUTCMonth(), eat.getUTCDate(),
+    Number(hour) - 3, Number(minute) || 0);
+  if (cand <= t) cand += 86400000;
+  return cand;
+}
+function recurrenceLabel(item) {
+  if (item.repeat === 'daily') return 'Daily';
+  if (item.repeat === 'weekly') return 'Weekly';
+  if (item.repeat === 'interval') {
+    const h = Number(item.intervalHours) || 0;
+    if (h && h < 1) return `Every ${Math.round(h * 60)} minutes`;
+    return `Every ${h} hour${h === 1 ? '' : 's'}`;
+  }
+  return 'One-time';
+}
+function normalizeSchedule(raw, prev) {
+  const base = { ...(prev || {}), ...(raw || {}) };
+  const text = String(base.text || '').trim().slice(0, 1000);
+  const repeat = ['daily', 'weekly', 'interval'].includes(String(base.repeat || '').toLowerCase())
+    ? String(base.repeat).toLowerCase() : 'none';
+  const intervalHours = repeat === 'interval'
+    ? Math.min(168, Math.max(1 / 60, Number(base.intervalHours) || (Number(base.intervalMinutes) ? Number(base.intervalMinutes) / 60 : 1)))
+    : 0;
+  const at = Number(base.at || base.nextRunAt || 0);
+  const nextRunAt = Number(base.nextRunAt || at || 0);
+  const done = Boolean(base.done);
+  return {
+    id: String(base.id || ('sched_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8))).slice(0, 80),
+    title: String(base.title || clip(text, 60) || 'Scheduled task').slice(0, 120),
+    text, at: at || nextRunAt, nextRunAt,
+    repeat, intervalHours,
+    kind: ['morning-briefing', 'watch'].includes(String(base.kind || '').toLowerCase())
+      ? String(base.kind).toLowerCase() : 'reminder',
+    chatId: base.chatId ? String(base.chatId).slice(0, 80) : null,
+    enabled: base.enabled === undefined ? !done : Boolean(base.enabled),
+    done, doneAt: Number(base.doneAt || 0),
+    permissions: normalizePermissions(base.permissions, prev && prev.permissions),
+    history: (Array.isArray(base.history) ? base.history : []).slice(-20).map(h => ({
+      ranAt: Number(h.ranAt || 0), status: String(h.status || ''),
+      result: clip(String(h.result || ''), 500)
+    })),
+    lastRunAt: Number(base.lastRunAt || 0),
+    lastStatus: String(base.lastStatus || ''),
+    lastResult: clip(String(base.lastResult || ''), 500),
+    runCount: Number(base.runCount || 0),
+    attempts: Number(base.attempts || 0),
+    createdAt: Number(base.createdAt || Date.now()),
+    updatedAt: Number(base.updatedAt || Date.now())
+  };
+}
+function schedulePublic(item, detail) {
+  const it = normalizeSchedule(item);
+  const eat = (ms) => {
+    if (!ms) return '';
+    try {
+      return new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Addis_Ababa',
+        weekday: 'short', day: '2-digit', month: 'short',
+        hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(ms)) + ' EAT';
+    } catch (_e) { return new Date(ms).toISOString(); }
+  };
+  const row = {
+    id: it.id, title: it.title, text: it.text, kind: it.kind,
+    enabled: it.enabled, done: it.done,
+    repeat: it.repeat, intervalHours: it.intervalHours,
+    recurrence: recurrenceLabel(it),
+    nextRunAt: it.done ? 0 : it.nextRunAt,
+    nextRunLabel: it.done ? 'Done' : eat(it.nextRunAt),
+    lastRunAt: it.lastRunAt, lastStatus: it.lastStatus,
+    runCount: it.runCount, chatId: it.chatId
+  };
+  if (detail) {
+    row.permissions = it.permissions;
+    row.history = it.history;
+    row.lastResult = it.lastResult;
+    row.createdAt = it.createdAt;
+    row.updatedAt = it.updatedAt;
+  }
+  return row;
+}
+function createScheduleItem(input, now) {
+  const t = Number(now) || Date.now();
+  const inp = { ...(input || {}) };
+  // timeOfDay "06:30" (EAT) wins for daily/weekly/one-time.
+  const tod = String(inp.timeOfDay || '').match(/^(\d{1,2}):(\d{2})$/);
+  let at = typeof inp.at === 'number' ? inp.at : Date.parse(String(inp.at || ''));
+  if (!Number.isFinite(at) && Number(inp.delayMinutes) > 0) at = t + Number(inp.delayMinutes) * 60000;
+  if (tod) at = nextTimeOfDayEAT(Number(tod[1]), Number(tod[2]), t);
+  if (!Number.isFinite(at)) {
+    // Interval tasks start one interval from now unless told otherwise.
+    const h = Number(inp.intervalHours) || 0;
+    at = h > 0 ? t + h * 3600000 : NaN;
+  }
+  if (!String(inp.text || '').trim() || !Number.isFinite(at)) {
+    return { ok: false, error: 'text_and_time_required',
+      hint: 'Give text and at (ISO/epoch), delayMinutes, timeOfDay "HH:MM" (EAT), or intervalHours.' };
+  }
+  const item = normalizeSchedule({ ...inp, at, nextRunAt: at, createdAt: t, updatedAt: t,
+    enabled: inp.enabled === undefined ? true : Boolean(inp.enabled), done: false, history: [] });
+  return { ok: true, item };
+}
+function toggleScheduleItem(item, enabled, now) {
+  const t = Number(now) || Date.now();
+  const it = normalizeSchedule(item);
+  it.enabled = enabled === undefined ? !it.enabled : Boolean(enabled);
+  it.updatedAt = t;
+  if (it.enabled && !it.done && it.nextRunAt <= t) {
+    // Resume: recurring jumps to next future slot; overdue one-time
+    // fires on the next tick.
+    it.nextRunAt = scheduleStepMs(it) ? computeNextRun(it, t) : t;
+    it.at = it.nextRunAt;
+  }
+  return it;
+}
+function applyScheduleEdit(item, patch, now) {
+  const t = Number(now) || Date.now();
+  const it = normalizeSchedule(item);
+  const p = patch || {};
+  if (p.title !== undefined) it.title = String(p.title).slice(0, 120) || it.title;
+  if (p.text !== undefined) {
+    it.text = String(p.text).trim().slice(0, 1000);
+    if (!it.text) return { ok: false, error: 'text_required' };
+  }
+  if (p.kind !== undefined) it.kind = ['morning-briefing', 'watch'].includes(String(p.kind).toLowerCase())
+    ? String(p.kind).toLowerCase() : 'reminder';
+  if (p.repeat !== undefined) it.repeat = ['daily', 'weekly', 'interval'].includes(String(p.repeat).toLowerCase())
+    ? String(p.repeat).toLowerCase() : 'none';
+  if (p.intervalHours !== undefined) it.intervalHours = Math.min(168, Math.max(1 / 60, Number(p.intervalHours) || 1));
+  if (p.permissions !== undefined) it.permissions = normalizePermissions(p.permissions, it.permissions);
+  if (p.chatId !== undefined) it.chatId = p.chatId ? String(p.chatId).slice(0, 80) : null;
+  const tod = String(p.timeOfDay || '').match(/^(\d{1,2}):(\d{2})$/);
+  let at = typeof p.at === 'number' ? p.at : (p.at ? Date.parse(String(p.at)) : NaN);
+  if (!Number.isFinite(at) && Number(p.delayMinutes) > 0) at = t + Number(p.delayMinutes) * 60000;
+  if (tod) at = nextTimeOfDayEAT(Number(tod[1]), Number(tod[2]), t);
+  if (Number.isFinite(at)) { it.at = at; it.nextRunAt = at; it.done = false; it.doneAt = 0; }
+  if (p.enabled !== undefined) {
+    const toggled = toggleScheduleItem(it, Boolean(p.enabled), t);
+    Object.assign(it, toggled);
+  }
+  it.updatedAt = t;
+  return { ok: true, item: normalizeSchedule(it) };
+}
+/* Deterministic chat-order parsing: "every day 6:30 check X",
+   "every 2 hours check Y", "በየቀኑ 6:30 ...", "በየ2 ሰዓት ...".
+   Returns createScheduleItem input or null (model handles rest). */
+function parseScheduleOrder(message, now) {
+  const m = String(message || '').trim();
+  if (!m || m.length > 600) return null;
+  if (/\?\s*$/.test(m) && /^(what|when|list|show|ምን|መቼ)/i.test(m)) return null;
+  const t = Number(now) || Date.now();
+  let repeat = null, intervalHours = 0, timeOfDay = '';
+  let rest = m;
+  let mm;
+  if ((mm = /\bevery\s+(\d+(?:\.\d+)?)\s*(hours?|hrs?|minutes?|mins?)\b/i.exec(m)) ||
+      (mm = /በየ\s*(\d+(?:\.\d+)?)\s*(ሰዓት|ደቂቃ)/.exec(m))) {
+    repeat = 'interval';
+    const n = Number(mm[1]);
+    intervalHours = /min|ደቂቃ/i.test(mm[2]) ? n / 60 : n;
+    rest = m.replace(mm[0], ' ');
+  } else if (/\bevery\s+(day|morning|evening|night)\b|\bdaily\b|በየቀኑ|ሁሌ\s*(ጠዋት|ምሽት)/i.test(m)) {
+    repeat = 'daily';
+    const tod = m.match(/\b(\d{1,2}):(\d{2})\b/);
+    timeOfDay = tod ? `${tod[1].padStart(2, '0')}:${tod[2]}` : (/evening|night|ምሽት/i.test(m) ? '19:00' : '06:30');
+    rest = m.replace(/\bevery\s+(day|morning|evening|night)\b|\bdaily\b|በየቀኑ|ሁሌ\s*(ጠዋት|ምሽት)/gi, ' ')
+      .replace(/\bat\s+\d{1,2}:\d{2}\b/gi, ' ').replace(/\b\d{1,2}:\d{2}\b/g, ' ');
+  } else if (/\bevery\s+week\b|\bweekly\b|በየሳምንቱ/i.test(m)) {
+    repeat = 'weekly';
+    const tod = m.match(/\b(\d{1,2}):(\d{2})\b/);
+    timeOfDay = tod ? `${tod[1].padStart(2, '0')}:${tod[2]}` : '09:00';
+    rest = m.replace(/\bevery\s+week\b|\bweekly\b|በየሳምንቱ/gi, ' ')
+      .replace(/\bat\s+\d{1,2}:\d{2}\b/gi, ' ').replace(/\b\d{1,2}:\d{2}\b/g, ' ');
+  } else {
+    return null;
+  }
+  const text = rest
+    .replace(/^(please\s+)?(remind me to|remind me|schedule|set a reminder to|check)\s+/i, (s0) =>
+      /check/i.test(s0) ? 'Check ' : '')
+    .replace(/\s+/g, ' ').replace(/^[,:\s]+|[,:\s]+$/g, '').trim();
+  if (text.length < 4) return null;
+  const kind = /\b(check|watch|monitor|search|look)\b|ፈልግ|ተከታተል/i.test(text) ? 'watch' : 'reminder';
+  return {
+    title: clip(text, 60), text, repeat, intervalHours, timeOfDay,
+    at: repeat === 'interval' ? t + intervalHours * 3600000 : undefined,
+    kind
+  };
+}
+
 async function loadSchedules() {
   try {
     const doc = await fsGet('doom_chats/schedules-owner');
@@ -5421,6 +6151,7 @@ async function loadSchedules() {
     let items = [];
     try { items = JSON.parse(doc.schedulesJson || '[]'); } catch (_e) { items = []; }
     if (!Array.isArray(items)) items = [];
+    items = items.map(i => normalizeSchedule(i));
     return { items, driveLeaseUntil: Number(doc.driveLeaseUntil || 0), driveLeaseHolder: String(doc.driveLeaseHolder || '') };
   } catch (_e) { return { items: [], driveLeaseUntil: 0, driveLeaseHolder: '' }; }
 }
@@ -5570,7 +6301,7 @@ function rankMemoryFacts(facts, message, limit) {
     let score = 0;
     for (const t of msgTokens) if (ft.has(t)) score += 3;
     if (msgTokens.has(f.topic)) score += 4;
-    if (['profile', 'goal', 'preference', 'language', 'school'].includes(f.topic)) score += 1.5;
+    if (['profile', 'goal', 'preference', 'language', 'school', 'person', 'idea'].includes(f.topic)) score += 1.5;
     const ageDays = f.at ? (now - f.at) / 86400000 : 365;
     score += Math.max(0, 1.5 - ageDays / 30);
     return { f, score };
@@ -5604,6 +6335,19 @@ function extractDurableFacts(message) {
     push('person', `${mm[1]} is his ${mm[2]}`);
   }
   if ((mm = /\bi (?:speak|can speak) ([A-Za-z, and]{3,60})/i.exec(m))) push('language', `Speaks ${mm[1].trim()}`);
+  if ((mm = /\bcall me ([A-Za-z][A-Za-z' -]{1,30})/i.exec(m))) push('profile', `Call him: ${mm[1].trim()}`);
+  if (/\b(reply|answer|talk) (to me )?in amharic\b/i.test(m) || /በአማርኛ\s*(መልስ|ተናገር)/.test(m)) push('language', 'Prefers replies in Amharic');
+  if (/\b(reply|answer|talk) (to me )?in english\b/i.test(m)) push('language', 'Prefers replies in English');
+  if (/\b(short|brief) answers?\b/i.test(m) || /አጭር\s*መልስ/.test(m)) push('preference', 'Prefers short answers');
+  if ((mm = /\bi (?:don'?t|do not) like (.{3,80})/i.exec(m))) push('preference', `Dislikes ${mm[1].trim().replace(/[.!]$/, '')}`);
+  if ((mm = /(.{2,60}?)\s+አልወድም/.exec(m))) push('preference', `አይወድም: ${mm[1].trim()}`);
+  if ((mm = /\bi want to (?:become|be) (?:a |an )?(.{3,80})/i.exec(m))) push('goal', `Goal: become ${mm[1].trim().replace(/[.!]$/, '')}`);
+  if ((mm = /\bmy (?:exam|test) is (?:on )?(.{3,60})/i.exec(m))) push('school', `Exam: ${mm[1].trim().replace(/[.!]$/, '')}`);
+  if ((mm = /\b[Mm]y friend (?:is )?([A-Z][a-z]+(?: [A-Z][a-z]+)?)\b/.exec(m))) push('person', `${mm[1]} is his friend`);
+  if ((mm = /ጓደኛዬ\s+([ሀ-፿A-Za-z][ሀ-፿A-Za-z' -]{1,40}?)(?:\s+ነው|\s+ናት|[።.!]|$)/.exec(m))) push('person', `ጓደኛ: ${mm[1].trim()}`);
+  if ((mm = /ትምህርት\s*ቤቴ\s+([ሀ-፿A-Za-z][ሀ-፿A-Za-z' -]{2,60}?)(?:\s+ነው|[።.!]|$)/.exec(m))) push('school', `ትምህርት ቤት: ${mm[1].trim()}`);
+  if ((mm = /እኖራለሁ\s+([ሀ-፿A-Za-z][ሀ-፿A-Za-z' -]{1,40}?)(?:[።.!]|$)/.exec(m)) ||
+      (mm = /([ሀ-፿]{2,30})\s+እኖራለሁ/.exec(m))) push('profile', `ይኖራል: ${mm[1].trim()}`);
   if ((mm = /\bremember (?:that )?(.{4,180})/i.exec(m))) push('general', mm[1].trim());
   // Dedupe within the turn.
   const seen = new Set();
@@ -5613,6 +6357,60 @@ function extractDurableFacts(message) {
     seen.add(k);
     return true;
   }).slice(0, 4);
+}
+/* v3.12.0 MEMORY SYNTHESIS — derived view over stored facts:
+   goals / people / preferences / profile / school / language /
+   ideas, near-duplicates folded (newest wins). Nothing new is
+   stored; deleting facts (memory-delete/clear) deletes this too.
+   Owner data only; secrets are refused at save time already. */
+function synthesizeMemory(facts) {
+  const groups = { goals: [], people: [], preferences: [], profile: [], school: [], language: [], ideas: [], other: [] };
+  const topicToGroup = { goal: 'goals', person: 'people', preference: 'preferences',
+    profile: 'profile', school: 'school', language: 'language', idea: 'ideas' };
+  const sorted = [...(facts || [])].sort((a, b) => (b.at || 0) - (a.at || 0));
+  const keptTokens = [];
+  for (const f of sorted) {
+    const tokens = memoryTokens(f.fact);
+    const dupe = keptTokens.some(prev => {
+      if (!tokens.size || !prev.size) return false;
+      let inter = 0;
+      for (const t of tokens) if (prev.has(t)) inter++;
+      return inter / Math.min(tokens.size, prev.size) >= 0.85;
+    });
+    if (dupe) continue;
+    keptTokens.push(tokens);
+    const g = topicToGroup[f.topic] || 'other';
+    groups[g].push({ id: f.id, topic: f.topic, fact: f.fact, at: f.at || 0, source: f.source || 'manual' });
+  }
+  const counts = {};
+  for (const [k, v] of Object.entries(groups)) counts[k] = v.length;
+  return { groups, counts, total: (facts || []).length,
+    deletableVia: 'memory-delete {id|topic} or memory-clear {confirm:true} — synthesis is derived, never stored separately' };
+}
+/* Follow-up tracking derived from jobs + schedules (pure). Only
+   actionable items: waiting on him, failed, long-paused, stale
+   running, overdue schedules. */
+function buildFollowUps(jobs, schedules, now) {
+  const t = now || Date.now();
+  const out = [];
+  for (const j of (jobs || [])) {
+    const ageH = j.updatedAt ? (t - Number(j.updatedAt)) / 3600000 : 0;
+    if (j.status === 'waiting_input') out.push({ kind: 'job_waiting', jobId: j.id || j.jobId, title: String(j.title || 'Job'),
+      detail: clip(String(j.waitingInput || 'Waiting for your input.'), 200), needsYou: true, ageHours: Math.round(ageH * 10) / 10 });
+    else if (j.status === 'failed') out.push({ kind: 'job_failed', jobId: j.id || j.jobId, title: String(j.title || 'Job'),
+      detail: clip(String(j.summary || 'Job failed — resume or cancel it.'), 200), needsYou: true, ageHours: Math.round(ageH * 10) / 10 });
+    else if (j.status === 'paused' && ageH > 24) out.push({ kind: 'job_paused_old', jobId: j.id || j.jobId, title: String(j.title || 'Job'),
+      detail: `Paused ${Math.round(ageH)}h — resume or cancel.`, needsYou: false, ageHours: Math.round(ageH * 10) / 10 });
+    else if (j.status === 'running' && ageH > 0.75) out.push({ kind: 'job_stale', jobId: j.id || j.jobId, title: String(j.title || 'Job'),
+      detail: `Running but no update for ${Math.round(ageH * 10) / 10}h — watchdog should revive it.`, needsYou: false, ageHours: Math.round(ageH * 10) / 10 });
+  }
+  for (const i of (schedules || [])) {
+    const dueAt = Number(i.nextRunAt || i.at || 0);
+    if (i.enabled !== false && !i.done && dueAt && dueAt <= t) out.push({ kind: 'schedule_overdue', scheduleId: i.id,
+      title: String(i.title || i.text || 'Schedule'), detail: 'Due now / overdue.', needsYou: false,
+      ageHours: Math.round((t - dueAt) / 360000) / 10 });
+  }
+  return out.sort((a, b) => (b.needsYou - a.needsYou) || (b.ageHours - a.ageHours)).slice(0, 12);
 }
 async function autoExtractMemory(message) {
   const facts = extractDurableFacts(message);
@@ -5764,19 +6562,43 @@ async function buildBriefing() {
       };
     });
   const sched = await loadSchedules().catch(() => ({ items: [] }));
-  const pending = (sched.items || []).filter(i => !i.done)
-    .sort((a, b) => Number(a.at) - Number(b.at));
-  const dueSchedules = pending.filter(i => Number(i.at) <= now)
-    .map(i => ({ id: i.id, text: String(i.text || ''), at: Number(i.at), repeat: i.repeat || 'none', kind: i.kind || 'reminder' }));
-  const upcomingSchedules = pending.filter(i => Number(i.at) > now).slice(0, 10)
-    .map(i => ({ id: i.id, text: String(i.text || ''), at: Number(i.at), repeat: i.repeat || 'none', kind: i.kind || 'reminder' }));
+  const pending = (sched.items || []).filter(i => i.enabled && !i.done)
+    .sort((a, b) => Number(a.nextRunAt || a.at) - Number(b.nextRunAt || b.at));
+  const dueSchedules = pending.filter(i => Number(i.nextRunAt || i.at) <= now)
+    .map(i => ({ id: i.id, title: i.title, text: String(i.text || ''), at: Number(i.nextRunAt || i.at), repeat: i.repeat || 'none', kind: i.kind || 'reminder' }));
+  const upcomingSchedules = pending.filter(i => Number(i.nextRunAt || i.at) > now).slice(0, 10)
+    .map(i => ({ id: i.id, title: i.title, text: String(i.text || ''), at: Number(i.nextRunAt || i.at), repeat: i.repeat || 'none', recurrence: recurrenceLabel(i), kind: i.kind || 'reminder' }));
   let facts = [];
   try { facts = await loadMemoryFacts(); } catch (_e) { facts = []; }
   const memoryHighlights = rankMemoryFacts(facts, 'goal profile preference school', 6)
     .map(f => ({ id: f.id, topic: f.topic, fact: f.fact, at: f.at }));
   const gmail = await gmailUnreadCount();
+  const synthesis = synthesizeMemory(facts);
+  const followUps = buildFollowUps(
+    jobs.filter(j => ['running', 'paused', 'waiting_input', 'failed'].includes(String(j.status || ''))),
+    sched.items || [], now);
   const followUp = unfinished.filter(j => j.followUp);
+  // Today's calendar (best-effort; scope errors stay silent here,
+  // connectors list reports them honestly).
+  let calendarToday = [];
+  try {
+    const cal = await calendarList(1);
+    if (cal && cal.ok) calendarToday = cal.events.slice(0, 6);
+  } catch (_e) { calendarToday = []; }
+  const eatTime = (ms) => {
+    try {
+      return new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Addis_Ababa',
+        hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(ms)) + ' EAT';
+    } catch (_e) { return new Date(ms).toISOString(); }
+  };
   const lines = [];
+  const needsYou = followUps.filter(f => f.needsYou);
+  if (needsYou.length) {
+    lines.push(`Needs you: ${needsYou.map(f => `${f.title} — ${f.detail}`).join('; ')}`);
+  }
+  if (calendarToday.length) {
+    lines.push(`Today: ${calendarToday.map(e => `${e.title}${e.start ? ' (' + eatTime(Date.parse(e.start) || now) + ')' : ''}`).join('; ')}`);
+  }
   lines.push(unfinished.length
     ? `${unfinished.length} unfinished job${unfinished.length === 1 ? '' : 's'}${followUp.length ? ` (${followUp.length} need follow-up)` : ''}: ` +
       unfinished.map(j => `${j.title} [${j.status} ${j.currentStep}/${j.totalSteps}]`).join('; ')
@@ -5784,20 +6606,23 @@ async function buildBriefing() {
   lines.push(dueSchedules.length
     ? `${dueSchedules.length} schedule(s) due now: ${dueSchedules.map(i => i.text).join('; ')}`
     : upcomingSchedules.length
-      ? `Next schedule: ${upcomingSchedules[0].text} at ${new Date(upcomingSchedules[0].at).toISOString()}`
+      ? `Next schedule: ${upcomingSchedules[0].text} at ${eatTime(upcomingSchedules[0].at)}`
       : 'No schedules pending.');
   if (gmail.unreadCount !== null && gmail.unreadCount !== undefined) {
     lines.push(`Gmail: ${gmail.unreadCount} unread.`);
   } else if (gmail.configured) {
     lines.push(`Gmail: unread count unavailable — ${gmail.error || 'token problem'}`);
   }
+  const goalFacts = synthesis.groups.goals.slice(0, 3);
+  if (goalFacts.length) lines.push('Goals: ' + goalFacts.map(f => f.fact).join('; '));
   if (memoryHighlights.length) {
     lines.push('Remembered: ' + memoryHighlights.map(f => f.fact).join('; '));
   }
   return {
     ok: true, generatedAt: now, summary: lines.join('\n'),
-    unfinishedJobs: unfinished, followUp,
-    dueSchedules, upcomingSchedules, memoryHighlights, gmail
+    unfinishedJobs: unfinished, followUp, followUps,
+    dueSchedules, upcomingSchedules, memoryHighlights,
+    memorySynthesis: synthesis, calendarToday, gmail
   };
 }
 
@@ -5814,12 +6639,11 @@ function runCodeSandbox(language, code) {
   if (!src.trim()) return { ok: false, output: '', error: 'code_required', ms: 0 };
   if (src.length > 20000) return { ok: false, output: '', error: 'code_too_long (20KB cap)', ms: 0 };
   if (lang === 'python' || lang === 'py') {
-    const hasPython = existsSync('/usr/bin/python3') || existsSync('/usr/local/bin/python3');
+    // Sync path stays honest: Python is delegated to the worker by
+    // runCode() below (POST /exec/python). Never fake execution.
     return {
-      ok: false, output: '', ms: 0,
-      error: hasPython
-        ? 'python_unsupported: a Python binary exists here but Doom does not execute unsandboxed Python on the server. Use JavaScript (language:"js").'
-        : 'python_unsupported: this Vercel Node runtime has no Python. Use JavaScript (language:"js").'
+      ok: false, output: '', ms: 0, language: 'python',
+      error: 'python_delegated: use the async run-code path — Python runs on the browser worker (POST /exec/python), not in this Node sandbox.'
     };
   }
   if (!['js', 'javascript', 'node'].includes(lang)) {
@@ -5865,6 +6689,62 @@ function runCodeSandbox(language, code) {
   return { ok: !error, output, error, ms: Date.now() - started };
 }
 
+/* v3.12.0 PYTHON — delegated to the worker, never faked.
+   Contract (worker agent implements): POST {BROWSER_WORKER_URL}/exec/python
+   headers: workerHeaders (x-doom-worker-token when set)
+   body:    { code, timeoutMs }
+   returns: { stdout, stderr, exitCode } (200 even on script error;
+            404/501 = endpoint not implemented yet).
+   Backend maps that to the run_code shape {ok, output, stdout,
+   stderr, exitCode, error, ms, language}. Honest errors when the
+   worker is unset, unreachable, or lacks the endpoint. */
+async function runCode(language, code, opts = {}) {
+  const lang = String(language || 'js').toLowerCase();
+  if (lang !== 'python' && lang !== 'py') {
+    return { ...runCodeSandbox(lang, code), language: 'js' };
+  }
+  const src = String(code || '');
+  if (!src.trim()) return { ok: false, output: '', stdout: '', stderr: '', exitCode: null, error: 'code_required', ms: 0, language: 'python' };
+  if (src.length > 20000) return { ok: false, output: '', stdout: '', stderr: '', exitCode: null, error: 'code_too_long (20KB cap)', ms: 0, language: 'python' };
+  if (!BROWSER_WORKER_URL) {
+    return { ok: false, output: '', stdout: '', stderr: '', exitCode: null, ms: 0, language: 'python',
+      error: 'python_no_worker: BROWSER_WORKER_URL is not set, so there is no worker to run Python on. JavaScript (language:"js") runs here.' };
+  }
+  const timeoutMs = Math.min(20000, Math.max(1000, Number(opts.timeoutMs) || 10000));
+  const started = Date.now();
+  let r;
+  try {
+    r = await httpRequest(BROWSER_WORKER_URL + '/exec/python', {
+      method: 'POST',
+      headers: workerHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ code: src, timeoutMs })
+    }, timeoutMs + 5000);
+  } catch (e) {
+    return { ok: false, output: '', stdout: '', stderr: '', exitCode: null, ms: Date.now() - started, language: 'python',
+      error: 'python_worker_unreachable: ' + clip(redact(e.message || 'network error'), 160) };
+  }
+  if (r.status === 404 || r.status === 501) {
+    return { ok: false, output: '', stdout: '', stderr: '', exitCode: null, ms: Date.now() - started, language: 'python',
+      error: 'python_worker_missing: the worker does not implement POST /exec/python yet (contract: {code, timeoutMs} -> {stdout, stderr, exitCode}). JavaScript (language:"js") runs here.' };
+  }
+  const body = (r.body && typeof r.body === 'object') ? r.body : {};
+  const stdout = clip(String(body.stdout ?? body.output ?? ''), 8192);
+  const stderr = clip(String(body.stderr ?? ''), 4096);
+  const exitCode = Number.isFinite(Number(body.exitCode)) && body.exitCode !== null && body.exitCode !== undefined
+    ? Number(body.exitCode) : (r.ok ? 0 : null);
+  if (!r.ok && !stdout && !stderr) {
+    return { ok: false, output: '', stdout, stderr, exitCode, ms: Date.now() - started, language: 'python',
+      error: `python_worker_failed: worker answered HTTP ${r.status}` };
+  }
+  return {
+    ok: exitCode === 0,
+    output: stdout + (stderr ? (stdout ? '\n' : '') + stderr : ''),
+    stdout, stderr, exitCode,
+    error: exitCode === 0 ? null : (stderr ? clip(stderr.split('\n').filter(Boolean).pop() || 'python_error', 300) : `exit code ${exitCode}`),
+    ms: Date.now() - started, language: 'python', via: 'worker'
+  };
+}
+
 const FILE_KINDS = {
   text: { ext: '.txt', mime: 'text/plain' },
   txt: { ext: '.txt', mime: 'text/plain' },
@@ -5888,7 +6768,7 @@ function sanitizeFilename(name, kind) {
    correct xref offsets. Non-WinAnsi characters (e.g. Ge'ez) cannot
    render in a base-14 font without embedding — they become '?'
    and the payload says so honestly via unicodeNote. */
-function buildPdfBase64(content, title) {
+function buildPdfLegacyBase64(content, title) {
   const rawLines = String(content || '').replace(/\r\n/g, '\n').split('\n');
   const wrapped = [];
   let replaced = 0;
@@ -5955,6 +6835,1350 @@ function buildPdfBase64(content, title) {
   const buf = Buffer.from(pdf, 'latin1');
   return { base64: buf.toString('base64'), bytes: buf.length, pages: pages.length, replacedChars: replaced };
 }
+/* ── v3.12.0 PDF with embedded Ge'ez font ────────────────────────
+   Noto Sans Ethiopic Regular+Bold subset (Ethiopic U+1200–137F,
+   U+1380–139F, U+2D80–2DDF — it has NO Latin glyphs) plus
+   Liberation Sans Regular+Bold subset for Latin/punctuation;
+   runs switch fonts per script. gzip+base64 embedded. OFL 1.1.
+   Real Type0/CIDFontType2 embedding with ToUnicode, so Amharic
+   renders AND copies/searches correctly. Markdown headings,
+   bullets, pipe tables (grid + shaded header) and JPEG images
+   (input.images[{data:base64, caption}]) are laid out; anything
+   else is wrapped text. Falls back to the legacy Helvetica builder
+   if font parsing ever fails. */
+const LIBERATION_REGULAR_GZ_B64 = `
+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`;
+const LIBERATION_BOLD_GZ_B64 = `
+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
+q+FtC7iPBX4dlr2Di5wKMHPKJCExiyDO08M8z1cM0yKX1lr03S25NIWYTTOnvwWHnKdbaDoNNOjAgwOpWbiQJtRyFrH3Fl/OJA+F
+vKf1N6bNJZ40c1jU9JynMcFuZrus0VkCKNREWz6BECNOHc2fR9FYijO/6/yRVdP98rsMDx8yZpc+MMhvzMhJU8hjpunl5Rcqv55+
+Ku/cndB9a6nPZWXHAYH+HwZNXR8Q7xcw3DdkaG6hoRX3y0+/H9gYEN0/wNdb7uobPw/p9kdsZgl3kO6+f1K6QxjTjv07fDp4tIC/
+tcArmbMt4N9a4FVMRQv4Ugs8mX7x2gyXrLHAT4ENQ78v6dv0XHLOnJvoQfNdGonqHzIU9OrWItLt6Uevj6YkhTnqzT8k381dRJ58
+/uWdWy8jRkYPsSa1bX7+/ub0Bd/TQPjMyWIgvHH3gOkh65JjfAdz2uaQ+MOHZRt27BV4/ZQJ4cPsNm2fPJkGx2WrttLg+LdDF4T5
+mvMW7M9ioJx6tySWZhOQmv5mO6kWqRQj9CIXBzIm7t7+R/h0GNwC/tYCr2TutoAvtcCTmVeinaSpjGPiPCdN8zfNF/vTz5bSLXAJ
+M92N9t6D0OXi7CZo5R6zrWUTxblN0GTRUkY0veBXC3fRTlJvj3FUiCFWnT/d+V4aQaf30qiclZ4Krjnc6hfAjYSe5C4xNpIf8drK
+pvToE0N+3DGyFDzH9QHbJBp7nZs9bzH/GzlJJvOkkdwCm8dPQOKxJHH2oYGhKV07Zxw1HNlSRK5+umkFpUKMGYs6NUykrgp1pJkb
+q0XqIkxU0w8y/gE+HWa3gL+1wCtpwMQC/9YCr2L+bAFfaoEnA3qYqJvdmFL0yEvFu2gr020UxG+h8HnkhbGA54yLX3CVT5+SWXV1
+JOPpU+wJTef5W/xURoacVJkj1RqpWu+lsxhRQbSZHiYTao5an/w44+vTM2ng+uzCCYcOZRgeOMLaXlPwSvbGgaQET2wOYX84t2bV
+cxrDHpF5efnvcaFwaQBZGd+f+IchHWK0U+RHjFn7bor0/R0+HWa1gL+1wCsZQwv4Ugs8GUynlBg5FOcZZZ5noGgzi2gEHS2cnH4z
+JGvO3SlahNJb5PGKTLm7E5ctYXS2Ni09Y2b2tHvCReK38yx5bCBN5KEpiM7tK9vx9bZt+yyrL7Wsnsz8Kp55K/GnVIyDiZmPlTi/
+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
+MgFTEqZPYwL+Ngf+/T9d9EwJ9D0AAA==`;
+const ETHIOPIC_REGULAR_GZ_B64 = `
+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
+xAtJPkkZSQNJe5LeS6aTE5JnJ29JPqCdqM3X3q59Q3tdV6Bbrzuvz9Q/pD+Vok55NOXM5NTJj02+bEgw9BheMtLGacb1xtPGa6my
+1LzUxalPpZ4xpZiaTGtNR9N802rTXkr3Ta9Jfzr9Ssa0jL2ZIZl3Zp7JqsjqzLora1vW8ax/Zmdlr8t+I8ctJzZnes5/5byX82tu
+du7q3P/NK8pbk/dJ3tV8TX5L/p78D/N/KQgtyCzoLVhVcKSQLawr3FfkXlRW9ETRxeL04s7iR4o/Lf69JL6koeTRktOlPqUZpcOl
+b5V5lbWV7S9Xlq8r/3lKx5RzUyumvl+hr9hUOalyWeWb0+KnPTXt+2m/Vpmrnqn6R3VF9ePVF2tKa56suVFrrj1ep63rrHui7v36
+SfVZ9RX1D9dfmh4yvW36lulvTD/fQDd0NmxseHtG5Iz7Z3zQ6NlY1rip8ULjj02ZTaVNG5rON/s2z25+rfnN5qvNV2dmzbxr5gct
+sS0rWo6aw8wV5pXmvea/t6paB1oPtl5ty2i7s21r2/G26+0J7S3t33UEdRR29Hfs7fhxVuGsRbP+Z9aPnUmdczsf6zwz2zC7f/ae
+2dfnNM3ZPuf/upK7lnc92/V5t6F7R/f5HnlPfc+Wnm96Fb3dvTt7v5wrnzt97sNzP5+nnrdk3gvzXpnPzK+ev37+sQX0gsoFmxdc
+6tP0Letb2/d+3w8LIxbmLexf+PTCC4sMi1oXbVv0ySLL4qzFCxa/syR6yR+W/Ku/o/+1gaiB+oGNA6cH9YODg+sH317qv7RmaffS
+lUu3Lf1g6eiy1GWrlr015DkUMFQ3tGnowNDbQ5eHA4czh5cPv7rcc3nz8h3Lv709maKwpTIUNWPxkZc7ZDk/U57sJWS6J08ea0Xl
+Ge9HPrOcHd3uXsnuhVsP9C76xzRT7UwClc40UmWMCko9pWHmUy3MbKqe+Y6SsR5wfQHft6B75lsoX4fn26kWNy35nR2GZ72UnFkA
+v/PlGYCZlMztXYBjAJcpmXsXlIcBjgC8zb27glLgkn9/KtSLoB/gMkAl1UKvpwz42TvwexmUORw+9LcA9FpqCgL8bBaph/mYKz8E
+OATwGtBaBuWLAP+E61IovwcA+phTlIz+hipntwHMINf4vR/hvelQfgTAy+g7KF8CGTXBb57w/HHKwAwCDFA5ICcDsw7ACM8RPAjv
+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`;
+const ETHIOPIC_BOLD_GZ_B64 = `
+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
+W4f9H0bVDZzCk/BOvA/fg7+NXyfSwRKeIL4lo8kB8piDm0O9w2HHSMfdTl5OhyRSyVZnR+dm5xdcpC61Lo+7uroOu37lttrtjNs3
+7vPc3/co8Pi9xw+e1Z4Tnl94eXm1eI15fekd6t3pvc/7C2mO9F7pOz6BPh0+T/lc9S317fHd7Puu71k/H78uvwN+l/39/Yv8N/m/
+EyALaAs4FPCZTC5bLfujzBS4MPBPQX5BC4KOBE0F9wZPyJ3lPfKj8tPyKUWKYrFiWLFZ8VqId8iikD+GEqGLQg+HeYS1hT0VTobX
+hW8KPxA+Gf5ThDFiVcS+iHORDpGpkWsin4+cVuYqVyuPKP+ivBTlG1UQtThqW9SxqH+qwlVa1XzV/apjqldVN6MLopdFvxH9gZpU
+l6ifUN/UtGsmYzJj9sY6xfbGno69qVVqW7S7tc9ov4mTxpXH3R33WNyl+ND4hviH4ycTghO6Ep7TeeoW6J7U/ZjYmTiWeDOpNelo
+0uXk6OT+5BN6Up+jv1d/UP+i/kqKIqU45a6UD1KuG8INCw1/MPwntSV1IvVGWkXa/rSp9O70NzISMnZk/JTpk5mS2ZB5Z+ZY5uWs
+9KyVWRNZHxmdjUbjOuNh4/9nJ2Vvyf4mR5UzkDOS826OKXdubl/urtyJ3PN5kjxFXkvenry/5xvzt+a/XuBb0F7wVMFkoUNhYeHK
+wn2FbxWRRUVFG4sOFX1WHF28uPhoiVPJ0pI3SxNKd85xmzMw5+uykrKx8oDydeUvV4RW3FdxpuIflZmVmypfqwqoaqt6ci4xt27u
+M9WS6uHq0zWONTk1a2uO11yquVFbUnuw9lxdSF1r3ca6R+tenhc6b968LfM+rS+t31L/agPeUNewv+GphuuNRGN14yON7zWFNa1u
++lXTEfh/vdnYvKX5s/mp82+f/2GLU0tay/KWAy3nWyNbl7Tubf20TdlW0DbQtq/tVNtU+472E+3fdsg7Ojr2dVzplHc2d+7tPN8l
+6yrquq/rk25Zd1337u6rCzIWDC6YWDC9MGFh+8Lji7SLuhbtWfSXnoCelp6Rnk8WBy8uX3zX4lcWTy8pXbJ3yVe9yt643tt6317q
+uDRv6R1LT/aF963oO9z30zLnZfOWrV52YNlry64vj1res/y55Rf6w/or+tf1P9d/cUX+iv0rXVauX3lxVe6qsVV/HZAPdA4cG7gx
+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
+bvGUqfLg/25lX98C1xuOT1wEAQA=`;
+const pdfFontCache = {};
+function parseTtf(buf) {
+  const u16 = (o) => buf.readUInt16BE(o);
+  const i16 = (o) => buf.readInt16BE(o);
+  const u32 = (o) => buf.readUInt32BE(o);
+  const numTables = u16(4);
+  const tables = {};
+  for (let i = 0; i < numTables; i++) {
+    const o = 12 + i * 16;
+    tables[buf.toString('latin1', o, o + 4)] = { offset: u32(o + 8), length: u32(o + 12) };
+  }
+  const head = tables.head.offset;
+  const unitsPerEm = u16(head + 18);
+  const bbox = [i16(head + 36), i16(head + 38), i16(head + 40), i16(head + 42)];
+  const hhea = tables.hhea.offset;
+  const ascender = i16(hhea + 4), descender = i16(hhea + 6);
+  const numHor = u16(hhea + 34);
+  const numGlyphs = u16(tables.maxp.offset + 4);
+  const hmtx = tables.hmtx.offset;
+  const widths = [];
+  let lastAdvance = 0;
+  for (let g = 0; g < numGlyphs; g++) {
+    if (g < numHor) lastAdvance = u16(hmtx + g * 4);
+    widths.push(Math.round(lastAdvance * 1000 / unitsPerEm));
+  }
+  // cmap format 4 (BMP) — subset covers BMP only.
+  const cmapOff = tables.cmap.offset;
+  const nSub = u16(cmapOff + 2);
+  let fmt4 = 0;
+  for (let i = 0; i < nSub; i++) {
+    const sub = cmapOff + u32(cmapOff + 4 + i * 8 + 4);
+    if (u16(sub) === 4) { fmt4 = sub; break; }
+  }
+  if (!fmt4) throw new Error('no cmap format 4');
+  const segCount = u16(fmt4 + 6) / 2;
+  const endOff = fmt4 + 14;
+  const startOff = endOff + 2 * segCount + 2;
+  const deltaOff = startOff + 2 * segCount;
+  const rangeOff = deltaOff + 2 * segCount;
+  const glyphFor = (cp) => {
+    if (cp > 0xFFFF) return 0;
+    for (let i = 0; i < segCount; i++) {
+      if (cp <= u16(endOff + i * 2)) {
+        const start = u16(startOff + i * 2);
+        if (cp < start) return 0;
+        const delta = i16(deltaOff + i * 2);
+        const ro = u16(rangeOff + i * 2);
+        if (!ro) return (cp + delta) & 0xFFFF;
+        const giOff = rangeOff + i * 2 + ro + (cp - start) * 2;
+        const gid = u16(giOff);
+        return gid ? (gid + delta) & 0xFFFF : 0;
+      }
+    }
+    return 0;
+  };
+  return { buf, unitsPerEm, bbox, ascender, descender, numGlyphs, widths, glyphFor };
+}
+const PDF_FONT_B64 = {
+  ethReg: () => ETHIOPIC_REGULAR_GZ_B64, ethBold: () => ETHIOPIC_BOLD_GZ_B64,
+  latReg: () => LIBERATION_REGULAR_GZ_B64, latBold: () => LIBERATION_BOLD_GZ_B64
+};
+function pdfFont(which) {
+  if (!pdfFontCache[which]) {
+    const raw = gunzipSync(Buffer.from(PDF_FONT_B64[which]().replace(/\s+/g, ''), 'base64'));
+    pdfFontCache[which] = parseTtf(raw);
+  }
+  return pdfFontCache[which];
+}
+function jpegDims(buf) {
+  if (buf.length < 4 || buf[0] !== 0xFF || buf[1] !== 0xD8) return null;
+  let o = 2;
+  while (o + 9 < buf.length) {
+    if (buf[o] !== 0xFF) return null;
+    const marker = buf[o + 1];
+    const len = buf.readUInt16BE(o + 2);
+    if (marker >= 0xC0 && marker <= 0xCF && marker !== 0xC4 && marker !== 0xC8 && marker !== 0xCC) {
+      return { height: buf.readUInt16BE(o + 5), width: buf.readUInt16BE(o + 7),
+        components: buf[o + 9] };
+    }
+    o += 2 + len;
+  }
+  return null;
+}
+function stripInlineMd(text) {
+  return String(text || '')
+    .replace(/\*\*([^*]+)\*\*/g, '$1').replace(/__([^_]+)__/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/\*([^*]+)\*/g, '$1');
+}
+function buildPdfBase64(content, title, images) {
+  const fonts = {
+    ethReg: pdfFont('ethReg'), ethBold: pdfFont('ethBold'),
+    latReg: pdfFont('latReg'), latBold: pdfFont('latBold')
+  };
+  const isGeezCp = (cp) => (cp >= 0x1200 && cp <= 0x139F) || (cp >= 0x2D80 && cp <= 0x2DDF);
+  const fontKeyFor = (cp, isBold) => isGeezCp(cp)
+    ? (isBold ? 'ethBold' : 'ethReg') : (isBold ? 'latBold' : 'latReg');
+  const PAGE_W = 595, PAGE_H = 842, MARGIN = 50;
+  const MAX_W = PAGE_W - MARGIN * 2;
+  let replaced = 0, geezChars = 0, tableCount = 0;
+  const used = { ethReg: new Map(), ethBold: new Map(), latReg: new Map(), latBold: new Map() };
+  const encodeRun = (text, fontKey) => {
+    const font = fonts[fontKey];
+    let hex = '';
+    for (const ch of String(text)) {
+      let cp = ch.codePointAt(0);
+      if (isGeezCp(cp)) geezChars++;
+      let gid = font.glyphFor(cp);
+      if (!gid && cp !== 32) { replaced++; cp = 63; gid = font.glyphFor(63); }
+      if (!used[fontKey].has(gid)) used[fontKey].set(gid, cp);
+      hex += gid.toString(16).padStart(4, '0');
+    }
+    return hex.toUpperCase();
+  };
+  const textWidth = (text, size, isBold) => {
+    let w = 0;
+    for (const ch of String(text)) {
+      const font = fonts[fontKeyFor(ch.codePointAt(0), isBold)];
+      const gid = font.glyphFor(ch.codePointAt(0)) || font.glyphFor(63);
+      w += (font.widths[gid] || 500) / 1000 * size;
+    }
+    return w;
+  };
+  const wrap = (text, size, isBold, maxW) => {
+    const words = String(text).split(/\s+/).filter(Boolean);
+    if (!words.length) return [''];
+    const lines = [];
+    let line = '';
+    for (const word of words) {
+      const trial = line ? line + ' ' + word : word;
+      if (textWidth(trial, size, isBold) <= maxW || !line) {
+        // Single over-long word: hard-split by characters.
+        if (!line && textWidth(word, size, isBold) > maxW) {
+          let chunk = '';
+          for (const ch of word) {
+            if (textWidth(chunk + ch, size, isBold) > maxW && chunk) { lines.push(chunk); chunk = ch; }
+            else chunk += ch;
+          }
+          line = chunk;
+        } else line = trial;
+      } else { lines.push(line); line = word; }
+    }
+    if (line) lines.push(line);
+    return lines;
+  };
+
+  // ── layout into pages of draw ops ──
+  const pages = [[]];
+  let y = PAGE_H - MARGIN;
+  const newPage = () => { pages.push([]); y = PAGE_H - MARGIN; };
+  const ensure = (h) => { if (y - h < MARGIN) newPage(); };
+  const FONT_RES = { ethReg: 'F1', ethBold: 'F2', latReg: 'F3', latBold: 'F4' };
+  const drawText = (text, x, size, isBold) => {
+    // Split into per-script runs; advance x by measured run width.
+    let run = '', runKey = null, cx = x;
+    const flush = () => {
+      if (!run) return;
+      pages[pages.length - 1].push(
+        `BT /${FONT_RES[runKey]} ${size} Tf ${cx.toFixed(1)} ${y.toFixed(1)} Td <${encodeRun(run, runKey)}> Tj ET`);
+      cx += textWidth(run, size, isBold);
+      run = '';
+    };
+    for (const ch of String(text)) {
+      const key = fontKeyFor(ch.codePointAt(0), isBold);
+      if (runKey !== null && key !== runKey) flush();
+      runKey = key;
+      run += ch;
+    }
+    flush();
+  };
+  const para = (text, size, isBold, indent) => {
+    const lh = size * 1.4;
+    for (const line of wrap(text, size, isBold, MAX_W - (indent || 0))) {
+      ensure(lh);
+      y -= lh;
+      if (line) drawText(line, MARGIN + (indent || 0), size, isBold);
+    }
+  };
+  const drawTable = (rows) => {
+    tableCount++;
+    const cols = Math.max(...rows.map(r => r.length));
+    const norm = rows.map(r => Array.from({ length: cols }, (_, i) => stripInlineMd(r[i] || '')));
+    const size = 10, lh = 14, pad = 5;
+    const natural = Array.from({ length: cols }, (_, c) =>
+      Math.max(40, ...norm.map(r => textWidth(r[c], size, true) + pad * 2)));
+    const totalNatural = natural.reduce((a, b) => a + b, 0);
+    const widths = natural.map(w => Math.max(48, w / totalNatural * MAX_W));
+    const scale = MAX_W / widths.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < cols; i++) widths[i] *= scale;
+    norm.forEach((row, ri) => {
+      const cellLines = row.map((cell, c) =>
+        wrap(cell, size, ri === 0, widths[c] - pad * 2));
+      const rowH = Math.max(...cellLines.map(l => l.length)) * lh + pad * 2;
+      ensure(rowH);
+      const top = y;
+      let x = MARGIN;
+      const ops = pages[pages.length - 1];
+      if (ri === 0) ops.push(`0.92 g ${MARGIN} ${(top - rowH).toFixed(1)} ${MAX_W} ${rowH.toFixed(1)} re f 0 g`);
+      row.forEach((cell, c) => {
+        cellLines[c].forEach((line, li) => {
+          const savedY = y;
+          y = top - pad - lh * (li + 1) + 3;
+          if (line) drawText(line, x + pad, size, ri === 0);
+          y = savedY;
+        });
+        ops.push(`0.6 G 0.5 w ${x.toFixed(1)} ${top.toFixed(1)} ${widths[c].toFixed(1)} ${(-rowH).toFixed(1)} re S 0 G`);
+        x += widths[c];
+      });
+      y = top - rowH;
+    });
+    y -= 8;
+  };
+
+  const rawLines = String(content || '').replace(/\r\n/g, '\n').split('\n');
+  let firstTextDone = false;
+  for (let i = 0; i < rawLines.length; i++) {
+    const raw = rawLines[i];
+    const line = raw.trim();
+    // Markdown pipe table: header row + separator row.
+    if (line.includes('|') && i + 1 < rawLines.length &&
+        /^\s*\|?[\s:|-]+\|?\s*$/.test(rawLines[i + 1]) && rawLines[i + 1].includes('-')) {
+      const splitRow = (r) => r.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
+      const rows = [splitRow(line)];
+      i += 2;
+      while (i < rawLines.length && rawLines[i].includes('|') && rawLines[i].trim()) {
+        rows.push(splitRow(rawLines[i])); i++;
+      }
+      i--;
+      drawTable(rows);
+      firstTextDone = true;
+      continue;
+    }
+    if (!line) { y -= 7; continue; }
+    const heading = line.match(/^(#{1,3})\s+(.*)$/);
+    if (heading) {
+      y -= 6;
+      para(stripInlineMd(heading[2]), heading[1].length === 1 ? 17 : heading[1].length === 2 ? 14 : 12, true, 0);
+      y -= 3; firstTextDone = true; continue;
+    }
+    if (/^(-{3,}|\*{3,})$/.test(line)) {
+      ensure(14); y -= 8;
+      pages[pages.length - 1].push(`0.7 G 0.7 w ${MARGIN} ${y.toFixed(1)} m ${PAGE_W - MARGIN} ${y.toFixed(1)} l S 0 G`);
+      y -= 6; continue;
+    }
+    const bullet = line.match(/^[-*•]\s+(.*)$/);
+    if (bullet) { para('•  ' + stripInlineMd(bullet[1]), 11, false, 14); firstTextDone = true; continue; }
+    const numbered = line.match(/^(\d{1,3})[.)]\s+(.*)$/);
+    if (numbered) { para(numbered[1] + '.  ' + stripInlineMd(numbered[2]), 11, false, 14); firstTextDone = true; continue; }
+    const isTitle = !firstTextDone && title && line === String(title).trim();
+    para(stripInlineMd(line), isTitle ? 15 : 11, isTitle, 0);
+    firstTextDone = true;
+  }
+
+  // ── images (JPEG only — embedded as-is via DCTDecode) ──
+  const imageObjs = [];
+  let imageNote = '';
+  for (const img of (Array.isArray(images) ? images.slice(0, 6) : [])) {
+    const data = String((img && img.data) || '').replace(/^data:[^,]+,/, '');
+    if (!data) continue;
+    const buf = Buffer.from(data, 'base64');
+    if (buf.length > 4 * 1024 * 1024) { imageNote = 'An image over 4MB was skipped.'; continue; }
+    const dims = jpegDims(buf);
+    if (!dims) { imageNote = 'Only JPEG images embed in PDF; a non-JPEG image was skipped.'; continue; }
+    const name = 'Im' + (imageObjs.length + 1);
+    const scale = Math.min(MAX_W / dims.width, 400 / dims.height, 1);
+    const w = dims.width * scale, h = dims.height * scale;
+    ensure(h + 24);
+    y -= h;
+    pages[pages.length - 1].push(
+      `q ${w.toFixed(1)} 0 0 ${h.toFixed(1)} ${MARGIN} ${y.toFixed(1)} cm /${name} Do Q`);
+    imageObjs.push({ name, buf, dims });
+    if (img.caption) { y -= 4; para(stripInlineMd(String(img.caption).slice(0, 200)), 9, false, 0); }
+    y -= 8;
+  }
+
+  // ── assemble objects ──
+  const objects = []; // Buffer per object (1-based via index+1)
+  const addObj = (body) => { objects.push(Buffer.isBuffer(body) ? body : Buffer.from(body, 'latin1')); return objects.length; };
+  const streamObj = (dict, data) => {
+    const head = Buffer.from(`<< ${dict} /Length ${data.length} >>\nstream\n`, 'latin1');
+    return Buffer.concat([head, data, Buffer.from('\nendstream', 'latin1')]);
+  };
+  const fontObjects = (font, used, baseName) => {
+    const fileNum = addObj(streamObj(`/Length1 ${font.buf.length} /Filter /FlateDecode`, deflateSync(font.buf)));
+    const scale1000 = (v) => Math.round(v * 1000 / font.unitsPerEm);
+    const descNum = addObj(
+      `<< /Type /FontDescriptor /FontName /${baseName} /Flags 32 ` +
+      `/FontBBox [${font.bbox.map(scale1000).join(' ')}] /ItalicAngle 0 ` +
+      `/Ascent ${scale1000(font.ascender)} /Descent ${scale1000(font.descender)} ` +
+      `/CapHeight 700 /StemV 80 /FontFile2 ${fileNum} 0 R >>`);
+    const wEntries = [...used.keys()].sort((a, b) => a - b)
+      .map(gid => `${gid} [${font.widths[gid] || 500}]`).join(' ');
+    const cidNum = addObj(
+      `<< /Type /Font /Subtype /CIDFontType2 /BaseFont /${baseName} ` +
+      `/CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> ` +
+      `/FontDescriptor ${descNum} 0 R /DW 500 /W [${wEntries}] /CIDToGIDMap /Identity >>`);
+    const bf = [...used.entries()].sort((a, b) => a[0] - b[0])
+      .map(([gid, cp]) => `<${gid.toString(16).padStart(4, '0')}> <${cp.toString(16).padStart(4, '0')}>`);
+    const bfChunks = [];
+    for (let i = 0; i < bf.length; i += 100) {
+      const part = bf.slice(i, i + 100);
+      bfChunks.push(`${part.length} beginbfchar\n${part.join('\n')}\nendbfchar`);
+    }
+    const cmap = '/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n' +
+      '/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n' +
+      '/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n' +
+      '1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n' +
+      bfChunks.join('\n') + '\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend';
+    const cmapNum = addObj(streamObj('/Filter /FlateDecode', deflateSync(Buffer.from(cmap, 'latin1'))));
+    return addObj(
+      `<< /Type /Font /Subtype /Type0 /BaseFont /${baseName} /Encoding /Identity-H ` +
+      `/DescendantFonts [${cidNum} 0 R] /ToUnicode ${cmapNum} 0 R >>`);
+  };
+
+  addObj('<< /Type /Catalog /Pages 2 0 R >>'); // 1
+  addObj(''); // 2 pages placeholder, filled below
+  const regNum = fontObjects(fonts.ethReg, used.ethReg, 'NotoSansEthiopic');
+  const boldNum = fontObjects(fonts.ethBold, used.ethBold, 'NotoSansEthiopic-Bold');
+  const latRegNum = fontObjects(fonts.latReg, used.latReg, 'LiberationSans');
+  const latBoldNum = fontObjects(fonts.latBold, used.latBold, 'LiberationSans-Bold');
+  const imageNums = {};
+  for (const im of imageObjs) {
+    const cs = im.dims.components === 1 ? '/DeviceGray' : im.dims.components === 4 ? '/DeviceCMYK' : '/DeviceRGB';
+    imageNums[im.name] = addObj(streamObj(
+      `/Type /XObject /Subtype /Image /Width ${im.dims.width} /Height ${im.dims.height} ` +
+      `/ColorSpace ${cs} /BitsPerComponent 8 /Filter /DCTDecode`, im.buf));
+  }
+  const xobjectDict = imageObjs.length
+    ? ` /XObject << ${imageObjs.map(im => `/${im.name} ${imageNums[im.name]} 0 R`).join(' ')} >>` : '';
+  const pageNums = [];
+  for (const ops of pages) {
+    const contentNum = addObj(streamObj('/Filter /FlateDecode',
+      deflateSync(Buffer.from(ops.join('\n'), 'latin1'))));
+    pageNums.push(addObj(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE_W} ${PAGE_H}] ` +
+      `/Contents ${contentNum} 0 R /Resources << /Font << /F1 ${regNum} 0 R /F2 ${boldNum} 0 R /F3 ${latRegNum} 0 R /F4 ${latBoldNum} 0 R >>${xobjectDict} >> >>`));
+  }
+  objects[1] = Buffer.from(
+    `<< /Type /Pages /Kids [${pageNums.map(n => n + ' 0 R').join(' ')}] /Count ${pageNums.length} >>`, 'latin1');
+
+  const chunks = [Buffer.from('%PDF-1.5\n%\xE2\xE3\xCF\xD3\n', 'latin1')];
+  let offset = chunks[0].length;
+  const offsets = [0];
+  objects.forEach((body, i) => {
+    offsets.push(offset);
+    const head = Buffer.from(`${i + 1} 0 obj\n`, 'latin1');
+    const tail = Buffer.from('\nendobj\n', 'latin1');
+    chunks.push(head, body, tail);
+    offset += head.length + body.length + tail.length;
+  });
+  let xref = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (let i = 1; i <= objects.length; i++) xref += String(offsets[i]).padStart(10, '0') + ' 00000 n \n';
+  xref += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${offset}\n%%EOF`;
+  chunks.push(Buffer.from(xref, 'latin1'));
+  const buf = Buffer.concat(chunks);
+  return {
+    base64: buf.toString('base64'), bytes: buf.length, pages: pages.length,
+    replacedChars: replaced, geezChars, fontEmbedded: true,
+    tables: tableCount, images: imageObjs.length, imageNote
+  };
+}
+
 function makeFilePayload(input) {
   const content = String((input && input.content) ?? '');
   if (content.length > 200000) return { ok: false, error: 'content_too_long (200KB cap)' };
@@ -5970,11 +8194,25 @@ function makeFilePayload(input) {
   const mime = FILE_KINDS[kind].mime;
   if (kind === 'pdf') {
     const firstLine = content.split('\n').find(l => l.trim()) || '';
-    const pdf = buildPdfBase64(content, firstLine.length <= 80 ? firstLine : '');
+    let pdf;
+    try {
+      pdf = buildPdfBase64(content, firstLine.length <= 80 ? firstLine : '',
+        Array.isArray(input && input.images) ? input.images : []);
+    } catch (e) {
+      logErr('make-file-pdf', e);
+      pdf = buildPdfLegacyBase64(content, firstLine.length <= 80 ? firstLine : '');
+      return {
+        ok: true, filename, mime, kind, base64: pdf.base64,
+        bytes: pdf.bytes, pages: pdf.pages, fontEmbedded: false,
+        unicodeNote: 'Embedded-font PDF failed; legacy font used, Ge\'ez may show as ?.'
+      };
+    }
     return {
       ok: true, filename, mime, kind, base64: pdf.base64,
       bytes: pdf.bytes, pages: pdf.pages,
-      ...(pdf.replacedChars ? { unicodeNote: `${pdf.replacedChars} non-Latin character(s) could not render in the built-in PDF font and show as ?. Use kind:"md" for Amharic text.` } : {})
+      fontEmbedded: true, geezChars: pdf.geezChars, tables: pdf.tables, images: pdf.images,
+      ...(pdf.replacedChars ? { unicodeNote: `${pdf.replacedChars} character(s) outside the embedded Ethiopic/Latin font show as ?. Amharic (Ge'ez) itself renders.` } : {}),
+      ...(pdf.imageNote ? { imageNote: pdf.imageNote } : {})
     };
   }
   return { ok: true, filename, mime, kind, content, bytes: Buffer.byteLength(content, 'utf8') };
@@ -6002,23 +8240,45 @@ async function pushRegister(token, platform) {
   const t = String(token || '').trim();
   if (!t || t.length < 10 || t.length > 4096) return { ok: false, error: 'token_required' };
   const devices = await loadPushDevices();
-  const kept = devices.filter(d => d.token !== t);
+  // Prune registrations not refreshed in 180 days (dead installs).
+  const fresh = devices.filter(d => !d.at || Date.now() - Number(d.at) < 180 * 86400000);
+  const kept = fresh.filter(d => d.token !== t);
   kept.unshift({ token: t, platform: String(platform || 'android').slice(0, 30), at: Date.now() });
   await savePushDevices(kept);
   return { ok: true, registered: true, devices: kept.length, configured: pushConfigured() };
 }
+async function pushUnregister(token) {
+  const t = String(token || '').trim();
+  if (!t) return { ok: false, error: 'token_required' };
+  const devices = await loadPushDevices();
+  const kept = devices.filter(d => d.token !== t);
+  if (kept.length !== devices.length) await savePushDevices(kept);
+  return { ok: true, removed: devices.length - kept.length, devices: kept.length };
+}
 async function pushStatus() {
   const devices = await loadPushDevices().catch(() => []);
+  const sa = FCM_SERVICE_ACCOUNT ? parseFcmServiceAccount() : null;
+  const saValid = Boolean(sa && sa.project_id && sa.client_email && sa.private_key);
   return {
     ok: true,
-    configured: pushConfigured(),
+    configured: pushConfigured() && (!FCM_SERVICE_ACCOUNT || saValid),
     method: FCM_SERVICE_ACCOUNT ? 'fcm_v1' : (FCM_SERVER_KEY ? 'legacy' : null),
+    serviceAccountValid: FCM_SERVICE_ACCOUNT ? saValid : null,
     registeredDevices: devices.length,
     platforms: devices.map(d => ({ platform: d.platform || 'android', at: Number(d.at || 0) })),
-    setupMissing: pushConfigured() ? '' :
+    setupMissing: (FCM_SERVICE_ACCOUNT && !saValid)
+      ? 'FCM_SERVICE_ACCOUNT is set but is not valid service-account JSON (or base64 of it) with project_id/client_email/private_key — replace it in Vercel Production and redeploy.'
+      : pushConfigured() ? '' :
       'Firebase console → add Android app com.anani.doom → download google-services.json for the app build; Project settings → Service accounts → generate key → set its JSON as FCM_SERVICE_ACCOUNT in Vercel (Production), redeploy.'
   };
 }
+function parseFcmServiceAccount() {
+  if (!FCM_SERVICE_ACCOUNT) return null;
+  try { return JSON.parse(FCM_SERVICE_ACCOUNT); } catch (_e) { /* try base64 */ }
+  try { return JSON.parse(Buffer.from(FCM_SERVICE_ACCOUNT, 'base64').toString('utf8')); }
+  catch (_e) { return null; }
+}
+let fcmTokenCache = { token: '', expiresAt: 0, projectId: '' };
 function base64url(buf) {
   return Buffer.from(buf).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
@@ -6062,25 +8322,32 @@ async function sendPush(title, body, data) {
   const errors = [];
   try {
     if (FCM_SERVICE_ACCOUNT) {
-      let sa;
-      try { sa = JSON.parse(FCM_SERVICE_ACCOUNT); }
-      catch (_e) { return { sent: false, reason: 'fcm_service_account_invalid_json' }; }
+      const sa = parseFcmServiceAccount();
+      if (!sa) return { sent: false, reason: 'fcm_service_account_invalid_json' };
       if (!sa.project_id || !sa.client_email || !sa.private_key) {
         return { sent: false, reason: 'fcm_service_account_incomplete' };
       }
-      const access = await fcmV1AccessToken(sa);
+      let access;
+      if (fcmTokenCache.token && fcmTokenCache.projectId === sa.project_id &&
+          fcmTokenCache.expiresAt > Date.now() + 60000) {
+        access = fcmTokenCache.token;
+      } else {
+        access = await fcmV1AccessToken(sa);
+        fcmTokenCache = { token: access, expiresAt: Date.now() + 55 * 60000, projectId: sa.project_id };
+      }
       for (const d of devices) {
         const r = await httpRequest(
           `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(sa.project_id)}/messages:send`,
           {
             method: 'POST',
             headers: { Authorization: `Bearer ${access}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ message: { token: d.token, notification: note, data: dataStrings } })
+            body: JSON.stringify({ message: { token: d.token, notification: note, data: dataStrings,
+              android: { priority: 'high' } } })
           }, 10000).catch(e => ({ ok: false, status: 0, raw: e.message }));
         if (r.ok) sentCount++;
         else {
           errors.push(`HTTP ${r.status}`);
-          if (/UNREGISTERED|NOT_FOUND|invalid.*token/i.test(r.raw || '')) deadTokens.add(d.token);
+          if (r.status === 404 || /UNREGISTERED|NOT_FOUND|invalid.*token|SENDER_ID_MISMATCH/i.test(r.raw || '')) deadTokens.add(d.token);
         }
       }
     } else {
@@ -6121,6 +8388,26 @@ const APP_MANIFEST_DEFAULTS = {
     changelog: ''
   }
 };
+/* Push for every outcome that needs his tap (approval / login /
+   email approval). Honest no-op until FCM is configured. */
+async function maybePushForOutcome(out) {
+  if (!out) return;
+  try {
+    if (out.needsApproval) {
+      await sendPush('Doom needs approval', `Sign in to ${out.needsApproval.site}?`,
+        { kind: 'approval', site: out.needsApproval.site });
+    } else if (out.needsLogin) {
+      await sendPush('Doom needs you', `Login needed for ${out.needsLogin.site} — tap to enter it.`,
+        { kind: 'login', site: out.needsLogin.site });
+    } else if (out.needsEmailApproval) {
+      await sendPush('Doom needs approval', 'Email ready — tap Allow to send.',
+        { kind: 'email-approval' });
+    } else if (out.codePending) {
+      await sendPush('Doom is waiting', 'Waiting for a verification code — it will finish by itself.',
+        { kind: 'code-pending' });
+    }
+  } catch (_e) { /* push never blocks the answer */ }
+}
 async function loadAppManifest() {
   const doc = await fsGet('doom_chats/app-manifest-owner').catch(() => null);
   let frontend = { ...APP_MANIFEST_DEFAULTS.frontend };
@@ -6145,6 +8432,20 @@ function appManifestPublic(manifest) {
     updatedAt: manifest.updatedAt || 0
   };
 }
+
+/* Test/eval exports (pure helpers; no secrets, no live state). */
+export const __brain = { routeTask, trimHistoryMessages, splitOrder, coordinatorEligible };
+export const __backend312 = {
+  BACKEND_VERSION, routeTask, splitOrder, coordinatorEligible, runCoordinator,
+  subAgentPublic, synthesizeMemory, buildFollowUps, extractDurableFacts,
+  rankMemoryFacts, isSecretFact, runCode, runCodeSandbox, buildPdfBase64,
+  makeFilePayload, jpegDims, stripInlineMd, liveConnectorStatus,
+  telegramHealthCheck, pushConfigured, parseFcmServiceAccount,
+  maybePushForOutcome, deliverJobResult, longJobPublic,
+  normalizeSchedule, createScheduleItem, computeNextRun, nextTimeOfDayEAT,
+  recurrenceLabel, schedulePublic, toggleScheduleItem, applyScheduleEdit,
+  parseScheduleOrder, normalizePermissions
+};
 
 /* ── Handler ── */
 export default async function handler(req, res) {
@@ -6179,6 +8480,8 @@ export default async function handler(req, res) {
       briefing: true,
       workTools: true,
       push: pushConfigured(),
+      pythonSandbox: BROWSER_WORKER_URL ? 'worker-delegated' : 'no-worker',
+      pdfGeez: true, memorySynthesis: true, coordinator: true, scheduledTasks: true,
       providers: { groq: KEY_POOLS.groq.entries.length > 0, gemini: geminiKeysReady().length, openrouter: Boolean(OPENROUTER_KEY), cerebras: KEY_POOLS.cerebras.entries.length > 0 },
       pools: allPoolStats()
     });
@@ -6303,7 +8606,7 @@ export default async function handler(req, res) {
        (chat-list + chat-get) with localStorage as fallback. */
     if (action === 'chat-list') {
       const docs = await fsList('doom_chats', { pageSize: 100 });
-      const chats = docs.filter(d => !['memory-owner', 'schedules-owner', 'push-owner', 'app-manifest-owner', 'google-oauth-owner'].includes(d.id) && !d.id.startsWith('app-bundle-')).map(d => ({ id: d.id, ...d.data }))
+      const chats = docs.filter(d => !['memory-owner', 'schedules-owner', 'push-owner', 'app-manifest-owner', 'google-oauth-owner', 'coordinator-owner'].includes(d.id) && !d.id.startsWith('app-bundle-')).map(d => ({ id: d.id, ...d.data }))
         .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
         .map(c => ({
           chatId: c.id, title: String(c.title || 'New Doom Chat'),
@@ -6351,8 +8654,10 @@ export default async function handler(req, res) {
 
     /* ── agent ── one conversational agent with tools (Doom Chat) ── */
     if (action === 'agent') {
-      if (!KEY_POOLS.groq.entries.length && !GEMINI_KEYS.length && !OPENROUTER_KEY && !KEY_POOLS.cerebras.entries.length) return res.status(500).json({ error: 'No AI provider configured (GROQ_API_KEY, GEMINI_API_KEYS or OPENROUTER_API_KEY)' });
       const message = String(body.message || '').trim().slice(0, 4000);
+      // Deterministic orders (recurring schedule, close) need no model.
+      if (!KEY_POOLS.groq.entries.length && !GEMINI_KEYS.length && !OPENROUTER_KEY && !KEY_POOLS.cerebras.entries.length &&
+          !parseScheduleOrder(message) && !isCloseBrowserOrder(message)) return res.status(500).json({ error: 'No AI provider configured (GROQ_API_KEY, GEMINI_API_KEYS or OPENROUTER_API_KEY)' });
       // v3.7.2 Muse-parity: main-chat photo attachments and the user's
       // SOUL / MEMORY / agent-name edits actually reach the agent
       // (before, photos were shown locally only and SOUL/MEMORY were
@@ -6449,7 +8754,7 @@ export default async function handler(req, res) {
         await Promise.race([autoExtractMemory(message), new Promise(r => setTimeout(r, 1200))]).catch(() => {});
       }
       if (out && out.needsApproval) {
-        await sendPush('Doom needs approval', `Sign in to ${out.needsApproval.site}?`, { kind: 'approval', site: out.needsApproval.site }).catch(() => {});
+        await maybePushForOutcome(out);
       }
       if (out && out.allProvidersBusy) return res.status(503).json({ error: 'all_providers_busy', answer: sanitizeAnswer(out.answer) });
       // v3.9.1: a turn leaving a running long job hands it to the
@@ -6600,7 +8905,7 @@ export default async function handler(req, res) {
         await Promise.race([autoExtractMemory(message), new Promise(r => setTimeout(r, 1200))]).catch(() => {});
       }
       if (out && out.needsApproval) {
-        await sendPush('Doom needs approval', `Sign in to ${out.needsApproval.site}?`, { kind: 'approval', site: out.needsApproval.site }).catch(() => {});
+        await maybePushForOutcome(out);
       }
       if (!jobId && requestId) await storeAgentResult(requestId, shaped);
       if (job) await ensureBackgroundDrive(job).catch(() => {});
@@ -6769,8 +9074,19 @@ export default async function handler(req, res) {
        live status (same checks as health) merged with the stored
        last-error record. Until the doom_connectors rule lands the
        list is live-only (lastCheck 0, lastError ''). */
-    if (action === 'connectors') {
+    if (action === 'connectors' || action === 'connector-status' ||
+        action === 'telegram-status' || action === 'facebook-status' ||
+        action === 'instagram-status' || action === 'whatsapp-status') {
       const list = await listConnectors();
+      const wanted = action === 'connector-status'
+        ? String(body.id || body.connector || '').trim().toLowerCase()
+        : action.replace('-status', '').replace('connectors', '');
+      if (wanted) {
+        const one = list.find(c => c.id === wanted);
+        if (!one) return res.status(404).json({ ok: false, error: 'unknown_connector', id: wanted,
+          known: list.map(c => c.id) });
+        return res.status(200).json({ ok: true, connector: one });
+      }
       return res.status(200).json({ connectors: list });
     }
 
@@ -7153,34 +9469,35 @@ export default async function handler(req, res) {
       const items = [];
       for (const raw of incoming) {
         if (!raw || typeof raw !== 'object') continue;
-        const text = String(raw.text || '').trim().slice(0, 1000);
-        let at = typeof raw.at === 'number' ? raw.at : Date.parse(String(raw.at || ''));
-        if (!text || !Number.isFinite(at)) continue;
         const id = String(raw.id || ('sched_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8))).slice(0, 80);
-        const repeat = ['daily', 'weekly'].includes(String(raw.repeat || '').toLowerCase())
-          ? String(raw.repeat).toLowerCase() : 'none';
-        const kind = ['morning-briefing', 'watch'].includes(String(raw.kind || '').toLowerCase())
-          ? String(raw.kind).toLowerCase() : 'reminder';
         const prev = byId.get(id);
-        const item = { id, text, at, repeat, kind, chatId: String(raw.chatId || '').trim().slice(0, 80) || null, done: false, doneAt: 0 };
+        // Merge over the server copy: app sync must not wipe run
+        // history, permissions, enabled/paused or nextRunAt.
+        const merged = normalizeSchedule({ ...(prev || {}), ...raw, id,
+          history: (prev && prev.history) || raw.history,
+          permissions: raw.permissions || (prev && prev.permissions),
+          enabled: raw.enabled === undefined ? (prev ? prev.enabled : true) : raw.enabled,
+          nextRunAt: raw.nextRunAt || raw.at || (prev && prev.nextRunAt) }, prev);
+        if (!merged.text || !merged.nextRunAt) continue;
         // Re-syncing an already-fired one-off must not re-fire it.
-        if (prev && prev.done && Number(prev.at) === at && repeat === 'none') { item.done = true; item.doneAt = prev.doneAt || 0; }
-        items.push(item);
+        if (prev && prev.done && Number(prev.at) === merged.at && merged.repeat === 'none') {
+          merged.done = true; merged.doneAt = prev.doneAt || 0;
+        }
+        items.push(merged);
       }
       await saveSchedules(items);
-      const pending = items.filter(i => !i.done).length;
+      const pending = items.filter(i => i.enabled && !i.done).length;
       if (pending) await ensureScheduleDrive().catch(() => {});
       else unregisterWorkerCallback('schedules', await driveToken('schedules')).catch(() => {});
       return res.status(200).json({ ok: true, count: items.length, pending });
     }
 
-    /* ── schedule-tick (v3.9.1) — worker callback running due
-       schedules server-side (one per tick, so a tick fits the
-       turn budget), delivering into the item's chat thread. */
+    /* ── schedule-tick — worker callback running due scheduled
+       tasks server-side (one per tick fits the turn budget;
+       earliest due first). Executes via the agent with the task's
+       permissions, delivers to chat + push, records history and
+       computes the next run. Paused (enabled=false) never fires. */
     if (action === 'schedule-tick') {
-      // v3.11.0 watchdog: revive orphaned running jobs every tick,
-      // and keep this callback alive while any job needs watching
-      // even when no schedule is pending.
       const watchdog = await watchdogScan().catch(() => ({ revived: 0, activeRunning: 0 }));
       const state = await loadSchedules();
       const holder = 'sched:' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -7189,12 +9506,14 @@ export default async function handler(req, res) {
       }
       const items = state.items;
       const now = Date.now();
-      const due = items.find(i => !i.done && Number(i.at) <= now);
+      const due = items.filter(i => i.enabled && !i.done && Number(i.nextRunAt || i.at) <= now)
+        .sort((a, b) => Number(a.nextRunAt || a.at) - Number(b.nextRunAt || b.at))[0];
       if (!due) {
-        const pending = items.some(i => !i.done);
+        const pending = items.some(i => i.enabled && !i.done);
         return res.status(200).json({ ok: true, stop: !pending && !watchdog.activeRunning, pending, watchdog });
       }
       await saveSchedules(items, { until: now + DRIVE_LEASE_MS, holder });
+      let ranStatus = 'ok';
       try {
         const history = due.chatId ? await loadChatHistory(due.chatId) : [];
         let answer;
@@ -7202,41 +9521,70 @@ export default async function handler(req, res) {
           const briefing = await buildBriefing();
           answer = sanitizeAnswer('☀️ Morning briefing\n' + briefing.summary);
         } else {
-          // v3.9.5: mark due-now, execute-don't-reschedule.
-          // watch kind: check the topic with search and report
-          // only what is new/relevant, with sources.
-          const instruction = due.kind === 'watch'
-            ? '[Watch task — due NOW. Use the search tool to check this topic and report what is new or changed, with sources. Do NOT schedule it again.]\n' + due.text
-            : '[Scheduled task — due NOW. Execute it now and report the result. Do NOT schedule it again.]\n' + due.text;
-          const out = await runAgent(instruction, history, null, null, null, null, false, null, {}, due.chatId || null);
+          const permNote = '[Permissions for this scheduled task: ' +
+            Object.entries(due.permissions).map(([k, v]) => `${k}=${v ? 'allowed' : 'NOT allowed'}`).join(', ') +
+            '. Never exceed them; if the task needs a denied permission, report that honestly.]\n';
+          const instruction = (due.kind === 'watch'
+            ? '[Watch task — due NOW. Use the search tool to check this topic and report what is new or changed, with sources. Do NOT schedule it again.]\n'
+            : '[Scheduled task — due NOW. Execute it now with your tools and report the result. Do NOT schedule it again.]\n') +
+            permNote + due.text;
+          const collector = { permissions: due.permissions };
+          const out = await runAgent(instruction, history, null, null, null, null, false, null, collector, due.chatId || null);
           answer = sanitizeAnswer((out && out.answer) || 'Done.');
+          if (out && (out.needsLogin || out.needsApproval || out.needsEmailApproval)) {
+            ranStatus = 'waiting_input';
+            await maybePushForOutcome(out);
+          }
         }
-        await sendPush(due.kind === 'morning-briefing' ? 'Doom morning briefing' : 'Doom schedule',
+        await sendPush(due.kind === 'morning-briefing' ? 'Doom morning briefing' : (due.title || 'Doom schedule'),
           clip(answer, 300), { kind: 'schedule', scheduleId: due.id }).catch(() => {});
         await recordChatTurn(due.chatId || 'doom-activity',
           due.chatId ? undefined : 'Doom activity', due.text, answer);
-        if (due.repeat === 'daily' || due.repeat === 'weekly') {
-          const step = due.repeat === 'daily' ? 86400000 : 604800000;
-          do { due.at = Number(due.at) + step; } while (Number(due.at) <= Date.now());
+        due.lastRunAt = Date.now();
+        due.lastStatus = ranStatus;
+        due.lastResult = clip(answer, 500);
+        due.runCount = Number(due.runCount || 0) + 1;
+        due.history = [...(due.history || []),
+          { ranAt: due.lastRunAt, status: ranStatus, result: clip(answer, 500) }].slice(-20);
+        if (scheduleStepMs(due)) {
+          due.nextRunAt = computeNextRun(due, Date.now());
+          due.at = due.nextRunAt;
           due.done = false;
         } else { due.done = true; due.doneAt = Date.now(); }
         due.attempts = 0;
+        due.updatedAt = Date.now();
       } catch (e) {
-        // A failing schedule must not retry forever every tick.
         due.attempts = Number(due.attempts || 0) + 1;
         logErr('schedule-tick', e);
+        due.lastRunAt = Date.now();
+        due.lastStatus = 'failed';
+        due.lastResult = clip(redact(e.message || 'schedule failed'), 300);
+        due.history = [...(due.history || []),
+          { ranAt: due.lastRunAt, status: 'failed', result: due.lastResult }].slice(-20);
         if (due.attempts >= 3) {
-          due.done = true; due.doneAt = Date.now();
+          if (scheduleStepMs(due)) {
+            // Recurring task survives failures: skip to next slot.
+            due.nextRunAt = computeNextRun(due, Date.now());
+            due.at = due.nextRunAt;
+            due.attempts = 0;
+          } else { due.done = true; due.doneAt = Date.now(); }
           await recordChatTurn(due.chatId || 'doom-activity',
             due.chatId ? undefined : 'Doom activity', due.text,
-            '⚠️ Scheduled task failed 3 times and was stopped: ' + clip(due.text, 200)).catch(() => {});
+            '⚠️ Scheduled task failed 3 times: ' + clip(due.text, 200)).catch(() => {});
           await sendPush('Doom schedule failed', clip(due.text, 200), { kind: 'schedule-failed' }).catch(() => {});
+        } else {
+          // Retry on a later tick, not immediately.
+          due.nextRunAt = Date.now() + 5 * 60000;
         }
+        due.updatedAt = Date.now();
       } finally {
         await saveSchedules(items, { until: 0, holder: '' }).catch(() => {});
       }
-      const pending = items.some(i => !i.done);
-      return res.status(200).json({ ok: true, stop: !pending && !watchdog.activeRunning, ran: due.id, pending, watchdog });
+      const pending = items.some(i => i.enabled && !i.done);
+      const ranItem = items.find(i => i.id === due.id);
+      return res.status(200).json({ ok: true, stop: !pending && !watchdog.activeRunning,
+        ran: due.id, status: ranItem ? ranItem.lastStatus : ranStatus,
+        nextRunAt: ranItem && !ranItem.done ? ranItem.nextRunAt : 0, pending, watchdog });
     }
 
 
@@ -7263,35 +9611,78 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: true, cleared: true, count: 0 });
     }
 
+    if (action === 'memory-synthesis') {
+      const facts = await loadMemoryFacts();
+      return res.status(200).json({ ok: true, ...synthesizeMemory(facts) });
+    }
+
+    if (action === 'coordinator-status') {
+      const checkpoint = await loadCoordinatorCheckpoint();
+      return res.status(200).json({ ok: true, coordinator: checkpoint,
+        subAgents: (checkpoint && checkpoint.subAgents) || [] });
+    }
+
     /* ── v3.10.0 briefing ── */
     if (action === 'briefing') {
       return res.status(200).json(await buildBriefing());
     }
 
-    /* ── v3.10.0 schedule-create (kinds: reminder|morning-briefing|watch) ── */
+    /* ── v3.12.0 scheduled tasks CRUD (Muse-style) ── */
     if (action === 'schedule-create') {
-      const text = String(body.text || (body.kind === 'morning-briefing' ? 'Morning briefing' : '')).trim().slice(0, 1000);
-      let at = typeof body.at === 'number' ? body.at : Date.parse(String(body.at || ''));
-      if (!Number.isFinite(at) && Number(body.delayMinutes) > 0) at = Date.now() + Number(body.delayMinutes) * 60000;
-      if (!text || !Number.isFinite(at)) return res.status(400).json({ ok: false, error: 'text and at (ISO/epoch) or delayMinutes are required' });
-      const repeat = ['daily', 'weekly'].includes(String(body.repeat || '').toLowerCase())
-        ? String(body.repeat).toLowerCase()
-        : (String(body.kind || '') === 'morning-briefing' ? 'daily' : 'none');
-      const kind = ['morning-briefing', 'watch'].includes(String(body.kind || '').toLowerCase())
-        ? String(body.kind).toLowerCase() : 'reminder';
+      const made = createScheduleItem({
+        ...body,
+        text: String(body.text || (body.kind === 'morning-briefing' ? 'Morning briefing' : '')),
+        repeat: body.repeat || (String(body.kind || '') === 'morning-briefing' ? 'daily' : 'none')
+      });
+      if (!made.ok) return res.status(400).json({ ok: false, error: made.error, hint: made.hint });
       const state = await loadSchedules();
-      const dupe = state.items.find(i => !i.done && i.text === text && Number(i.at) === at && (i.kind || 'reminder') === kind);
-      if (dupe) return res.status(200).json({ ok: true, schedule: dupe, deduped: true });
-      const item = {
-        id: 'sched_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
-        text, at, repeat, kind,
-        chatId: String(body.chatId || '').trim().slice(0, 80) || null,
-        done: false, doneAt: 0
-      };
-      state.items.push(item);
+      const dupe = state.items.find(i => !i.done && i.text === made.item.text &&
+        Number(i.nextRunAt) === Number(made.item.nextRunAt) && i.repeat === made.item.repeat);
+      if (dupe) return res.status(200).json({ ok: true, schedule: schedulePublic(dupe, true), deduped: true });
+      state.items.push(made.item);
       await saveSchedules(state.items.slice(-50));
       await ensureScheduleDrive().catch(() => {});
-      return res.status(200).json({ ok: true, schedule: item });
+      return res.status(200).json({ ok: true, schedule: schedulePublic(made.item, true) });
+    }
+    if (action === 'schedule-list') {
+      const state = await loadSchedules();
+      const rows = state.items.map(i => schedulePublic(i))
+        .sort((a, b) => (a.done - b.done) || ((a.nextRunAt || Infinity) - (b.nextRunAt || Infinity)));
+      return res.status(200).json({ ok: true, count: rows.length, schedules: rows });
+    }
+    if (action === 'schedule-detail' || action === 'schedule-toggle' ||
+        action === 'schedule-delete' || action === 'schedule-edit') {
+      const id = String(body.id || body.scheduleId || '').trim().slice(0, 80);
+      if (!id) return res.status(400).json({ ok: false, error: 'id is required' });
+      const state = await loadSchedules();
+      const idx = state.items.findIndex(i => i.id === id);
+      if (idx < 0) return res.status(404).json({ ok: false, error: 'schedule_not_found', id });
+      if (action === 'schedule-detail') {
+        return res.status(200).json({ ok: true, schedule: schedulePublic(state.items[idx], true) });
+      }
+      if (action === 'schedule-delete') {
+        state.items.splice(idx, 1);
+        await saveSchedules(state.items);
+        const back = await loadSchedules();
+        const gone = !back.items.some(i => i.id === id);
+        return res.status(200).json({ ok: gone, deleted: id, verified: gone, count: back.items.length });
+      }
+      let updated;
+      if (action === 'schedule-toggle') {
+        updated = toggleScheduleItem(state.items[idx],
+          body.enabled === undefined ? undefined : Boolean(body.enabled));
+      } else {
+        const edited = applyScheduleEdit(state.items[idx], body);
+        if (!edited.ok) return res.status(400).json({ ok: false, error: edited.error });
+        updated = edited.item;
+      }
+      state.items[idx] = updated;
+      await saveSchedules(state.items);
+      if (updated.enabled && !updated.done) await ensureScheduleDrive().catch(() => {});
+      const back = await loadSchedules();
+      const saved = back.items.find(i => i.id === id);
+      return res.status(200).json({ ok: Boolean(saved), verified: Boolean(saved),
+        schedule: saved ? schedulePublic(saved, true) : null });
     }
 
     /* ── v3.10.0 Google connectors ── */
@@ -7309,14 +9700,16 @@ export default async function handler(req, res) {
 
     /* ── v3.10.0 work tools ── */
     if (action === 'run-code') {
-      const out = runCodeSandbox(String(body.language || 'js'), String(body.code || ''));
+      const out = await runCode(String(body.language || 'js'), String(body.code || ''),
+        { timeoutMs: Number(body.timeoutMs) || undefined });
       return res.status(200).json(out);
     }
     if (action === 'make-file') {
       const out = makeFilePayload({
         filename: String(body.filename || ''),
         content: String(body.content ?? ''),
-        kind: String(body.kind || '')
+        kind: String(body.kind || ''),
+        images: Array.isArray(body.images) ? body.images.slice(0, 6) : []
       });
       return res.status(out.ok ? 200 : 400).json(out);
     }
@@ -7324,6 +9717,10 @@ export default async function handler(req, res) {
     /* ── v3.10.0 push ── */
     if (action === 'push-register') {
       const out = await pushRegister(String(body.token || ''), String(body.platform || 'android'));
+      return res.status(out.ok ? 200 : 400).json(out);
+    }
+    if (action === 'push-unregister') {
+      const out = await pushUnregister(String(body.token || ''));
       return res.status(out.ok ? 200 : 400).json(out);
     }
     if (action === 'push-status') {
@@ -7347,7 +9744,7 @@ export default async function handler(req, res) {
         loadSchedules().catch(() => ({ items: [] }))
       ]);
       const chats = chatDocs
-        .filter(d => !['memory-owner', 'schedules-owner', 'push-owner', 'app-manifest-owner'].includes(d.id) && !d.id.startsWith('app-bundle-'))
+        .filter(d => !['memory-owner', 'schedules-owner', 'push-owner', 'app-manifest-owner', 'coordinator-owner'].includes(d.id) && !d.id.startsWith('app-bundle-'))
         .map(d => ({
           chatId: d.id, title: String(d.data.title || ''),
           pinned: Boolean(d.data.pinned), archived: Boolean(d.data.archived),
@@ -7356,7 +9753,7 @@ export default async function handler(req, res) {
         }));
       const jobs = jobDocs.map(d => longJobPublic({ id: d.id, ...d.data }));
       return res.status(200).json({
-        ok: true, exportedAt: Date.now(), version: '3.10.0',
+        ok: true, exportedAt: Date.now(), version: BACKEND_VERSION,
         note: 'Backup excludes vault logins, push tokens and all keys by design.',
         chats, memory: facts, schedules: sched.items || [], jobs
       });
@@ -7369,7 +9766,7 @@ export default async function handler(req, res) {
       const docs = await fsList('doom_chats', { pageSize: 100 });
       const hits = [];
       for (const d of docs) {
-        if (['memory-owner', 'schedules-owner', 'push-owner', 'app-manifest-owner'].includes(d.id) || d.id.startsWith('app-bundle-')) continue;
+        if (['memory-owner', 'schedules-owner', 'push-owner', 'app-manifest-owner', 'coordinator-owner'].includes(d.id) || d.id.startsWith('app-bundle-')) continue;
         const messages = Array.isArray(d.data.messages) ? d.data.messages : [];
         messages.forEach((m, idx) => {
           const content = String((m && m.content) || '');
@@ -7492,7 +9889,7 @@ export default async function handler(req, res) {
       return res.status(200).json(out);
     }
 
-    return res.status(400).json({ error: `Unknown action: ${action || '(none)'}. Use ?action=health|chat|agent|agent-progress|gmail-unread|gmail-code|gmail-search|gmail-send|browser|browser-start|browser-status|browser-list|browser-code|browser-takeover|browser-input|browser-screenshot|browser-handback|browser-stop|vault-save|vault-list|vault-forget|vault-permission|search|job-create|job-list|job-status|job-cancel|job-pause|job-resume|job-login|job-file|chat-list|chat-get|chat-meta|chat-delete|connectors|direct|drive-tick|schedule-sync|schedule-tick|schedule-create|memory-list|memory-save|memory-delete|memory-clear|briefing|calendar-list|drive-search|gmail-health|run-code|make-file|push-register|push-status|push-test|export|backup|chat-search|error-log|app-manifest|app-manifest-set|app-bundle-publish|app-bundle` });
+    return res.status(400).json({ error: `Unknown action: ${action || '(none)'}. Use ?action=health|chat|agent|agent-progress|gmail-unread|gmail-code|gmail-search|gmail-send|browser|browser-start|browser-status|browser-list|browser-code|browser-takeover|browser-input|browser-screenshot|browser-handback|browser-stop|vault-save|vault-list|vault-forget|vault-permission|search|job-create|job-list|job-status|job-cancel|job-pause|job-resume|job-login|job-file|chat-list|chat-get|chat-meta|chat-delete|connectors|direct|drive-tick|schedule-sync|schedule-tick|schedule-create|schedule-list|schedule-detail|schedule-toggle|schedule-delete|schedule-edit|memory-list|memory-save|memory-delete|memory-clear|memory-synthesis|briefing|calendar-list|drive-search|gmail-health|run-code|make-file|push-register|push-unregister|push-status|push-test|connector-status|telegram-status|facebook-status|instagram-status|whatsapp-status|coordinator-status|export|backup|chat-search|error-log|app-manifest|app-manifest-set|app-bundle-publish|app-bundle` });
   } catch (e) {
     logErr(action || 'handler', e);
     const msg = e.message || 'Internal error';
