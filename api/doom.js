@@ -3079,6 +3079,14 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
   // v3.9.2 DETERMINISTIC close/stop: execute + verify in code, the
   // model never gets to claim "closed" on words alone (live
   // 12 Dec: Doom said ብሮውሰሩ ተዘግቷል without closing anything).
+  // v3.9.2 DETERMINISTIC save-memory/idea/goal: execute + verify.
+  const saveMatch = !resumeJob && String(message || '').trim().match(/^(?:remember(?: this)?(?: idea| goal)?|save (?:this )?(?:memory|idea|goal)|አስታውስ|ማስታወሻ\s*ያዝ)\s*[:\-]?\s+(.+)$/i);
+  if (saveMatch) {
+    const topic = /idea/i.test(message) ? 'idea' : /goal/i.test(message) ? 'goal' : 'general';
+    const out = await saveMemoryFact(saveMatch[1], topic);
+    const am = /[\u1200-\u137F]/.test(message);
+    return { answer: out.ok ? (am ? 'ተቀምጧል — ተረጋግጧል።' : 'Saved — verified.') : 'Could not save that — please try again.', toolCalls: ['save_memory'], browserJob: null, needsLogin: null, savedMemory: out };
+  }
   if (!resumeJob && isCloseBrowserOrder(message)) {
     const out = await closeActiveBrowser();
     const am = /[\u1200-\u137F]/.test(message);
@@ -3889,6 +3897,25 @@ async function loadSchedules() {
    Cancels every active long job + browser task, closes worker
    pages, unregisters background drivers, then re-reads state and
    only reports closed when nothing active remains. */
+async function saveMemoryFact(fact, topic) {
+  const f = String(fact || '').trim().slice(0, 300);
+  const t = String(topic || 'general').trim().toLowerCase().slice(0, 40) || 'general';
+  if (!f) return { error: 'fact_required' };
+  if (/password|verification code|api[_ ]?key|token|secret/i.test(f)) return { error: 'refused_secret' };
+  const doc = await fsGet('doom_chats/memory-owner').catch(() => null);
+  let facts = [];
+  try { facts = JSON.parse((doc && doc.factsJson) || '[]'); } catch (_e) { facts = []; }
+  if (!Array.isArray(facts)) facts = [];
+  facts = facts.filter(x => x && x.topic !== t);
+  facts.unshift({ topic: t, fact: f, at: Date.now() });
+  facts = facts.slice(0, 60);
+  await fsPatch('doom_chats/memory-owner', { factsJson: JSON.stringify(facts), updatedAt: Date.now() });
+  // Verify by reading back — never claim saved on words alone.
+  const back = await fsGet('doom_chats/memory-owner').catch(() => null);
+  let verified = false;
+  try { verified = JSON.parse((back && back.factsJson) || '[]').some(x => x && x.fact === f); } catch (_e) {}
+  return { ok: verified, saved: f, topic: t, verified };
+}
 async function closeActiveBrowser() {
   const closed = [];
   let jobs = [];
