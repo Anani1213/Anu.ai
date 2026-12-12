@@ -1,5 +1,5 @@
 /* ============================================================
-   Doom v3.10.0 — Ananya's personal AI, built on the Anu Council
+   Doom v3.10.1 — Ananya's personal AI, built on the Anu Council
    Vercel serverless, Node 20+, ESM, native fetch only.
    NO npm packages. maxDuration 60.
 
@@ -1562,9 +1562,9 @@ TOOLS — use them when he asks for an ACTION, not for plain questions:
   Call it only after check_login confirmed no saved login for the site.
 - read_gmail: unread mail (kind 'unread'), a verification code for a site
   (kind 'code', site), or search mail (kind 'search', query).
-- send_email: ONLY after he confirmed in a LATER message. The first time
-  he asks, reply with the draft (To, Subject, body) and ask "Shall I send
-  this?" — then wait. Call send_email only when he says yes / እሽ after that.
+- send_email: call it with the complete draft (To, Subject, body). The
+  dashboard shows an approval card with those exact fields and sends only
+  if he taps Allow. Never claim it was sent before the tool returns ok.
 - check_login / list_logins: check saved logins (sites + emails only).
 - run_code: sandboxed JS, no network/files. make_file: downloadable
   file (pdf included). get_briefing: pending jobs/schedules/mail.
@@ -1699,7 +1699,7 @@ const AGENT_TOOLS = [
     type: 'function',
     function: {
       name: 'send_email',
-      description: 'Send an email. ONLY call this after the user confirmed in a later message, after you showed the draft and asked. Never call it in the same turn you first draft the email.',
+      description: 'Draft an email for approval. Call with complete to, subject and body; the dashboard approval card shows them and sends only after the user taps Allow.',
       parameters: {
         type: 'object',
         properties: {
@@ -2243,7 +2243,8 @@ async function agentToolCall(name, args, ctx) {
     const text = String((args && args.body) || '').trim();
     if (!to || !subject || !text) return { error: 'missing_fields', hint: 'to, subject and body are all required.' };
     if (!emailConfirmed(ctx.history, to)) {
-      return { error: 'not_confirmed', hint: 'The user has not confirmed this email yet. Show the draft (To, Subject, body) and ask "Shall I send this?" — then wait for their yes.' };
+      ctx.needsEmailApproval = { to, subject, body: text };
+      return { error: 'needs_email_approval', needsEmailApproval: ctx.needsEmailApproval, hint: 'The dashboard approval card shows To, Subject and Message. Stop here; it sends only if he taps Allow.' };
     }
     if (!gmailConfigured()) return { error: 'gmail_not_configured' };
     prog('sending_email'); // v3.3
@@ -3585,7 +3586,7 @@ async function getAgentProgress(requestId) {
    new turn with a fresh id) and allProvidersBusy must never be
    cached (it would keep answering "busy" forever). */
 function isCacheableAgentResult(out) {
-  return !!(out && !out.needsApproval && !out.needsLogin && !out.allProvidersBusy);
+  return !!(out && !out.needsApproval && !out.needsEmailApproval && !out.needsLogin && !out.allProvidersBusy);
 }
 async function storeAgentResult(requestId, out) {
   if (!requestId || !isCacheableAgentResult(out)) return;
@@ -4080,6 +4081,10 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
         const na = ctx.needsApproval || result.needsApproval;
         return { answer: needsApprovalAnswer(na.site, message), toolCalls, browserJob, needsLogin: null, needsApproval: { site: normSite(na.site) } };
       }
+      if (ctx.needsEmailApproval || (result && result.needsEmailApproval)) {
+        const draft = ctx.needsEmailApproval || result.needsEmailApproval;
+        return { answer: /[\u1200-\u137F]/.test(message) ? 'Email ዝግጁ ነው — card ላይ አይተህ Allow ንካ።' : 'Email ready — check the card and tap Allow to send.', toolCalls, browserJob, needsLogin: null, needsEmailApproval: draft };
+      }
       messages.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(result) });
     }
     // v3.5.2 (6 Dec 2026): ONE browser_step per turn. A second slow step
@@ -4279,6 +4284,7 @@ function directShape(o) {
     files,
     needsLogin: o.needsLogin || null,
     needsApproval: o.needsApproval || null,
+    needsEmailApproval: o.needsEmailApproval || null,
     codePending: o.codePending || null,
     browserJob: o.browserJob || null,
     sources: Array.isArray(o.sources) ? o.sources : []
@@ -5448,7 +5454,7 @@ async function saveAppManifest(manifest) {
 function appManifestPublic(manifest) {
   return {
     ok: true,
-    backendVersion: '3.10.0',
+    backendVersion: '3.10.1',
     frontend: manifest.frontend,
     apk: manifest.apk,
     updatedAt: manifest.updatedAt || 0
@@ -5474,7 +5480,7 @@ export default async function handler(req, res) {
     return res.status(200).json({
       ok: true,
       agent: 'doom',
-      version: '3.10.0',
+      version: '3.10.1',
       background: true,
       keySet: Boolean(COUNCIL_KEY),
       gmail: gmailConfigured(),
@@ -5854,6 +5860,7 @@ export default async function handler(req, res) {
         job,
         needsLogin: out && out.needsLogin,
         needsApproval: out && out.needsApproval,
+        needsEmailApproval: out && out.needsEmailApproval,
         codePending: out && out.codePending,
         browserJob: out && out.browserJob,
         files: (out && out.files) || [],
