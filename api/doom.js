@@ -1,5 +1,5 @@
 /* ============================================================
-   Doom v3.9.5 — Ananya's personal AI, built on the Anu Council
+   Doom v3.9.6 — Ananya's personal AI, built on the Anu Council
    Vercel serverless, Node 20+, ESM, native fetch only.
    NO npm packages. maxDuration 60.
 
@@ -3113,13 +3113,7 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
     return { answer: out.ok ? (am ? 'ተቀምጧል — ተረጋግጧል።' : 'Saved — verified.') : 'Could not save that — please try again.', toolCalls: ['save_memory'], browserJob: null, needsLogin: null, savedMemory: out };
   }
   if (!resumeJob && isCloseBrowserOrder(message)) {
-    const out = await closeActiveBrowser();
-    const am = /[\u1200-\u137F]/.test(message);
-    const answer = out.noneOpen
-      ? (am ? 'ክፍት ብሮውሰር አልነበረም — ምንም አልዘጋሁም።' : 'No browser was open — nothing to close.')
-      : out.verified
-        ? (am ? 'ብሮውሰሩ ተዘግቷል — ተረጋግጧል።' : 'Browser closed — verified.')
-        : (am ? 'ብሮውሰሩን ለመዝጋት ሞክሬአለሁ ግን አልተረጋገጠም።' : 'I tried to close the browser but could not verify it closed.');
+    const { answer, out } = await closeOrderResult(message);
     return { answer, toolCalls: ['close_browser'], browserJob: null, needsLogin: null, closedBrowser: out };
   }
   if (!resumeJob && /gemini|ጄሚኒ|ጄሚናይ/i.test(message)) {
@@ -3996,6 +3990,24 @@ function isCloseBrowserOrder(message) {
   if (!m || m.length > 80) return false;
   return /(close|stop|shut)\s+(the\s+)?(browser|work|job|task)|browser\s+(close|stop)|ብሮውሰር.*ዝጋ|ዝጋ.*ብሮውሰር|ብሮውሰሩን\s*ዝጋ|ዝጋው|ስራውን\s*አቁም|^(stop|አቁም|ቁም|በቃ\s*አቁም|close it|ዝጋ)[.!።\s]*$/i.test(m);
 }
+
+/* v3.9.6: ONE deterministic close result for every entry point.
+   The agent/direct handlers wrap the user's message with memory
+   facts before runAgent, which made the raw order longer than
+   isCloseBrowserOrder's 80-char guard — the deterministic path
+   never fired and the model paraphrased the verified result
+   (live 12 Dec: repeat close claimed a browser had been open).
+   Handlers now check the RAW message first. */
+async function closeOrderResult(message) {
+  const out = await closeActiveBrowser();
+  const am = /[\u1200-\u137F]/.test(message);
+  const answer = out.noneOpen
+    ? (am ? 'ክፍት ብሮውሰር አልነበረም — ምንም አልዘጋሁም።' : 'No browser was open — nothing to close.')
+    : out.verified
+      ? (am ? 'ብሮውሰሩ ተዘግቷል — ተረጋግጧል።' : 'Browser closed — verified.')
+      : (am ? 'ብሮውሰሩን ለመዝጋት ሞክሬአለሁ ግን አልተረጋገጠም።' : 'I tried to close the browser but could not verify it closed.');
+  return { answer, out };
+}
 async function saveSchedules(items, lease) {
   const patch = { schedulesJson: JSON.stringify(items), updatedAt: Date.now() };
   if (lease) { patch.driveLeaseUntil = lease.until; patch.driveLeaseHolder = lease.holder; }
@@ -4021,7 +4033,7 @@ export default async function handler(req, res) {
     return res.status(200).json({
       ok: true,
       agent: 'doom',
-      version: '3.9.5',
+      version: '3.9.6',
       background: true,
       keySet: Boolean(COUNCIL_KEY),
       gmail: gmailConfigured(),
@@ -4155,6 +4167,18 @@ export default async function handler(req, res) {
       // turn is recorded below (resume turns excluded — the message
       // is synthetic and the job log already records progress).
       const agentChatId = String(body.chatId || body.chat || '').trim().slice(0, 80);
+      // v3.9.6: deterministic close on the RAW message, before the
+      // memory/context wrapping below hides it from the guard.
+      if (!(body.resumeLongJob && body.resumeLongJob.jobId) && isCloseBrowserOrder(message)) {
+        const { answer, out } = await closeOrderResult(message);
+        const shaped = { answer, toolCalls: ['close_browser'], browserJob: null, needsLogin: null, closedBrowser: out };
+        if (agentChatId) await Promise.race([
+          recordChatTurn(agentChatId, body.chatTitle, message, answer),
+          new Promise(r => setTimeout(r, 1500))
+        ]).catch(() => {});
+        if (requestId) await storeAgentResult(requestId, shaped).catch(() => {});
+        return res.status(200).json(shaped);
+      }
       let agentHistory = Array.isArray(body.history) ? body.history : [];
       if (agentChatId && !agentHistory.length) agentHistory = await loadChatHistory(agentChatId);
       let effectiveMessage = message || 'Look at the attached photo and answer about it.';
@@ -4270,6 +4294,17 @@ export default async function handler(req, res) {
         if (stored) return res.status(200).json(stored);
       }
       const agentChatId = String(body.chatId || body.chat || '').trim().slice(0, 80);
+      // v3.9.6: deterministic close on the RAW message (see agent).
+      if (!jobId && isCloseBrowserOrder(message)) {
+        const { answer, out } = await closeOrderResult(message);
+        const shaped = { ...directShape({ answer, toolCalls: ['close_browser'], jobId: null, done: true, job: null }), closedBrowser: out };
+        if (agentChatId) await Promise.race([
+          recordChatTurn(agentChatId, body.chatTitle, message, answer),
+          new Promise(r => setTimeout(r, 1500))
+        ]).catch(() => {});
+        if (requestId) await storeAgentResult(requestId, shaped).catch(() => {});
+        return res.status(200).json(shaped);
+      }
       let agentHistory = Array.isArray(body.history) ? body.history : [];
       if (agentChatId && !agentHistory.length) agentHistory = await loadChatHistory(agentChatId);
       // A photo rides along: Gemini vision reads it (transcribe
