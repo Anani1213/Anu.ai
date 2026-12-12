@@ -117,7 +117,7 @@ import { existsSync } from 'node:fs';
 import { gunzipSync, deflateSync } from 'node:zlib';
 
 export const config = { maxDuration: 60 };
-const BACKEND_VERSION = '3.12.1'; // v3.12.0 brain routing/eval, python delegation, Ge'ez PDF, memory synthesis, connector status, push completeness
+const BACKEND_VERSION = '3.12.2'; // v3.12.2 lockout recovery: public OTA manifest/bundle read + key-check // v3.12.0 brain routing/eval, python delegation, Ge'ez PDF, memory synthesis, connector status, push completeness
 
 /* ── Env ── */
 const GROQ_KEY = (process.env.GROQ_API_KEY || '').trim();
@@ -8602,7 +8602,11 @@ export default async function handler(req, res) {
     if (!given || !timingSafeEq(given, expected)) {
       return res.status(401).json({ ok: false, stop: true, error: 'bad drive token' });
     }
-  } else if (!isOwner) {
+  } else if (!isOwner && action !== 'app-manifest' && action !== 'app-bundle') {
+    // v3.12.2: OTA manifest + bundle are public READ (frontend code and
+    // version numbers only, no secrets) so a locked-out phone can still
+    // update itself. Publishing (app-bundle-publish / app-manifest-set)
+    // stays owner-only below.
     return res.status(401).json({ error: 'Wrong or missing owner key.' });
   }
 
@@ -9843,6 +9847,12 @@ export default async function handler(req, res) {
       });
     }
 
+
+    /* ── v3.12.2 key-check: owner-authenticated, proves a typed key
+       is correct BEFORE the phone saves it over the Keystore copy ── */
+    if (action === 'key-check') {
+      return res.status(200).json({ ok: true, owner: true });
+    }
 
     /* ── v3.10.0 app update / OTA ── */
     if (action === 'app-manifest') {
