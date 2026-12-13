@@ -22,6 +22,10 @@
 //                FIREBASE_API_KEY (appended as ?key= to Firestore REST calls),
 //                TELEGRAM_WEBHOOK_SECRET (checked against
 //                X-Telegram-Bot-Api-Secret-Token), ANU_DEBUG=1
+// Emergency dead-man switch (13 Dec 2026, owner pre-authorized): after
+// 7 days with no owner Telegram activity, Anu activates by itself — no
+// approval card — sets a black bot profile photo, and tells anyone who
+// writes that Ananya is missing, saying only good things about him.
 // START/STOP (29 Nov 2026): mode lives in Firestore bot_settings/global.
 //                STOP = Anu still reads every message, learns from it and
 //                drafts a reply for Ananya — but NEVER replies to a
@@ -76,6 +80,323 @@ const DEBUG = process.env.ANU_DEBUG === '1';
 // (e.g. free-tier read quota exhausted, 13 Dec 2026). Remove the env
 // var to hand control back to START/STOP.
 const FORCE_PAUSED = process.env.ANU_FORCE_PAUSED === '1';
+// Owner pre-authorized emergency mode. ARMED_AT is the fallback last-seen
+// time until the owner next interacts with Anu/Telegram, so deploying this
+// code can never trigger emergency mode immediately.
+const EMERGENCY_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
+const EMERGENCY_ARMED_AT = Date.parse('2026-12-13T18:28:00.000Z');
+const EMERGENCY_REPLY_AMHARIC = 'ሰላም፣ እኔ Anu ነኝ፣ የአናንያ ረዳት። አናንያ ለ7 ቀናት አልተገኘም፤ እኛም እየፈለግነው ነው። ስለ እሱ የምታውቁት ነገር ካለ እባክዎ ንገሩን። አናንያ ጠንካራ፣ ፈጣሪ እና ለሰዎች የሚረዳ ሰው ነው።';
+const EMERGENCY_REPLY_ENGLISH = "Hello, I am Anu, Ananya's assistant. Ananya has not been found for 7 days, and we are looking for him. If you know anything about him, please tell us. Ananya is strong, creative, and helpful to people.";
+const EMERGENCY_PROFILE_JPEG_BASE64 =
+  '/9j//gAQTGF2YzYyLjI4LjEwMgD/2wBDAAgICAkICQsLCwsLCw0MDQ0NDQ0NDQ0NDQ0ODg4REREODg4NDQ4OEBARERITEhERERET' +
+  'ExQUFBgYFxccHB0iIin/xACZAAEAAQUBAQAAAAAAAAAAAAAABAUDAQIGBwgBAQEBAQEBAQAAAAAAAAAAAAABAgMEBQYQAAICAQIE' +
+  'AwUGBAQFBAMBAQABAgMEEQUhEgYxQVFhE3EiBzJCgRSRUqEjFbFiM8FyQyTRklOCY7KiFvE0c+HwEQEBAQEBAAIBBAMAAwEBAAAA' +
+  'AQIRAwQSITFBBWETgfCxoTJxFP/AABEIAoACgAMBEgACEgADEgD/2gAMAwEAAhEDEQA/APn8BBAFRUAVFQBUVAFRUAVFQBUVAFRU' +
+  'AVFQBUVAFRUAVFQBUVAFRUAVFQBUVAFRUAVFQBUVAFRUAVFQBUVAFRUAVFQBUVAFRUAVFQBUVAFRUAVFQBUVAFRUAVFQBUVAFRUA' +
+  'VFQBUVAFRUAVFQBUVAFRUAVFQBUVAFRUAVFQBUVAFRUAVFQBUVAFRUAVFQBUVAFRUAVFQBUVAFRUAVFQBUVAFRUAVFQBUVAFRUAV' +
+  'FQBUVAFRUAVFQBUVAFRUAVFQBUVAFRUAVFQBUVAFRUAVFQBUVAFRUAVFQBUVAFRUAVFQBUVAFRUAVFQBUVAFRUAVFQBUVAFRUAVF' +
+  'QBUVAFRUAVFQBUVAFRUAVFQBUVAFRUAVFQBUVAFRUAVFQBUVAFRUAVFQBUVAFRUAVFQBUVAFRUAVFQBUVAFRUAVFQBUVAFRUAVFQ' +
+  'BUVAFRUAVFQBUVAFRUAVFQBUVAFRUAVFQBUVAFRUAVFQBUVAFRUAVFQBUVAFRUAVFQBUVAFRUAVFQBUVAFRUAVFQBUVAFRUAVFQB' +
+  'UVAFRUAVFQBUVAFRUAVFQBUVAFRUAVFQBUVAFRUAVFQBUVAFRUAVFQBUVAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' +
+  'AAAAAAAAAAAAAAAAAAAAAAAKttGAtxunT9r2cpQXm4rXQAKSb2QlCTi0002nr6MANAAAvU0TyJ8kFrLRvT3ABZMtaPQAMAAAAAAA' +
+  'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' +
+  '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' +
+  'GQBRUduhrOUvJF3AWkJPzYAT5LWL9w11TAopE48y0LunFgBTktXoTY1aTb8+wFFTxIqNPvL0Y8sIr0CqNkYQRRv3Il93L8MfqfD3' +
+  'ABrZF5FnKvpRs5fh6NfH/MIqodaUcxLyIHNLm5teLCCqrlZijrGvu+78iloIrchxZukGaSO2YwkX4xL1i1mZerOFvlJCResWuUw9' +
+  'mcLKiSeU31z68sw9080blJDgdOufXi+j23zRWi84nTrHXz7l6tYR9C60dOs9eH6vRcrLRvobTry2OtytGzNI4N2L2Lb7K1Pw7Mjl' +
+  'HMXrZfFNLxkWSoAZANSBukGekjrMsaF1IM2szL0Zy0SL6iXrHXOZevOFrQv8prrHXn+j2f41nlL/ACm+sdeX6PX/AI0dxL7idOuf' +
+  'XiuHrvmjNF9wOnWevBcvXrzRWi5JHTrMfPuXfeWabuR6Pt/QstHRmPJW9RIynxiRW2zfUcK1UvkdTjJdn3NqZ88NPI0jIukeNjhL' +
+  'll28CoiL5koDSS5kzZgQUprRl+2PxAQW4I30AgkV/SYh2KA1uWsPcbT4xYEVABBBgAQAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAA' +
+  'AAAAAAAAAABRQEVFARUUBFRQEVFARUUBFRQEVFARUUBFRQEVFARUUBFRQEVFAQAAAAAAAAAAZAFFdxYpUR04lKoyZ0PhxXkAFeRp' +
+  'VYrIqS8QKIE1yzkvU2uf8aQAb0pymiXTXyR9WUUX2AKizbY4rSPGTLiSi9fEgog1Qblq+67kyySri5gVFN3C3VqC7Li/eQJyc5OT' +
+  '8SDRGEZRkdIsbo2RErrI3mN4ouRRms2uuMu2IuQRdgiWsWu3nl6fLK4qubsTqYEtcrW8+PX1vjeX25/pA9m14HRRxo2x+I6fZ5vu' +
+  '+X/hs/Z+v8/47Hpj8/053lKpfhSr4rij1deebfkfo+58r+O14/p+YpDgSHE9UrlNPzuvN7tefP2QXEkSid+ucr5GsPbvCE0XZI7S' +
+  'sSvk6y9PpniM0bSR1iR8/UddxZNmjoy8ddLGpskaRzjpIJFxIiVcx1zllIuxiS1m1vOXoxgjEvxiS1i1MYe3z84xGJJjAWudrOPN' +
+  '7cea0olSow5W+i8zfXn1twnm+18b+P17f/inKDZ0kcOqtcOL9Tt9nm+7488br9n7HH8ZjGf7c/7HT6iqXVHrleeb6/H3w5+r7/yP' +
+  'izKi2IuWrQ9crnK/M+mOPT754p80XJneVmPi+mXf1iK0bSR1iR83UddxYZlmyPFpvUbUz5J+8slVxEzIXZm8JK2C18AINKptcJfc' +
+  'X2kzQyMgCCPavEvtKS0ZAEHUNaT09SiCUlwQ10XuADDIs7m+C4EEFl92YADAAgAAAAAAAAAAAAAqKAiooCKigIqKAiooCKigIqKA' +
+  'iooCKigIqKAiooCKigIqKAggAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAqAAoAAAAAAAyYAqMgCis7dLmhKPk9SLt8+W3TzQFRPlT' +
+  'z5HouJKXco11GQBUZMAFZbNJzVcXJ9kEFQNwt0Sr+9lNtsds3J+IQitABYRugjI65Mr0Sq2bNm0YVGZZDkryJ8lSfeXqYq2PVhnO' +
+  'kKJcnXOix1zTjKPBp+Byq6e/zZ89L0BWcaV9LyPFVqF2NaZdjhprT73w+fj/AEz8TUnP9KzBcDSqa0PPVr9P4/8AxP8ATn4ekuZ/' +
+  'r/wvrh4agkqV31mbnK0h34MLdXXwfl4EvXQ6TTk+L8v+Pzfzl9m2fu5i6qVbaa0Kxk8tnc9c045r8L7+GvP9Y/QfMxjXf+/ZzM0S' +
+  'b6+Xij2RjFfi/WPX8ry+tqnSRtI9ESPjbjXpFhhnQeSrf1EEESLF2JmJmpXfEawvIuVw5jNZ09WY6+OPtVyCb7FTxYwhx8Tna5br' +
+  '0eWbrkk6+58Hyxmy3/vyv42DppKz8ioxlqjOtONd/g/x11zW/wCq+/5az9Zxvw00S0XkYLayuPPPnOSNhhtIdOdGNbkiHeW75anT' +
+  'FXMfL+Z/3/ty+XuVRru7NbnxZ6smX5n5H6ufyNflEmazZ1ix8/1Y9asyKjTtOZk3Tprr1shX7Vx8eX0NxY8u3LevypDE4yg2pJpr' +
+  'unwaNRXLbOqtA0ONKuVT5JejLQEFUZapnzR08UVEF0yUQYAAWpw1kpFxlEFq56QZbyH8KQAQwQQAAGABAAAAAAAAAAABAAAAAAAA' +
+  'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABQAAAAAAAM9wAyk29EVjExPZ6Tn9XgvIKou4uIqFz' +
+  'S+t/sSgoNtDBBQCCgP4Vqym33OyWn2V+5BRZy8h2cPAhTlzMyqo1BBQAFF6qfs5xktPhaa17cPMtkHXLD1j8fkdTdO0zshGdu15V' +
+  'esa46N1Sa46LyKx8psCXsM7Lk4yrnpXyd9dPFr7yVXeVzlUH5h7S8Pca8yuHLTk1V8dPtpcfvPX+rdmhvm0XY6SVsFz0v+6Pgvec' +
+  'rG7Hu89fl58afMkGaW1241s6rouFkG1KL4NNHC5dLH2vPbxefqn1W6GlmPbj003SXwXpuD89Dy6jtrL9D4e/OPleftz91TruKVCz' +
+  'Q8ly7WP13h8rnPy/Peftx0CvKRG489y7cfsc/LnP1fm8/JVay4pMrtTh9Xo4/Qenyn5/fyexfttKdOepzmXaZer5HyO/u+P6evWL' +
+  'bNSNORcxvMY+R69eP12tyZbkzUajz+l647rVmrKrnWLWUaoK3K5yr8WaRZzrVj14rniptc3EsxZxsbsfT8fT6vNjSq12kCMjzay6' +
+  '2P0Hh8nj5WPTivQv9Skxt0PJcPRx+s8fmX8fl+fx8jivK8o3tjyfR6vq/XZ+Y/Mf/wBSrTvKLK31PNMvT9X6L1+VH5nfyf7SbryJ' +
+  'RVZmXRpqXNKWvD3GM5ejOXr+T8n8/q+H6+/5R5y1LclLn5NG5a6aLi2/JDMbkPXfXk9NqpsWBLdN1xsdLVOalP8A0rueodC7DZtl' +
+  'c8zIhy3XLSuL7wh6+rNSNyOHtr8uO9dUTcrLNmv3Xc4Lkm5LFxdV5d2vyOg6/wAF5Oye1hyx9jZztdubXX9xI056056eHZWTbl2u' +
+  '21pzl3aWmpG1ClrFrUAZAAQbQk4vgaBRFTjJTWqINdjgwAnjXmWqAgGNSgNZxU1o/uMgQU6cXB6MmWQ516kAQDLTT0YEGAAAAAAA' +
+  'AAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFQAFAAAKhh4vO+eXZdvUKC9hYv' +
+  '+5Nf6V/mVIAMtmAAGQKgR7reRaLuBUYvt0+FP3kHjrxKjQt2fDB+pYtnzPTwQQFoAVGTAFGQQUABUdH071JndOZSuxpvklwtqf0z' +
+  'j7vM50itysvpjbPmD0/uEI+0ueLbLvGxcE/efNGvgZqusrHX0X1f01h73gTzseMfbwjzQsr/AN1eT8y98t897h0/7Gx80sex1/8A' +
+  'g+39TLT0Z04yuW6n2T8P0dt1un8TGaU+HhPvr+R6jvG2x3DaszDXHmrk4/6lxRzsdOPbndebOnytGZblVbXKyLjL+FJxm9H8LT04' +
+  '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';
 
 // Public URL Telegram should deliver updates to. Explicit env wins, then the
 // app URL, then the known production deployment. Used by /webhook set so the
@@ -453,7 +774,7 @@ let botStateCache = null; // { state, at }
 const BOT_STATE_CACHE_MS = 20000;
 
 async function getBotState(opts = {}) {
-  const fallback = { paused: false, mode: 'auto', pausedAt: 0, pausedSince: 0, pauseReason: '', changedBy: '', changedAt: 0 };
+  const fallback = { paused: false, mode: 'auto', pausedAt: 0, pausedSince: 0, pauseReason: '', changedBy: '', changedAt: 0, ownerLastSeenAt: 0, emergencyMode: false, emergencyActivatedAt: 0, emergencyPreviousPaused: true, emergencyProfileSet: false };
   if (FORCE_PAUSED) {
     return { ...fallback, paused: true, mode: 'paused', changedBy: 'kill-switch' };
   }
@@ -474,7 +795,12 @@ async function getBotState(opts = {}) {
       pausedSince: Number(doc.pausedSince || doc.pausedAt) || 0,
       pauseReason: typeof doc.pauseReason === 'string' ? doc.pauseReason : '',
       changedBy: typeof doc.changedBy === 'string' ? doc.changedBy : '',
-      changedAt: Number(doc.changedAt) || 0
+      changedAt: Number(doc.changedAt) || 0,
+      ownerLastSeenAt: Number(doc.ownerLastSeenAt) || 0,
+      emergencyMode: doc.emergencyMode === true,
+      emergencyActivatedAt: Number(doc.emergencyActivatedAt) || 0,
+      emergencyPreviousPaused: doc.emergencyPreviousPaused !== false,
+      emergencyProfileSet: doc.emergencyProfileSet === true
     };
     botStateCache = { state, at: Date.now() };
     return state;
@@ -493,6 +819,7 @@ async function getPaused() {
 }
 
 async function setPaused(paused, opts = {}) {
+  const current = await getBotState({ fresh: true });
   const now = Date.now();
   const data = {
     paused: Boolean(paused),
@@ -511,6 +838,7 @@ async function setPaused(paused, opts = {}) {
   }
   await fsPatch('bot_settings/global', data);
   const state = {
+    ...current,
     paused: Boolean(paused),
     mode: data.mode,
     pausedAt: data.pausedAt,
@@ -521,6 +849,97 @@ async function setPaused(paused, opts = {}) {
   };
   botStateCache = { state, at: Date.now() };
   return state;
+}
+
+async function setEmergencyProfilePhoto() {
+  const bytes = Buffer.from(EMERGENCY_PROFILE_JPEG_BASE64, 'base64');
+  const form = new FormData();
+  form.append('photo', JSON.stringify({ type: 'static', photo: 'attach://black_profile' }));
+  form.append('black_profile', new Blob([bytes], { type: 'image/jpeg' }), 'doom-black-profile.jpg');
+  const r = await httpRequest(`https://api.telegram.org/bot${BOT_TOKEN}/setMyProfilePhoto`, { method: 'POST', body: form }, 20000);
+  if (!r.ok || !(r.body && r.body.ok)) {
+    throw new Error(`setMyProfilePhoto failed: HTTP ${r.status} ${(r.body && r.body.description) || ''}`.trim());
+  }
+}
+
+// Pre-authorized by the owner on 13 Dec 2026. This runs inside Anu itself,
+// so no approval card is needed later if the owner cannot answer.
+async function activateEmergencyIfDue(stateInput = null) {
+  const state = stateInput || await getBotState({ fresh: true });
+  const now = Date.now();
+  const ownerLastSeenAt = Number(state.ownerLastSeenAt) || EMERGENCY_ARMED_AT;
+  if (!state.emergencyMode && now - ownerLastSeenAt < EMERGENCY_AFTER_MS) return state;
+
+  let next = {
+    ...state,
+    ownerLastSeenAt,
+    emergencyMode: true,
+    emergencyActivatedAt: Number(state.emergencyActivatedAt) || now,
+    emergencyPreviousPaused: state.emergencyMode ? state.emergencyPreviousPaused : state.paused,
+    emergencyProfileSet: Boolean(state.emergencyProfileSet)
+  };
+
+  if (!state.emergencyMode) {
+    try {
+      await fsPatch('bot_settings/global', {
+        ownerLastSeenAt,
+        emergencyMode: true,
+        emergencyActivatedAt: next.emergencyActivatedAt,
+        emergencyPreviousPaused: next.emergencyPreviousPaused,
+        emergencyProfileSet: false
+      });
+    } catch (e) {
+      logErr('activateEmergencyIfDue(persist)', e);
+    }
+  }
+
+  if (!next.emergencyProfileSet) {
+    try {
+      await setEmergencyProfilePhoto();
+      next = { ...next, emergencyProfileSet: true };
+      try {
+        await fsPatch('bot_settings/global', { emergencyProfileSet: true });
+      } catch (e) {
+        logErr('activateEmergencyIfDue(profile flag)', e);
+      }
+    } catch (e) {
+      logErr('activateEmergencyIfDue(profile photo)', e);
+    }
+  }
+
+  botStateCache = { state: next, at: Date.now() };
+  return next;
+}
+
+// Any owner activity proves he is present: record it (throttled to hourly
+// writes) and immediately cancel emergency mode if it had activated.
+async function touchOwnerSeen() {
+  try {
+    const state = await getBotState({ fresh: true });
+    const now = Date.now();
+    if (state.emergencyMode) {
+      const restoredPaused = state.emergencyPreviousPaused !== false;
+      const data = {
+        ownerLastSeenAt: now,
+        emergencyMode: false,
+        emergencyActivatedAt: 0,
+        emergencyProfileSet: false,
+        paused: restoredPaused,
+        mode: restoredPaused ? 'paused' : 'auto',
+        changedAt: now,
+        changedBy: 'owner-returned'
+      };
+      await fsPatch('bot_settings/global', data);
+      botStateCache = { state: { ...state, ...data }, at: Date.now() };
+      return;
+    }
+    if (!state.ownerLastSeenAt || now - state.ownerLastSeenAt >= 60 * 60 * 1000) {
+      await fsPatch('bot_settings/global', { ownerLastSeenAt: now });
+      botStateCache = { state: { ...state, ownerLastSeenAt: now }, at: Date.now() };
+    }
+  } catch (e) {
+    logErr('touchOwnerSeen', e);
+  }
 }
 
 async function getDailyStatus() {
@@ -1525,6 +1944,36 @@ async function customerFlow(ctx, { chatId, bizConnId, message, updateId, edited 
       console.log('[Anu] duplicate update ignored');
       return;
     }
+    // Emergency mode overrides STOP. The owner pre-authorized this exact
+    // behaviour, so it activates without any later approval card.
+    const emergencyState = await activateEmergencyIfDue(botState);
+    if (emergencyState.emergencyMode) {
+      const now = Date.now();
+      const reply = lang === 'english' ? EMERGENCY_REPLY_ENGLISH : EMERGENCY_REPLY_AMHARIC;
+      const lastEmergency = [...chatDoc.messages].reverse().find(m => m.role === 'assistant' && (m.content === EMERGENCY_REPLY_AMHARIC || m.content === EMERGENCY_REPLY_ENGLISH));
+      const shouldSend = !lastEmergency || now - (Number(lastEmergency.ts) || 0) >= 24 * 60 * 60 * 1000;
+      let sent = false;
+      if (shouldSend) {
+        try {
+          await sendText(chatId, reply, { bizConnId });
+          sent = true;
+        } catch (e) {
+          logErr('emergency reply', e);
+        }
+      }
+      const memoryContent = hasPhoto
+        ? `[photo]${userText ? ' ' + userText : ''}`
+        : (userText || (nonText ? `[${nonText}]` : ''));
+      const nextMessages = [...chatDoc.messages, { role: 'user', content: memoryContent, ts: now }];
+      if (sent) nextMessages.push({ role: 'assistant', content: reply, ts: now + 1 });
+      await Promise.allSettled([
+        claimUpdate(chatKey, updateId, chatDoc.recentUpdates, bizConnId),
+        chatDoc.ok ? saveMemory(chatKey, nextMessages.slice(-MAX_HISTORY)) : Promise.resolve(),
+        updateProfileFromCustomer(chatKey, { firstName, text: userText, lang }),
+        bumpAnalytics({ messages: 1 })
+      ]);
+      return;
+    }
     // STOP mode: Anu still reads the message, learns from it and drafts
     // a reply for Ananya — but NEVER replies to the customer.
     if (botState.paused) {
@@ -1755,6 +2204,7 @@ function helpText() {
     `/pause [reason] — pause auto-replies (Anu keeps learning + drafting)\n` +
     `/resume — resume replies\n` +
     `/mode — current START/STOP mode\n` +
+    `/emergency — 7-day emergency switch status\n` +
     `/contacts — per-person learned profiles\n` +
     `/drafts — pending drafts from paused messages\n` +
     `/test &lt;chatId&gt; &lt;message&gt; — draft a reply (owner only, never sent)\n` +
@@ -1777,7 +2227,8 @@ async function buildDashboard() {
     `🎨 Created by Anany's\n\n` +
     `━━━ <b>STATUS</b> ━━━\n` +
     `🟢 Bot: Online\n` +
-    `${botState.paused ? '⏸️ Mode: STOP (paused — Anu reads & learns, does NOT reply)' : '▶️ Mode: START (auto-reply ON)'}\n` +
+    `${botState.emergencyMode ? '🚨 Mode: EMERGENCY (owner missing 7+ days)' : botState.paused ? '⏸️ Mode: STOP (paused — Anu reads & learns, does NOT reply)' : '▶️ Mode: START (auto-reply ON)'}\n` +
+    `🛟 Emergency switch: armed · owner last seen ${esc(addisTime(botState.ownerLastSeenAt || EMERGENCY_ARMED_AT))}\n` +
     (botState.paused ? `🕐 Paused since: ${addisTime(botState.pausedSince || botState.changedAt)}\n` : '') +
     (botState.paused && botState.pauseReason ? `📝 Reason: ${esc(clip(botState.pauseReason, 120))}\n` : '') +
     `💬 Paused messages today: ${stats.paused_messages || 0}\n` +
@@ -2095,6 +2546,20 @@ async function runAdminCommand(ctx, chatId, rawText, { withKeyboard = false } = 
           : `▶️ <b>Mode: START (auto-reply ON)</b>\n💬 Messages today: ${stats.messages}\n\nPause: /pause [reason]`);
         break;
       }
+      case 'emergency': {
+        const st = await getBotState({ fresh: true });
+        const lastSeen = Number(st.ownerLastSeenAt) || EMERGENCY_ARMED_AT;
+        const dueAt = lastSeen + EMERGENCY_AFTER_MS;
+        await sendAdmin(chatId,
+          `🛟 <b>Emergency switch</b>\n` +
+          `${st.emergencyMode ? '🚨 ACTIVE — Anu is telling people Ananya is missing.' : '✅ Armed — not active.'}\n` +
+          `👤 Owner last seen: ${esc(addisTime(lastSeen))}\n` +
+          `⏰ Activates after 7 days of silence: ${esc(addisTime(dueAt))}\n` +
+          `🖼️ Black profile set: ${st.emergencyProfileSet ? 'yes' : 'not yet'}\n\n` +
+          `No approval card is needed later. Any owner Telegram activity resets the timer and cancels emergency mode.`
+        );
+        break;
+      }
       case 'contacts': {
         let list = [];
         try { list = await fsList('bot_profiles', { pageSize: 20, fieldMask: ['firstName', 'lang', 'tone', 'topics', 'msgCount', 'lastSeen'] }); } catch (e) { logErr('contacts list', e); }
@@ -2217,6 +2682,7 @@ async function handleManualReply(ctx, ownerChatId, message, refMatch) {
 }
 
 async function handleOwnerMessage(ctx, message) {
+  await touchOwnerSeen();
   const ownerChatId = (message.chat && message.chat.id) || OWNER_ID;
   const text = String(message.text || '').trim();
 
@@ -2255,6 +2721,7 @@ async function handleCallback(ctx, cq) {
     dbg('callback from non-owner ignored');
     return;
   }
+  await touchOwnerSeen();
   const chatId = (cq.message && cq.message.chat && cq.message.chat.id) || cq.from.id;
   const map = {
     cmd_pause: '/pause',
@@ -2276,6 +2743,7 @@ async function handleCallback(ctx, cq) {
 // Tell the owner immediately — a removed connection means Anu can no longer
 // reply on his behalf, and silence is the worst way to find out.
 async function handleBusinessConnection(ctx, bc) {
+  if (OWNER_ID && bc && bc.user && String(bc.user.id) === OWNER_ID) await touchOwnerSeen();
   const enabled = Boolean(bc && bc.is_enabled);
   const name = (bc && bc.user && bc.user.first_name) || '';
   const connId = (bc && bc.id) || '';
@@ -2298,6 +2766,7 @@ async function handleBusinessMessage(ctx, update, message, edited) {
   // it, in STOP mode too: record the message in that chat's memory and
   // update his style profile. Recording never depends on START/STOP.
   if (OWNER_ID && message.from && String(message.from.id) === OWNER_ID) {
+    await touchOwnerSeen();
     const ownText = String(message.text || message.caption || '').trim();
     if (ownText && !edited) {
       const chatKey = String(message.chat.id);
@@ -2384,6 +2853,11 @@ export default async function handler(req, res) {
           pauseReason: st.pauseReason,
           changedBy: st.changedBy,
           changedAt: st.changedAt,
+          ownerLastSeenAt: st.ownerLastSeenAt || EMERGENCY_ARMED_AT,
+          emergencyMode: Boolean(st.emergencyMode),
+          emergencyActivatedAt: st.emergencyActivatedAt || 0,
+          emergencyProfileSet: Boolean(st.emergencyProfileSet),
+          emergencyDueAt: (st.ownerLastSeenAt || EMERGENCY_ARMED_AT) + EMERGENCY_AFTER_MS,
           today: { messages: stats.messages, pausedMessages: stats.paused_messages || 0 },
           webhookUrl: WEBHOOK_URL
         });
@@ -2411,7 +2885,12 @@ export default async function handler(req, res) {
           pausedSince: st.pausedSince,
           pauseReason: st.pauseReason,
           changedBy: st.changedBy,
-          changedAt: st.changedAt
+          changedAt: st.changedAt,
+          ownerLastSeenAt: st.ownerLastSeenAt || EMERGENCY_ARMED_AT,
+          emergencyMode: Boolean(st.emergencyMode),
+          emergencyActivatedAt: st.emergencyActivatedAt || 0,
+          emergencyProfileSet: Boolean(st.emergencyProfileSet),
+          emergencyDueAt: (st.ownerLastSeenAt || EMERGENCY_ARMED_AT) + EMERGENCY_AFTER_MS
         });
       }
       return res.status(200).json({ ok: true });
