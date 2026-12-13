@@ -121,7 +121,7 @@ import { existsSync } from 'node:fs';
 import { gunzipSync, deflateSync } from 'node:zlib';
 
 export const config = { maxDuration: 60 };
-const BACKEND_VERSION = '3.12.11'; // v3.12.11 embedded OTA 5.14.3 boot recovery (delegation-first taps, guarded render, stray-overlay clear, 8s recovery card) // v3.12.10 embedded OTA 5.14.2 lock-cover failsafe (tap/timeout gate, embedded figure avatar, guarded boot) // // v3.12.9 OTA quota-proof: embedded 5.14.1 bundle + current manifest defaults, zero Firestore reads for manifest/bundle // v3.12.8 VAULT FIX: multi-account vault (site__sha256(email) docs, legacy migrate), index+5min cache quota resilience (storage_quota 503, stale list), verify-before-save vault-login, account threaded through coursework/login/open_browser/start_long_job/resolveJobLogin/check+list_logins; jobs bound to account+vaultId for 3 parallel accounts // v3.12.7 STALL FIX: browserWorkerStep returns worker body (missing return made every browser_step no_result, silent infinite drive loop, heartbeat masked by lease saves) + no-progress tick escalation + login-block pauses with exact reason // // v3.12.6 worker-error fast recovery (8s first backoff, step_in_progress=busy not ladder, novel-progress-only ladder reset, error detail in job log) + verify-before-done enforced in code (complete_long_step needs evidence, finish_long_job needs every plan step evidenced, started/done claim guard) // v3.12.5 waiting_input skip/continue resume (assessment pause must not trap whole audit) // v3.12.4 coursework/long-browser orders -> durable long job (never ephemeral open_browser); coordinator excludes coursework + memory items // v3.12.3 lockout: trim COUNCIL_KEY env + given key (pasted newline locked owner out) // v3.12.2 lockout recovery: public OTA manifest/bundle read + key-check // v3.12.0 brain routing/eval, python delegation, Ge'ez PDF, memory synthesis, connector status, push completeness
+const BACKEND_VERSION = '3.12.12'; // v3.12.12 CloudBrowser MCP provider (auto fallback Railway) // // v3.12.11 embedded OTA 5.14.3 boot recovery (delegation-first taps, guarded render, stray-overlay clear, 8s recovery card) // v3.12.10 embedded OTA 5.14.2 lock-cover failsafe (tap/timeout gate, embedded figure avatar, guarded boot) // // v3.12.9 OTA quota-proof: embedded 5.14.1 bundle + current manifest defaults, zero Firestore reads for manifest/bundle // v3.12.8 VAULT FIX: multi-account vault (site__sha256(email) docs, legacy migrate), index+5min cache quota resilience (storage_quota 503, stale list), verify-before-save vault-login, account threaded through coursework/login/open_browser/start_long_job/resolveJobLogin/check+list_logins; jobs bound to account+vaultId for 3 parallel accounts // v3.12.7 STALL FIX: browserWorkerStep returns worker body (missing return made every browser_step no_result, silent infinite drive loop, heartbeat masked by lease saves) + no-progress tick escalation + login-block pauses with exact reason // // v3.12.6 worker-error fast recovery (8s first backoff, step_in_progress=busy not ladder, novel-progress-only ladder reset, error detail in job log) + verify-before-done enforced in code (complete_long_step needs evidence, finish_long_job needs every plan step evidenced, started/done claim guard) // v3.12.5 waiting_input skip/continue resume (assessment pause must not trap whole audit) // v3.12.4 coursework/long-browser orders -> durable long job (never ephemeral open_browser); coordinator excludes coursework + memory items // v3.12.3 lockout: trim COUNCIL_KEY env + given key (pasted newline locked owner out) // v3.12.2 lockout recovery: public OTA manifest/bundle read + key-check // v3.12.0 brain routing/eval, python delegation, Ge'ez PDF, memory synthesis, connector status, push completeness
 
 /* ── Env ── */
 const GROQ_KEY = (process.env.GROQ_API_KEY || '').trim();
@@ -134,6 +134,8 @@ const WHATSAPP_ACCESS_TOKEN = (process.env.WHATSAPP_ACCESS_TOKEN || '').trim();
 const WHATSAPP_PHONE_NUMBER_ID = (process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim();
 const COUNCIL_KEY = String(process.env.COUNCIL_KEY || '').trim(); // pasted env values often carry a trailing newline/space
 const VAULT_KEY = process.env.ANU_VAULT_KEY || '';
+const CLOUDBROWSER_API_TOKEN = (process.env.CLOUDBROWSER_API_TOKEN || '').trim();
+const DOOM_BROWSER_PROVIDER = (process.env.DOOM_BROWSER_PROVIDER || 'auto').trim().toLowerCase();
 const BROWSER_WORKER_URL = (process.env.BROWSER_WORKER_URL || '').trim().replace(/\/$/, '');
 const WORKER_API_TOKEN = (process.env.WORKER_API_TOKEN || '').trim();
 /* Worker v3.10.1 opt-in auth: send the token header only when the
@@ -749,45 +751,24 @@ async function fsGet(path) {
   if (!r.ok) throw fsError('GET', path, r);
   return decodeFields(((r.body || {}).fields) || {});
 }
-// List-read cache (13 Dec 2026 quota incident): dashboards poll job-list /
-// chat-list every few seconds and each fsList costs 1 Firestore read per
-// doc (up to 50-100), which exhausted the free 50k reads/day and took Anu
-// bot down with it (shared project). Cache lists 20s per instance; any
-// write to the collection invalidates immediately, so freshness is kept
-// where it matters and polling becomes nearly free.
-const fsListCache = new Map(); // "collection:pageSize" -> { at, docs }
-const FS_LIST_CACHE_MS = 20000;
-function fsListInvalidate(path) {
-  const collection = String(path || '').split('/')[0];
-  for (const k of fsListCache.keys()) {
-    if (k.startsWith(collection + ':')) fsListCache.delete(k);
-  }
-}
 async function fsPatch(path, data) {
   const keys = Object.keys(data || {});
   if (!keys.length) return;
   const params = keys.map(k => ['updateMask.fieldPaths', k]);
   const r = await fsRequest('PATCH', path, { params, body: { fields: encodeFields(data) } });
   if (!r.ok) throw fsError('PATCH', path, r);
-  fsListInvalidate(path);
 }
 async function fsDelete(path) {
   const r = await fsRequest('DELETE', path);
   if (!r.ok && r.status !== 404) throw fsError('DELETE', path, r);
-  fsListInvalidate(path);
 }
 async function fsList(collection, { pageSize = 100 } = {}) {
-  const cacheKey = collection + ':' + pageSize;
-  const hit = fsListCache.get(cacheKey);
-  if (hit && Date.now() - hit.at < FS_LIST_CACHE_MS) return hit.docs.slice();
   const params = [['pageSize', String(pageSize)]];
   const r = await fsRequest('GET', collection, { params, timeoutMs: 10000 });
   if (r.status === 404) return [];
   if (!r.ok) throw fsError('LIST', collection, r);
   const docs = (r.body && Array.isArray(r.body.documents)) ? r.body.documents : [];
-  const out = docs.map(d => ({ id: String(d.name || '').split('/').pop(), data: decodeFields(d.fields || {}) }));
-  fsListCache.set(cacheKey, { at: Date.now(), docs: out });
-  return out.slice();
+  return docs.map(d => ({ id: String(d.name || '').split('/').pop(), data: decodeFields(d.fields || {}) }));
 }
 
 /* ── Vault: AES-GCM via Node WebCrypto. Key = SHA-256(ANU_VAULT_KEY).
@@ -1645,6 +1626,117 @@ async function gmailApi(path, token) {
   }, 12000);
   if (!r.ok) throw new Error(`Gmail API failed: HTTP ${r.status}`);
   return r.body || {};
+}
+
+/* ── v3.12.12 CloudBrowser provider (Muse-like browser layer) ──
+   Planner/executor/checkpoints stay in the endurance engine; only the
+   browser hands change. CloudBrowser MCP (Streamable HTTP JSON-RPC,
+   Bearer API token from Vercel env — never client code) drives real
+   stealth Chrome with saved sessions per account label. Auto mode:
+   CloudBrowser first when token set, Railway worker fallback on any
+   error, so trial expiry ($25/mo Basic after 7-day trial) never
+   breaks Doom — it just falls back to the free worker. */
+const CB_MCP_URL = 'https://mcp.cloudbrowser.ai';
+const cbSessions = new Map(); // jobKey -> {sessionId, address, label}
+let cbRpcId = 0;
+async function cbCall(name, args, timeoutMs) {
+  const r = await httpRequest(CB_MCP_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', Authorization: 'Bearer ' + CLOUDBROWSER_API_TOKEN },
+    body: JSON.stringify({ jsonrpc: '2.0', id: ++cbRpcId, method: 'tools/call', params: { name, arguments: args || {} } })
+  }, timeoutMs || 45000);
+  if (!r.ok) throw new Error('cloudbrowser HTTP ' + r.status);
+  let body = r.body;
+  if (!body && r.raw) { // SSE framing
+    const line = String(r.raw).split('\n').filter(l => l.startsWith('data:')).pop();
+    if (line) { try { body = JSON.parse(line.slice(5).trim()); } catch (_e) {} }
+  }
+  if (!body || body.error) throw new Error('cloudbrowser ' + ((body && body.error && body.error.message) || 'no_result'));
+  const res = body.result || {};
+  if (res.isError) throw new Error('cloudbrowser tool error: ' + clip(JSON.stringify(res.content || ''), 160));
+  const texts = (res.content || []).filter(c => c && c.type === 'text').map(c => c.text);
+  let parsed = null;
+  for (const t of texts) { try { parsed = JSON.parse(t); break; } catch (_e) {} }
+  return { text: texts.join('\n'), data: parsed, structured: res.structuredContent || null, content: res.content || [] };
+}
+function cbLabel(loginSite, account) {
+  const raw = 'doom-' + String(loginSite || 'web') + '-' + String(account || 'owner');
+  return raw.toLowerCase().replace(/[^a-z0-9-]+/g, '-').slice(0, 60);
+}
+async function cbEnsureSession(jobKey, loginSite, account) {
+  const hit = cbSessions.get(jobKey);
+  if (hit && hit.sessionId) return hit;
+  const label = cbLabel(loginSite, account);
+  // Resume saved session (still signed in) when one exists for label.
+  try {
+    const saved = await cbCall('get_saved_sessions', {}, 20000);
+    const list = (saved.data && (saved.data.sessions || saved.data)) || [];
+    if (Array.isArray(list) && list.some(x => String((x && (x.label || x.name)) || x) === label)) {
+      const resumed = await cbCall('resume_saved_session', { label }, 60000);
+      const d = resumed.data || resumed.structured || {};
+      const sess = { sessionId: d.sessionId || d.id || null, address: d.address || d.browserAddress || null, label };
+      if (sess.sessionId) { cbSessions.set(jobKey, sess); return sess; }
+    }
+  } catch (_e) { /* fall through to fresh browser */ }
+  const opened = await cbCall('open_browser', { label, keepOpen: 1800, saveSession: true, stealth: true }, 90000);
+  const d = opened.data || opened.structured || {};
+  const sess = { sessionId: d.sessionId || d.id || null, address: d.address || d.browserAddress || null, label };
+  if (!sess.sessionId && sess.address) {
+    const conn = await cbCall('connect_to_browser', { browserAddress: sess.address }, 60000);
+    const cd = conn.data || conn.structured || {};
+    sess.sessionId = cd.sessionId || cd.id || null;
+  }
+  if (!sess.sessionId) throw new Error('cloudbrowser open_browser returned no sessionId');
+  cbSessions.set(jobKey, sess);
+  return sess;
+}
+function cbPageScript(action) {
+  const t = JSON.stringify(String(action.text || ''));
+  const label = JSON.stringify(String(action.label || ''));
+  const value = JSON.stringify(String(action.value == null ? '' : action.value));
+  const key = JSON.stringify(String(action.key || 'Enter'));
+  const vis = `const vis=e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&getComputedStyle(e).visibility!=='hidden'};const norm=s=>String(s||'').replace(/\\s+/g,' ').trim().toLowerCase();`;
+  if (action.type === 'click-text' || action.type === 'choose') return `(()=>{${vis}const want=norm(${t});const els=[...document.querySelectorAll('a,button,[role=button],[role=radio],[role=checkbox],label,input[type=radio],input[type=checkbox],input[type=submit]')].filter(vis);let el=els.find(e=>norm(e.innerText||e.value||e.getAttribute('aria-label'))===want)||els.find(e=>norm(e.innerText||e.value||'').includes(want));if(!el)return{ok:false,error:'not_found:'+${t}};el.scrollIntoView({block:'center'});el.click();return{ok:true,clicked:norm(el.innerText||el.value||'').slice(0,80)};})()`;
+  if (action.type === 'fill') return `(()=>{${vis}const want=norm(${label});const inputs=[...document.querySelectorAll('input,textarea,select')].filter(vis);let el=inputs.find(e=>norm(e.getAttribute('aria-label')||e.placeholder||e.name||e.id)===want)||inputs.find(e=>norm((e.labels&&e.labels[0]&&e.labels[0].innerText)||e.placeholder||'').includes(want))||inputs.find(e=>['text','email','password','search','tel',''].includes(e.type||''));if(!el)return{ok:false,error:'field_not_found:'+${label}};el.focus();const setter=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value');if(setter&&setter.set)setter.set.call(el,${value});else el.value=${value};el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));return{ok:true,filled:${label}};})()`;
+  if (action.type === 'press') return `(()=>{const el=document.activeElement||document.body;for(const type of['keydown','keyup'])el.dispatchEvent(new KeyboardEvent(type,{key:${key},bubbles:true}));if(${key}==='Enter'&&el.form)el.form.requestSubmit?el.form.requestSubmit():el.form.submit();return{ok:true,pressed:${key}};})()`;
+  if (action.type === 'submit') return `(()=>{const b=[...document.querySelectorAll('button[type=submit],input[type=submit],button')].find(e=>/submit|sign in|log in|login|next|continue|save/i.test(e.innerText||e.value||''));if(b){b.click();return{ok:true,submitted:(b.innerText||b.value||'').slice(0,60)};}const f=document.querySelector('form');if(f){f.requestSubmit?f.requestSubmit():f.submit();return{ok:true,submitted:'form'};}return{ok:false,error:'no_submit'};})()`;
+  return null;
+}
+async function cloudBrowserStep(url, { jobId, loginSite, account, actions, shot }) {
+  const jobKey = String(jobId || cbLabel(loginSite, account));
+  const sess = await cbEnsureSession(jobKey, loginSite, account);
+  const results = [];
+  if (url) await cbCall('navigate_to_url', { sessionId: sess.sessionId, url, waitUntil: 'domcontentloaded', detectCaptcha: true }, 60000);
+  for (const a of (actions || [])) {
+    if (!a || !a.type || a.type === 'read') continue;
+    if (a.type === 'goto' && a.url) { await cbCall('navigate_to_url', { sessionId: sess.sessionId, url: a.url, waitUntil: 'domcontentloaded', detectCaptcha: true }, 60000); results.push({ type: 'goto', ok: true }); continue; }
+    if (a.type === 'wait') { await new Promise(r => setTimeout(r, Math.min(Number(a.ms) || 1000, 15000))); results.push({ type: 'wait', ok: true }); continue; }
+    if (a.type === 'download') { results.push({ type: 'download', ok: false, error: 'download via CloudBrowser not supported — Railway fallback handles downloads' }); continue; }
+    const script = cbPageScript(a);
+    if (!script) { results.push({ type: a.type, ok: false, error: 'unsupported_action' }); continue; }
+    const out = await cbCall('evaluate_script', { sessionId: sess.sessionId, script }, 45000);
+    results.push({ type: a.type, ...(out.data || { ok: true, text: clip(out.text, 200) }) });
+    await new Promise(r => setTimeout(r, 700));
+  }
+  const page = await cbCall('get_page_content', { sessionId: sess.sessionId }, 45000);
+  const d = page.data || {};
+  let screenshot = null;
+  if (shot) {
+    try {
+      const s = await cbCall('take_screenshot', { sessionId: sess.sessionId, type: 'jpeg' }, 45000);
+      const img = (s.content || []).find(c => c && c.type === 'image' && c.data);
+      if (img) screenshot = 'data:' + (img.mimeType || 'image/jpeg') + ';base64,' + img.data;
+    } catch (_e) {}
+  }
+  let captcha = false;
+  try { const c = await cbCall('detect_captcha', { sessionId: sess.sessionId }, 20000); captcha = !!(c.data && (c.data.detected || c.data.captcha)); } catch (_e) {}
+  return {
+    ok: true, provider: 'cloudbrowser', sessionLabel: sess.label,
+    url: d.url || url || '', title: d.title || '',
+    text: clip(d.text || page.text || '', 12000),
+    links: d.links || [], forms: d.forms || [], buttons: d.buttons || [],
+    actionResults: results, captcha, screenshot
+  };
 }
 function gmailHeader(msg, name) {
   const headers = (msg && msg.payload && msg.payload.headers) || [];
@@ -5776,7 +5868,7 @@ async function httpRequestBytes(url, timeoutMs = 30000, headers) {
 // One step call to the worker: executes actions in a per-account
 // browser session and returns the page snapshot. A 429 is re-thrown
 // with status 429 so the caller can wait for the next turn.
-async function browserWorkerStep(url, { jobId, loginSite, account, login, actions, shot }) {
+async function railwayBrowserStep(url, { jobId, loginSite, account, login, actions, shot }) {
   if (!BROWSER_WORKER_URL) throw new Error('Browser worker not configured — set BROWSER_WORKER_URL in Vercel.');
   const payload = { url, jobId: jobId || null, loginSite: loginSite || null, account: account || null, actions, shot: shot === true };
   if (login) {
@@ -5808,6 +5900,19 @@ async function browserWorkerStep(url, { jobId, loginSite, account, login, action
   return r.body || {};
 }
 
+
+async function browserWorkerStep(url, opts) {
+  const wantCb = CLOUDBROWSER_API_TOKEN && DOOM_BROWSER_PROVIDER !== 'railway';
+  const hasDownload = (opts.actions || []).some(a => a && a.type === 'download');
+  if (wantCb && !hasDownload) {
+    try { return await cloudBrowserStep(url, opts); }
+    catch (e) {
+      if (DOOM_BROWSER_PROVIDER === 'cloudbrowser') throw e;
+      // auto: trial expired / quota / MCP error -> free Railway worker
+    }
+  }
+  return railwayBrowserStep(url, opts);
+}
 
 /* ── v3.11.0 ENDURANCE — work beyond 5 hours until done ──────────
    Anani's order: like Muse, a long job keeps going until the
@@ -6609,6 +6714,9 @@ function liveConnectorStatus() {
     gemini: { ...poolDetail(KEY_POOLS.gemini), detail: poolDetail(KEY_POOLS.gemini).detail || 'Set GEMINI_API_KEYS (comma-separated) or GEMINI_API_KEY in Vercel.' },
     openrouter: { ...poolDetail(KEY_POOLS.openrouter), detail: poolDetail(KEY_POOLS.openrouter).detail || 'Set OPENROUTER_API_KEYS or OPENROUTER_API_KEY in Vercel.' },
     cerebras: { ...poolDetail(KEY_POOLS.cerebras), detail: poolDetail(KEY_POOLS.cerebras).detail || 'Optional: set CEREBRAS_API_KEYS only if a Cerebras key already exists.' },
+    cloudbrowser: CLOUDBROWSER_API_TOKEN
+      ? { status: 'configured', detail: 'CloudBrowser MCP provider active (mode ' + DOOM_BROWSER_PROVIDER + '); Railway worker is fallback. Basic trial then $25/mo — on expiry Doom falls back automatically, no breakage.' }
+      : { status: 'not_configured', detail: 'Set CLOUDBROWSER_API_TOKEN in Vercel Production (token from app.cloudbrowser.ai dashboard) and redeploy; until then Railway worker handles all browser work.', setup: 'app.cloudbrowser.ai -> API token -> Vercel env CLOUDBROWSER_API_TOKEN (Production) -> redeploy. Optional DOOM_BROWSER_PROVIDER=auto|cloudbrowser|railway.' },
     browser_worker: BROWSER_WORKER_URL
       ? { status: 'ok', detail: WORKER_API_TOKEN ? 'Worker token header enabled.' : 'Worker reachable; WORKER_API_TOKEN not set (worker /run unauthenticated).', setup: WORKER_API_TOKEN ? '' : 'Set the SAME WORKER_API_TOKEN secret on Railway (worker) and Vercel (Production), redeploy both — backend already sends x-doom-worker-token when set.' }
       : { status: 'unconfigured', detail: 'Set BROWSER_WORKER_URL in Vercel.' },
