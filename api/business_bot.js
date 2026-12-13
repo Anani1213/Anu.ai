@@ -7,9 +7,10 @@
 //                (or GEMINI_API_KEYS: comma-separated list — one key per Google
 //                Cloud project, each with its own free quota; keys rotate and a
 //                key that answers 429/503 rests 60 s while the others work)
-// Emergency stop: ANU_FORCE_PAUSED=1 env (set 13 Dec 2026, Firestore
-// read quota exhausted) forces STOP on every instance. Remove the env
-// var + redeploy to hand control back to START/STOP buttons.
+// Emergency stop: ANU_FORCE_PAUSED=1 env forces STOP on every instance
+// (used 13 Dec 2026 while Firestore read quota was exhausted; env var
+// removed + redeployed the same day once quota reset, handing control
+// back to the START/STOP buttons).
 // /do agent + browser worker REMOVED 13 Dec 2026 by owner request — Anu is
 //                a pure Telegram Business bot again. Agent/browser work lives
 //                in Doom AI, so the two never conflict. Owner controls are
