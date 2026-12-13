@@ -121,7 +121,7 @@ import { existsSync } from 'node:fs';
 import { gunzipSync, deflateSync } from 'node:zlib';
 
 export const config = { maxDuration: 60 };
-const BACKEND_VERSION = '3.12.12'; // v3.12.12 CloudBrowser MCP provider (auto fallback Railway) // // v3.12.11 embedded OTA 5.14.3 boot recovery (delegation-first taps, guarded render, stray-overlay clear, 8s recovery card) // v3.12.10 embedded OTA 5.14.2 lock-cover failsafe (tap/timeout gate, embedded figure avatar, guarded boot) // // v3.12.9 OTA quota-proof: embedded 5.14.1 bundle + current manifest defaults, zero Firestore reads for manifest/bundle // v3.12.8 VAULT FIX: multi-account vault (site__sha256(email) docs, legacy migrate), index+5min cache quota resilience (storage_quota 503, stale list), verify-before-save vault-login, account threaded through coursework/login/open_browser/start_long_job/resolveJobLogin/check+list_logins; jobs bound to account+vaultId for 3 parallel accounts // v3.12.7 STALL FIX: browserWorkerStep returns worker body (missing return made every browser_step no_result, silent infinite drive loop, heartbeat masked by lease saves) + no-progress tick escalation + login-block pauses with exact reason // // v3.12.6 worker-error fast recovery (8s first backoff, step_in_progress=busy not ladder, novel-progress-only ladder reset, error detail in job log) + verify-before-done enforced in code (complete_long_step needs evidence, finish_long_job needs every plan step evidenced, started/done claim guard) // v3.12.5 waiting_input skip/continue resume (assessment pause must not trap whole audit) // v3.12.4 coursework/long-browser orders -> durable long job (never ephemeral open_browser); coordinator excludes coursework + memory items // v3.12.3 lockout: trim COUNCIL_KEY env + given key (pasted newline locked owner out) // v3.12.2 lockout recovery: public OTA manifest/bundle read + key-check // v3.12.0 brain routing/eval, python delegation, Ge'ez PDF, memory synthesis, connector status, push completeness
+const BACKEND_VERSION = '3.12.13'; // v3.12.13 cloudbrowser in CONNECTOR_DEFS + health field, provider/fallback reason in job log, CB result normalized to snapshot shape // v3.12.12 CloudBrowser MCP provider (auto fallback Railway) // // v3.12.11 embedded OTA 5.14.3 boot recovery (delegation-first taps, guarded render, stray-overlay clear, 8s recovery card) // v3.12.10 embedded OTA 5.14.2 lock-cover failsafe (tap/timeout gate, embedded figure avatar, guarded boot) // // v3.12.9 OTA quota-proof: embedded 5.14.1 bundle + current manifest defaults, zero Firestore reads for manifest/bundle // v3.12.8 VAULT FIX: multi-account vault (site__sha256(email) docs, legacy migrate), index+5min cache quota resilience (storage_quota 503, stale list), verify-before-save vault-login, account threaded through coursework/login/open_browser/start_long_job/resolveJobLogin/check+list_logins; jobs bound to account+vaultId for 3 parallel accounts // v3.12.7 STALL FIX: browserWorkerStep returns worker body (missing return made every browser_step no_result, silent infinite drive loop, heartbeat masked by lease saves) + no-progress tick escalation + login-block pauses with exact reason // // v3.12.6 worker-error fast recovery (8s first backoff, step_in_progress=busy not ladder, novel-progress-only ladder reset, error detail in job log) + verify-before-done enforced in code (complete_long_step needs evidence, finish_long_job needs every plan step evidenced, started/done claim guard) // v3.12.5 waiting_input skip/continue resume (assessment pause must not trap whole audit) // v3.12.4 coursework/long-browser orders -> durable long job (never ephemeral open_browser); coordinator excludes coursework + memory items // v3.12.3 lockout: trim COUNCIL_KEY env + given key (pasted newline locked owner out) // v3.12.2 lockout recovery: public OTA manifest/bundle read + key-check // v3.12.0 brain routing/eval, python delegation, Ge'ez PDF, memory synthesis, connector status, push completeness
 
 /* ── Env ── */
 const GROQ_KEY = (process.env.GROQ_API_KEY || '').trim();
@@ -630,7 +630,7 @@ function looksRawBrowserError(text) {
 
 function redact(input) {
   let s = String(input === null || input === undefined ? '' : input);
-  for (const secret of [COUNCIL_KEY, VAULT_KEY, GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN, FIREBASE_KEY, FCM_SERVER_KEY, TELEGRAM_BOT_TOKEN,
+  for (const secret of [COUNCIL_KEY, VAULT_KEY, CLOUDBROWSER_API_TOKEN, GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN, FIREBASE_KEY, FCM_SERVER_KEY, TELEGRAM_BOT_TOKEN,
     ...Object.values(KEY_POOLS).flatMap(p => p.entries.map(e => e.key))]) {
     if (secret && secret.length > 6) s = s.split(secret).join('[redacted]');
   }
@@ -1730,11 +1730,18 @@ async function cloudBrowserStep(url, { jobId, loginSite, account, actions, shot 
   }
   let captcha = false;
   try { const c = await cbCall('detect_captcha', { sessionId: sess.sessionId }, 20000); captcha = !!(c.data && (c.data.detected || c.data.captcha)); } catch (_e) {}
+  const pageText = clip(d.text || page.text || '', 12000);
+  const pageUrl = d.url || url || '';
   return {
-    ok: true, provider: 'cloudbrowser', sessionLabel: sess.label,
-    url: d.url || url || '', title: d.title || '',
-    text: clip(d.text || page.text || '', 12000),
+    ok: true, provider: 'cloudbrowser', fallbackReason: '', sessionLabel: sess.label,
+    url: pageUrl, title: d.title || '', text: pageText,
     links: d.links || [], forms: d.forms || [], buttons: d.buttons || [],
+    // v3.12.13: same snapshot/notes shape as the Railway worker —
+    // job code reads out.snapshot.text; without this a page served
+    // by CloudBrowser looked empty to the job.
+    snapshot: { url: pageUrl, title: d.title || '', text: pageText,
+      links: d.links || [], forms: d.forms || [], buttons: d.buttons || [] },
+    notes: results.map(r => r.type + ': ' + (r.ok === false ? ('failed ' + (r.error || '')) : 'ok')),
     actionResults: results, captcha, screenshot
   };
 }
@@ -3343,6 +3350,16 @@ async function agentToolCall(name, args, ctx) {
     job.log.push({ t: Date.now(), text: String(text || '').slice(0, 200) });
     if (job.log.length > 100) job.log = job.log.slice(-100);
   }
+  // v3.12.13: log which browser provider served + fallback reason,
+  // once per change so a long job log is not flooded every step.
+  function logBrowserProvider(job, out) {
+    if (!job || !out || !out.provider) return;
+    const key = out.provider + '|' + (out.fallbackReason || '');
+    if (job.lastBrowserProvider === key) return;
+    job.lastBrowserProvider = key;
+    jobLog(job, 'Browser provider: ' + out.provider +
+      (out.fallbackReason ? ' (fallback: ' + out.fallbackReason + ')' : ''));
+  }
 
   if (name === 'start_long_job') {
     const title = String((args && args.title) || 'Long job').trim();
@@ -3416,6 +3433,7 @@ async function agentToolCall(name, args, ctx) {
         await sleepMs(2000);
         first = await browserWorkerStep(url, { jobId: job.id, loginSite: site, account: job.account, login, actions: [{ type: 'read' }] });
       }
+      logBrowserProvider(job, first);
       if (first && first.url) job.url = first.url;
       job.stepCount = Number(job.stepCount || 0) + 1;
       appendJobHistory(job, 'opened ' + (job.url || url));
@@ -3686,6 +3704,7 @@ async function agentToolCall(name, args, ctx) {
       await saveLongJob(job).catch(() => {});
       return { jobId: job.id, status: job.status, recovering: !rec.paused, recovery: rec, error: 'no_result' };
     }
+    logBrowserProvider(job, out);
     if (out.url) job.url = out.url;
     job.stepCount = Number(job.stepCount || 0) + 1;
     appendJobHistory(job, 'step ' + job.stepCount + ': ' + actions.map(a => a.type).join(',') + ' -> ' + (out.url || job.url || ''));
@@ -5904,14 +5923,23 @@ async function railwayBrowserStep(url, { jobId, loginSite, account, login, actio
 async function browserWorkerStep(url, opts) {
   const wantCb = CLOUDBROWSER_API_TOKEN && DOOM_BROWSER_PROVIDER !== 'railway';
   const hasDownload = (opts.actions || []).some(a => a && a.type === 'download');
+  // v3.12.13: every result names the provider that actually served
+  // and, on Railway, WHY CloudBrowser did not — silent fallback made
+  // a dead/expired token indistinguishable from CloudBrowser working.
+  let fallbackReason = !CLOUDBROWSER_API_TOKEN ? 'cloudbrowser token not set'
+    : DOOM_BROWSER_PROVIDER === 'railway' ? 'provider forced to railway'
+    : hasDownload ? 'download action (Railway only)' : '';
   if (wantCb && !hasDownload) {
     try { return await cloudBrowserStep(url, opts); }
     catch (e) {
-      if (DOOM_BROWSER_PROVIDER === 'cloudbrowser') throw e;
+      if (DOOM_BROWSER_PROVIDER === 'cloudbrowser') { e.provider = 'cloudbrowser'; throw e; }
       // auto: trial expired / quota / MCP error -> free Railway worker
+      fallbackReason = clip(redact('cloudbrowser failed: ' + ((e && e.message) || 'error')), 160);
     }
   }
-  return railwayBrowserStep(url, opts);
+  const r = await railwayBrowserStep(url, opts);
+  if (r && typeof r === 'object') { r.provider = 'railway'; r.fallbackReason = fallbackReason; }
+  return r;
 }
 
 /* ── v3.11.0 ENDURANCE — work beyond 5 hours until done ──────────
@@ -6671,6 +6699,7 @@ const CONNECTOR_DEFS = [
   { id: 'gemini', label: 'Gemini' },
   { id: 'openrouter', label: 'OpenRouter' },
   { id: 'cerebras', label: 'Cerebras' },
+  { id: 'cloudbrowser', label: 'CloudBrowser' },
   { id: 'browser_worker', label: 'Browser worker' },
   { id: 'python_sandbox', label: 'Python sandbox (worker)' },
   { id: 'facebook', label: 'Facebook' },
@@ -12970,7 +12999,7 @@ export const __backend312 = {
   makeFilePayload, jpegDims, stripInlineMd, liveConnectorStatus,
   telegramHealthCheck, pushConfigured, parseFcmServiceAccount,
   maybePushForOutcome, deliverJobResult, longJobPublic,
-  normalizeSchedule, createScheduleItem, computeNextRun, nextTimeOfDayEAT,
+  normalizeSchedule, createScheduleItem, computeNextRun, nextTimeOfDayEAT, CONNECTOR_DEFS,
   recurrenceLabel, schedulePublic, toggleScheduleItem, applyScheduleEdit,
   parseScheduleOrder, normalizePermissions, browserWorkerStep, noteDriveProgress
 };
@@ -13002,6 +13031,9 @@ export default async function handler(req, res) {
       gmail: gmailConfigured(),
       vault: Boolean(VAULT_KEY),
       browserWorker: Boolean(BROWSER_WORKER_URL),
+      cloudbrowser: Boolean(CLOUDBROWSER_API_TOKEN),
+      browserProvider: DOOM_BROWSER_PROVIDER,
+      browserProviderEffective: (CLOUDBROWSER_API_TOKEN && DOOM_BROWSER_PROVIDER !== 'railway') ? 'cloudbrowser' : 'railway',
       longJobs: true,
       search: geminiKeysReady().length > 0,
       memory: true,
