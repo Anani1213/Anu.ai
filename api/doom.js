@@ -117,7 +117,7 @@ import { existsSync } from 'node:fs';
 import { gunzipSync, deflateSync } from 'node:zlib';
 
 export const config = { maxDuration: 60 };
-const BACKEND_VERSION = '3.12.6'; // v3.12.6 worker-error fast recovery (8s first backoff, step_in_progress=busy not ladder, novel-progress-only ladder reset, error detail in job log) + verify-before-done enforced in code (complete_long_step needs evidence, finish_long_job needs every plan step evidenced, started/done claim guard) // v3.12.5 waiting_input skip/continue resume (assessment pause must not trap whole audit) // v3.12.4 coursework/long-browser orders -> durable long job (never ephemeral open_browser); coordinator excludes coursework + memory items // v3.12.3 lockout: trim COUNCIL_KEY env + given key (pasted newline locked owner out) // v3.12.2 lockout recovery: public OTA manifest/bundle read + key-check // v3.12.0 brain routing/eval, python delegation, Ge'ez PDF, memory synthesis, connector status, push completeness
+const BACKEND_VERSION = '3.12.7'; // v3.12.7 STALL FIX: browserWorkerStep returns worker body (missing return made every browser_step no_result, silent infinite drive loop, heartbeat masked by lease saves) + no-progress tick escalation + login-block pauses with exact reason // // v3.12.6 worker-error fast recovery (8s first backoff, step_in_progress=busy not ladder, novel-progress-only ladder reset, error detail in job log) + verify-before-done enforced in code (complete_long_step needs evidence, finish_long_job needs every plan step evidenced, started/done claim guard) // v3.12.5 waiting_input skip/continue resume (assessment pause must not trap whole audit) // v3.12.4 coursework/long-browser orders -> durable long job (never ephemeral open_browser); coordinator excludes coursework + memory items // v3.12.3 lockout: trim COUNCIL_KEY env + given key (pasted newline locked owner out) // v3.12.2 lockout recovery: public OTA manifest/bundle read + key-check // v3.12.0 brain routing/eval, python delegation, Ge'ez PDF, memory synthesis, connector status, push completeness
 
 /* ── Env ── */
 const GROQ_KEY = (process.env.GROQ_API_KEY || '').trim();
@@ -2745,12 +2745,22 @@ async function agentToolCall(name, args, ctx) {
       return { error: 'needs_approval', site: login.site };
     }
     if (!login) {
+      // v3.12.7: pause with the exact reason — returning an error the
+      // model cannot fix looped the background driver silently.
       logErr('agent', 'browser_step needs_job_login for job ' + job.id + ' site ' + job.site + ' account ' + job.account);
-      return { error: 'needs_job_login', jobId: job.id, site: job.site, account: job.account, hint: 'No saved login for this job\'s account. Open the Long Jobs page to sign this job in.' };
+      job.status = 'waiting_input'; job.waitingReason = 'needs_job_login';
+      job.waitingInput = 'No saved login for this job\'s account (' + (job.account || job.site) + '). Sign this job in, then resume it.';
+      jobLog(job, 'Paused — no saved login for job account');
+      await saveLongJob(job, 'paused — needs job login').catch(() => {});
+      return { error: 'needs_job_login', jobId: job.id, status: job.status, waitingInput: job.waitingInput, site: job.site, account: job.account };
     }
     if (login.wrongAccount) {
       logErr('agent', 'browser_step wrong_account for job ' + job.id + ' (job account ' + job.account + ', saved ' + login.savedEmail + ')');
-      return { error: 'wrong_account', jobId: job.id, site: job.site, account: job.account, savedEmail: login.savedEmail, hint: 'The saved login for this site belongs to a different account. Open the Long Jobs page to sign this job in with its own login.' };
+      job.status = 'waiting_input'; job.waitingReason = 'wrong_account';
+      job.waitingInput = 'The saved login for this site belongs to a different account (' + login.savedEmail + '), not this job\'s account (' + job.account + '). Sign this job in with its own login, then resume it.';
+      jobLog(job, 'Paused — saved login is a different account');
+      await saveLongJob(job, 'paused — wrong account login').catch(() => {});
+      return { error: 'wrong_account', jobId: job.id, status: job.status, waitingInput: job.waitingInput, site: job.site, account: job.account, savedEmail: login.savedEmail };
     }
     prog('opening_browser');
     // v3.5.6 (6 Dec 2026): force the step URL when the job is not already
@@ -2907,7 +2917,13 @@ async function agentToolCall(name, args, ctx) {
       }
       out = retried;
     }
-    if (!out) return { jobId: job.id, error: 'no_result' };
+    if (!out) {
+      const rec = escalateRecovery(job, 'worker_error',
+        'The browser worker returned no result through every automatic recovery try. Check the worker/site, then resume the job.');
+      jobLog(job, rec.paused ? 'Paused — worker returned no result, ladder exhausted' : `Worker returned no result — recovery L${rec.level}, retrying automatically`);
+      await saveLongJob(job).catch(() => {});
+      return { jobId: job.id, status: job.status, recovering: !rec.paused, recovery: rec, error: 'no_result' };
+    }
     if (out.url) job.url = out.url;
     job.stepCount = Number(job.stepCount || 0) + 1;
     appendJobHistory(job, 'step ' + job.stepCount + ': ' + actions.map(a => a.type).join(',') + ' -> ' + (out.url || job.url || ''));
@@ -4946,8 +4962,11 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
       // v3.5.3: remember a browser_step ran, and keep its page text so
       // the turn can end on it without a final summary LLM call.
       if (toolName === 'browser_step') {
-        didBrowserStep = true;
+        // v3.12.7: an errored step is not a done step — never answer
+        // "Browser step done" for no_result/busy/login errors.
+        if (result && !result.error) didBrowserStep = true;
         if (result && typeof result.text === 'string' && result.text) lastBrowserResult = result.text;
+        else if (result && result.error && (result.waitingInput || result.hint)) lastBrowserResult = String(result.waitingInput || result.hint);
       }
       if (ctx.needsLogin || (result && result.needsLogin)) {
         needsLogin = ctx.needsLogin || result.needsLogin;
@@ -5064,6 +5083,11 @@ async function browserWorkerStep(url, { jobId, loginSite, account, login, action
     e.status = r.status; e.code = bodyCode; e.retryable = !!(r.body && r.body.retryable);
     throw e;
   }
+  // v3.12.7: MUST return the worker snapshot — without this every
+  // browser_step saw undefined -> 'no_result' with no save, and the
+  // background driver looped forever while lease saves kept the
+  // heartbeat fresh (sec642 audit stall, stepCount frozen 3h+).
+  return r.body || {};
 }
 
 
@@ -5279,6 +5303,21 @@ function escalateRecovery(job, reason, blockerText, now) {
   job.nextAction = recoveryDirective(job) || job.nextAction || '';
   job.lastAction = `recovery L${next.level} ${next.action} (${String(reason || 'unknown')})`;
   return { paused: false, exhausted: false, level: next.level, action: next.action, nextRetryAt: job.nextRetryAt };
+}
+/* v3.12.7 drive-tick no-progress accounting: a tick that changes
+   neither stepCount, currentStep, log, nor status made NO progress
+   (e.g. model text-only, silent tool error). Six such ticks in a
+   row escalate the recovery ladder instead of looping forever
+   behind a fresh heartbeat. Pure — unit-tested. */
+function noteDriveProgress(job, before) {
+  const logLen = Array.isArray(job.log) ? job.log.length : 0;
+  const progressed = job.status !== 'running' ||
+    Number(job.stepCount || 0) !== Number(before.stepCount || 0) ||
+    Number(job.currentStep || 0) !== Number(before.currentStep || 0) ||
+    logLen !== Number(before.logLen || 0);
+  if (progressed) { job.noProgressTicks = 0; return { progressed: true, ticks: 0, escalate: false }; }
+  job.noProgressTicks = Number(job.noProgressTicks || 0) + 1;
+  return { progressed: false, ticks: job.noProgressTicks, escalate: job.noProgressTicks >= 6 };
 }
 function resetRecovery(job) {
   job.strategyLevel = 0;
@@ -8720,7 +8759,7 @@ export const __backend312 = {
   maybePushForOutcome, deliverJobResult, longJobPublic,
   normalizeSchedule, createScheduleItem, computeNextRun, nextTimeOfDayEAT,
   recurrenceLabel, schedulePublic, toggleScheduleItem, applyScheduleEdit,
-  parseScheduleOrder, normalizePermissions
+  parseScheduleOrder, normalizePermissions, browserWorkerStep, noteDriveProgress
 };
 
 /* ── Handler ── */
@@ -9705,11 +9744,26 @@ export default async function handler(req, res) {
         return res.status(200).json({ ok: true, stop: false, skipped: true, status: job.status, currentStep: job.currentStep });
       }
       let out = null, tickError = null;
+      const beforeTick = { stepCount: Number(job.stepCount || 0), currentStep: Number(job.currentStep || 0), logLen: Array.isArray(job.log) ? job.log.length : 0 };
       try {
         const collector = {};
         out = await runAgent('continue', [], null, null, null, { jobId }, job.direct === true, null, collector, job.chatId || null);
       } catch (e) { tickError = e; }
       job = (await releaseDriveLease(jobId, holder)) || await getLongJob(jobId);
+      // v3.12.7: silent no-progress ticks escalate instead of looping.
+      if (job && !tickError && job.status === 'running' && !job.userControlled) {
+        const np = noteDriveProgress(job, beforeTick);
+        if (np.escalate) {
+          job.noProgressTicks = 0;
+          const rec = escalateRecovery(job, 'stall',
+            'Background turns made no progress through every automatic recovery try. Check the worker/site/login, then resume the job.');
+          job.log = Array.isArray(job.log) ? job.log : [];
+          job.log.push({ t: Date.now(), text: rec.paused ? 'Paused — no-progress ticks, ladder exhausted' : `No progress for 6 drive ticks — recovery L${rec.level}, retrying automatically` });
+          await saveLongJob(job).catch(() => {});
+        } else if (!np.progressed) {
+          await saveLongJob(job).catch(() => {});
+        }
+      }
       if (!job) return res.status(200).json({ ok: true, stop: true, missing: true });
       if (tickError) {
         // v3.11.0: a failed tick climbs the ladder with backoff and
