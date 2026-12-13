@@ -2289,9 +2289,20 @@ async function handleBusinessConnection(ctx, bc) {
 async function handleBusinessMessage(ctx, update, message, edited) {
   if (!message || !message.chat || message.chat.id === undefined || message.chat.id === null) return;
   if (message.from && message.from.is_bot) return;
-  // The business owner typing in his own chats must never trigger an auto-reply.
+  // The business owner typing in his own chats must never trigger an
+  // auto-reply — but Anu must ALWAYS watch what he writes and learn from
+  // it, in STOP mode too: record the message in that chat's memory and
+  // update his style profile. Recording never depends on START/STOP.
   if (OWNER_ID && message.from && String(message.from.id) === OWNER_ID) {
-    dbg('owner message in business chat ignored');
+    const ownText = String(message.text || message.caption || '').trim();
+    if (ownText && !edited) {
+      const chatKey = String(message.chat.id);
+      await Promise.allSettled([
+        bumpAnalytics({ manual_replies: 1 }),
+        appendMemoryMessage(chatKey, 'assistant', ownText),
+        learnOwnerStyle(chatKey, ownText)
+      ]);
+    }
     return;
   }
   await customerFlow(ctx, {
