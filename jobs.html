@@ -387,8 +387,10 @@ details summary{ color:var(--muted); font-size:13px; cursor:pointer; }
     $('gate').classList.add('hidden');
     $('app').classList.remove('hidden');
     loop();
-    setInterval(loop, 12000);
-    setInterval(refreshList, 5000);
+    // Quota care (13 Dec 2026): one 12s loop only — the old extra 5s
+    // refreshList interval double-polled job-list and helped exhaust
+    // Firestore's free daily read quota. Hidden tab = no polling.
+    setInterval(function () { if (!document.hidden) loop(); }, 12000);
   }
   boot();
 })();

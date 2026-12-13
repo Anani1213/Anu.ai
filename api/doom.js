@@ -749,24 +749,45 @@ async function fsGet(path) {
   if (!r.ok) throw fsError('GET', path, r);
   return decodeFields(((r.body || {}).fields) || {});
 }
+// List-read cache (13 Dec 2026 quota incident): dashboards poll job-list /
+// chat-list every few seconds and each fsList costs 1 Firestore read per
+// doc (up to 50-100), which exhausted the free 50k reads/day and took Anu
+// bot down with it (shared project). Cache lists 20s per instance; any
+// write to the collection invalidates immediately, so freshness is kept
+// where it matters and polling becomes nearly free.
+const fsListCache = new Map(); // "collection:pageSize" -> { at, docs }
+const FS_LIST_CACHE_MS = 20000;
+function fsListInvalidate(path) {
+  const collection = String(path || '').split('/')[0];
+  for (const k of fsListCache.keys()) {
+    if (k.startsWith(collection + ':')) fsListCache.delete(k);
+  }
+}
 async function fsPatch(path, data) {
   const keys = Object.keys(data || {});
   if (!keys.length) return;
   const params = keys.map(k => ['updateMask.fieldPaths', k]);
   const r = await fsRequest('PATCH', path, { params, body: { fields: encodeFields(data) } });
   if (!r.ok) throw fsError('PATCH', path, r);
+  fsListInvalidate(path);
 }
 async function fsDelete(path) {
   const r = await fsRequest('DELETE', path);
   if (!r.ok && r.status !== 404) throw fsError('DELETE', path, r);
+  fsListInvalidate(path);
 }
 async function fsList(collection, { pageSize = 100 } = {}) {
+  const cacheKey = collection + ':' + pageSize;
+  const hit = fsListCache.get(cacheKey);
+  if (hit && Date.now() - hit.at < FS_LIST_CACHE_MS) return hit.docs.slice();
   const params = [['pageSize', String(pageSize)]];
   const r = await fsRequest('GET', collection, { params, timeoutMs: 10000 });
   if (r.status === 404) return [];
   if (!r.ok) throw fsError('LIST', collection, r);
   const docs = (r.body && Array.isArray(r.body.documents)) ? r.body.documents : [];
-  return docs.map(d => ({ id: String(d.name || '').split('/').pop(), data: decodeFields(d.fields || {}) }));
+  const out = docs.map(d => ({ id: String(d.name || '').split('/').pop(), data: decodeFields(d.fields || {}) }));
+  fsListCache.set(cacheKey, { at: Date.now(), docs: out });
+  return out.slice();
 }
 
 /* ── Vault: AES-GCM via Node WebCrypto. Key = SHA-256(ANU_VAULT_KEY).
