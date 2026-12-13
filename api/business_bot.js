@@ -67,6 +67,11 @@ const APP_URL = (process.env.ANU_APP_URL || '').trim();
 const FIREBASE_KEY = process.env.FIREBASE_API_KEY || '';
 const WEBHOOK_SECRET = process.env.TELEGRAM_WEBHOOK_SECRET || '';
 const DEBUG = process.env.ANU_DEBUG === '1';
+// Emergency kill switch: ANU_FORCE_PAUSED=1 in Vercel env stops all
+// customer replies on every instance, even if Firestore is unreachable
+// (e.g. free-tier read quota exhausted, 13 Dec 2026). Remove the env
+// var to hand control back to START/STOP.
+const FORCE_PAUSED = process.env.ANU_FORCE_PAUSED === '1';
 
 // Public URL Telegram should deliver updates to. Explicit env wins, then the
 // app URL, then the known production deployment. Used by /webhook set so the
@@ -436,13 +441,29 @@ async function fsList(collection, { pageSize = 100, fieldMask = [] } = {}) {
 // Fields: paused (bool), mode ('auto' | 'paused'), pausedAt / pausedSince
 // (ms), pauseReason (string), changedBy ('telegram' | 'dashboard'),
 // changedAt (ms). Old documents with only `paused` still work.
-async function getBotState() {
+// In-memory cache: cuts Firestore reads (free-tier quota) and, crucially,
+// keeps the last known state when reads start failing (quota exhausted):
+// a STOP the bot once saw stays in force on this instance instead of
+// silently flipping back to auto-reply.
+let botStateCache = null; // { state, at }
+const BOT_STATE_CACHE_MS = 20000;
+
+async function getBotState(opts = {}) {
   const fallback = { paused: false, mode: 'auto', pausedAt: 0, pausedSince: 0, pauseReason: '', changedBy: '', changedAt: 0 };
+  if (FORCE_PAUSED) {
+    return { ...fallback, paused: true, mode: 'paused', changedBy: 'kill-switch' };
+  }
+  if (!opts.fresh && botStateCache && Date.now() - botStateCache.at < BOT_STATE_CACHE_MS) {
+    return botStateCache.state;
+  }
   try {
     const doc = await fsGet('bot_settings/global');
-    if (!doc) return fallback;
+    if (!doc) {
+      botStateCache = { state: fallback, at: Date.now() };
+      return fallback;
+    }
     const paused = doc.paused === true || doc.mode === 'paused';
-    return {
+    const state = {
       paused,
       mode: paused ? 'paused' : 'auto',
       pausedAt: Number(doc.pausedAt || doc.pausedSince) || 0,
@@ -451,8 +472,13 @@ async function getBotState() {
       changedBy: typeof doc.changedBy === 'string' ? doc.changedBy : '',
       changedAt: Number(doc.changedAt) || 0
     };
+    botStateCache = { state, at: Date.now() };
+    return state;
   } catch (e) {
     logErr('getBotState', e);
+    // Read failed (e.g. Firestore quota exhausted): trust the last known
+    // state over the auto-reply fallback, so STOP never silently lifts.
+    if (botStateCache) return botStateCache.state;
     return fallback;
   }
 }
@@ -480,7 +506,17 @@ async function setPaused(paused, opts = {}) {
     data.pauseReason = '';
   }
   await fsPatch('bot_settings/global', data);
-  return { ...data, paused: Boolean(paused) };
+  const state = {
+    paused: Boolean(paused),
+    mode: data.mode,
+    pausedAt: data.pausedAt,
+    pausedSince: data.pausedSince,
+    pauseReason: data.pauseReason,
+    changedBy: data.changedBy,
+    changedAt: data.changedAt
+  };
+  botStateCache = { state, at: Date.now() };
+  return state;
 }
 
 async function getDailyStatus() {
@@ -2013,7 +2049,20 @@ async function runAdminCommand(ctx, chatId, rawText, { withKeyboard = false } = 
           }
           break;
         }
-        await sendAdmin(chatId, `⏸️ Anu is now <b>paused (STOP)</b>${args ? `\n📝 Reason: ${esc(clip(args, 200))}` : ''}\n\nAnu still reads every message and learns from it, and drafts replies for you in the dashboard — but it will NOT reply to customers. Resume with /resume.`);
+        // Verify the bot can actually read the new state back. If Firestore
+        // reads are failing (quota), other instances may keep replying —
+        // say so plainly instead of a false "paused" confirmation.
+        let verifyWarn = '';
+        try {
+          const check = await fsGet('bot_settings/global');
+          if (!check || !(check.paused === true || check.mode === 'paused')) {
+            verifyWarn = '\n\n⚠️ <b>ማስጠንቅቂያ:</b> STOP ተጽፏል ግን botው ማረጋገጥ አልቻለም። ለሰዎች መመለሱ ከቀጠለ Telegram Business → Chatbots → disconnect አድርግ።';
+          }
+        } catch (e) {
+          logErr('pause verify', e);
+          verifyWarn = '\n\n⚠️ <b>ማስጠንቅቂያ:</b> Firestore quota ሞቷል — botው የSTOP ሁኔታውን ማንበብ አይችልም፣ ለሰዎች መመለሱ ሊቀጥል ይችላል። ወዲያው ለማቆም Telegram Business → Chatbots → disconnect አድርግ።';
+        }
+        await sendAdmin(chatId, `⏸️ Anu is now <b>paused (STOP)</b>${args ? `\n📝 Reason: ${esc(clip(args, 200))}` : ''}\n\nAnu still reads every message and learns from it, and drafts replies for you in the dashboard — but it will NOT reply to customers. Resume with /resume.${verifyWarn}`);
         break;
       }
       case 'resume': {
@@ -2338,13 +2387,16 @@ export default async function handler(req, res) {
             groq: Boolean(GROQ_KEY),
             cerebras: Boolean(CEREBRAS_KEY),
             firebase: Boolean(FIREBASE_KEY),
-            webhookSecret: Boolean(WEBHOOK_SECRET)
+            webhookSecret: Boolean(WEBHOOK_SECRET),
+            forcePaused: FORCE_PAUSED
           },
           webhookUrl: WEBHOOK_URL,
           mode: st.mode,
           paused: st.paused,
           pausedSince: st.pausedSince,
-          pauseReason: st.pauseReason
+          pauseReason: st.pauseReason,
+          changedBy: st.changedBy,
+          changedAt: st.changedAt
         });
       }
       return res.status(200).json({ ok: true });
