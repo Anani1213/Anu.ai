@@ -36,9 +36,13 @@
                    The dashboard re-calls it while codePending.
                    agent with body.resumeCodeJob {jobId, site} runs
                    the same resume through the chat endpoint.
-     vault-save    owner — {site, email, password} AES-GCM encrypted
-     vault-list    owner — saved sites + emails only, never passwords
-     vault-forget  owner — {site}
+     vault-save    owner — {site, email, password, id?, oldEmail?}
+                   AES-GCM, one doc per account (site+email)
+     vault-login   owner — {site, email, password, auto?, save?}
+                   verify sign-in via worker BEFORE saving
+     vault-list    owner — ALL accounts (sites + emails only)
+     vault-forget  owner — {site, id?|email?|allAccounts?}
+     vault-permission owner — {site, id?|email?, auto|permission}
      search        owner — {q} → grounded web answer + sources (Gemini)
      job-create    owner — {title, site, account, url, plan[]} → long job
      job-list      owner — all long jobs (progress, no secrets)
@@ -117,7 +121,7 @@ import { existsSync } from 'node:fs';
 import { gunzipSync, deflateSync } from 'node:zlib';
 
 export const config = { maxDuration: 60 };
-const BACKEND_VERSION = '3.12.7'; // v3.12.7 STALL FIX: browserWorkerStep returns worker body (missing return made every browser_step no_result, silent infinite drive loop, heartbeat masked by lease saves) + no-progress tick escalation + login-block pauses with exact reason // // v3.12.6 worker-error fast recovery (8s first backoff, step_in_progress=busy not ladder, novel-progress-only ladder reset, error detail in job log) + verify-before-done enforced in code (complete_long_step needs evidence, finish_long_job needs every plan step evidenced, started/done claim guard) // v3.12.5 waiting_input skip/continue resume (assessment pause must not trap whole audit) // v3.12.4 coursework/long-browser orders -> durable long job (never ephemeral open_browser); coordinator excludes coursework + memory items // v3.12.3 lockout: trim COUNCIL_KEY env + given key (pasted newline locked owner out) // v3.12.2 lockout recovery: public OTA manifest/bundle read + key-check // v3.12.0 brain routing/eval, python delegation, Ge'ez PDF, memory synthesis, connector status, push completeness
+const BACKEND_VERSION = '3.12.8'; // v3.12.8 VAULT FIX: multi-account vault (site__sha256(email) docs, legacy migrate), index+5min cache quota resilience (storage_quota 503, stale list), verify-before-save vault-login, account threaded through coursework/login/open_browser/start_long_job/resolveJobLogin/check+list_logins; jobs bound to account+vaultId for 3 parallel accounts // v3.12.7 STALL FIX: browserWorkerStep returns worker body (missing return made every browser_step no_result, silent infinite drive loop, heartbeat masked by lease saves) + no-progress tick escalation + login-block pauses with exact reason // // v3.12.6 worker-error fast recovery (8s first backoff, step_in_progress=busy not ladder, novel-progress-only ladder reset, error detail in job log) + verify-before-done enforced in code (complete_long_step needs evidence, finish_long_job needs every plan step evidenced, started/done claim guard) // v3.12.5 waiting_input skip/continue resume (assessment pause must not trap whole audit) // v3.12.4 coursework/long-browser orders -> durable long job (never ephemeral open_browser); coordinator excludes coursework + memory items // v3.12.3 lockout: trim COUNCIL_KEY env + given key (pasted newline locked owner out) // v3.12.2 lockout recovery: public OTA manifest/bundle read + key-check // v3.12.0 brain routing/eval, python delegation, Ge'ez PDF, memory synthesis, connector status, push completeness
 
 /* ── Env ── */
 const GROQ_KEY = (process.env.GROQ_API_KEY || '').trim();
@@ -735,7 +739,9 @@ async function fsRequest(method, path, { params = [], body = undefined, timeoutM
   );
 }
 function fsError(op, path, r) {
-  return new Error(`Firestore ${op} ${path} failed: HTTP ${r.status} ${clip(r.raw, 200)}`);
+  const e = new Error(`Firestore ${op} ${path} failed: HTTP ${r.status} ${clip(r.raw, 200)}`);
+  e.status = r.status; e.firestore = true;
+  return e;
 }
 async function fsGet(path) {
   const r = await fsRequest('GET', path);
@@ -785,59 +791,650 @@ async function vaultDecrypt(enc, iv) {
   return new TextDecoder().decode(plain);
 }
 
+/* ── v3.12.8 VAULT: multi-account + quota resilience + verify ──
+   Root causes fixed: (1) doc id was normSite(site) only, so a
+   second account on one site overwrote the first ("forgotten");
+   (2) list-heavy reads burned Firestore quota (429 -> generic
+   500); (3) passwords were saved before any sign-in check.
+   Now: doc id = site__sha256(email lower)[:16], one doc per
+   account; legacy id=site docs are still read and migrated on
+   the next save of the SAME email (deleted only after the new
+   copy read-back verifies; a legacy doc for a different email
+   is another account and is never touched). A single index doc
+   (anu_logins_index/index, metadata only) + a 5-minute
+   in-memory cache keep list/getLogin off fsList in the common
+   path; fsList runs once to (re)build the index. Firestore
+   429 maps to a specific storage_quota 503 — never a generic
+   500, and never "no saved login" (which re-asked for logins
+   that were in fact saved). Passwords are never logged. */
+const VAULT_INDEX_DOC = 'anu_logins_index/index';
+const VAULT_INDEX_FALLBACK_DOC = 'anu_logins/__index'; // rules-allowed collection fallback
+const VAULT_CACHE_TTL_MS = 5 * 60 * 1000;
+const VAULT_INDEX_MAX_AGE_MS = 6 * 60 * 60 * 1000;
+const STORAGE_QUOTA_MESSAGE = 'Doom server storage quota is full right now — saved logins are NOT deleted; try again later today.';
+
+function vaultDocId(site, email) {
+  const h = createHash('sha256').update(String(email || '').trim().toLowerCase()).digest('hex').slice(0, 16);
+  return `${normSite(site)}__${h}`;
+}
+function isFirestoreQuotaError(e) {
+  if (!e) return false;
+  if (Number(e.status) === 429 && e.firestore) return true;
+  const m = String(e.message || e);
+  return /firestore/i.test(m) && (/HTTP 429/.test(m) || /RESOURCE_EXHAUSTED/i.test(m) || /quota/i.test(m));
+}
+function vaultErrorResponse(e) {
+  if (isFirestoreQuotaError(e)) {
+    return { status: 503, body: { ok: false, error: 'storage_quota', reason: 'storage_quota', message: STORAGE_QUOTA_MESSAGE } };
+  }
+  const status = Number(e && e.status) >= 400 && Number(e.status) < 500 ? Number(e.status) : 502;
+  return { status, body: { ok: false, error: (e && e.code) || 'vault_failed', message: clip(String((e && e.message) || 'Vault error'), 200) } };
+}
+function vaultInputError(message, code) {
+  const e = new Error(message); e.status = 400; e.code = code || 'bad_request'; return e;
+}
+
+/* Account matching: exact email, else secNNN token in the email,
+   else username (local part, exact or contained). An account
+   that matches nothing returns null — never a different
+   account (the old wrong-account bug). No account -> most
+   recently used/updated. Exact site beats site-key variants. */
+function secToken(s) {
+  const m = String(s || '').toLowerCase().match(/sec\d+/);
+  return m ? m[0] : '';
+}
+function accountMatchesEmail(email, account) {
+  const em = String(email || '').trim().toLowerCase();
+  const a = String(account || '').trim().toLowerCase();
+  if (!em || !a) return false;
+  if (em === a) return true;
+  const st = secToken(a);
+  if (st && secToken(em) === st) return true;
+  const local = em.split('@')[0];
+  if (local === a) return true;
+  if (!a.includes('@') && a.length >= 3 && local.includes(a)) return true;
+  return false;
+}
+function vaultSiteMatches(storedSite, site) {
+  const want = normSite(site);
+  if (!want) return true;
+  const have = normSite(storedSite);
+  if (have === want) return true;
+  if (siteFromHost(String(storedSite || '')) === want) return true;
+  // Legacy variant: saved "example.com" (examplecom) vs order "example".
+  if (have.startsWith(want) && have.length - want.length <= 3) return true;
+  return false;
+}
+function pickLoginAccount(accounts, site, account) {
+  const list = (Array.isArray(accounts) ? accounts : []).filter(x => x && x.email);
+  const forSite = site ? list.filter(x => vaultSiteMatches(x.site, site)) : list;
+  if (!forSite.length) return null;
+  const exactSite = forSite.filter(x => normSite(x.site) === normSite(site));
+  const pool = exactSite.length ? exactSite : forSite;
+  if (account) {
+    const byId = pool.find(x => x.id && String(x.id) === String(account).trim());
+    if (byId) return byId;
+    const exact = pool.find(x => String(x.email).trim().toLowerCase() === String(account).trim().toLowerCase());
+    if (exact) return exact;
+    const st = secToken(account);
+    if (st) {
+      const bySec = pool.find(x => secToken(x.email) === st);
+      if (bySec) return bySec;
+    }
+    return pool.find(x => accountMatchesEmail(x.email, account)) || null;
+  }
+  return [...pool].sort((a, b) =>
+    Math.max(Number(b.lastUsedAt || 0), Number(b.updatedAt || 0)) -
+    Math.max(Number(a.lastUsedAt || 0), Number(a.updatedAt || 0)))[0] || null;
+}
+
+/* Frontend account selection on an agent turn: body.loginAccount
+   {id,site,email} and/or loginAccountId / loginAccountEmail
+   (allowLogin=site remains the Ask-first allowance). Normalized
+   to {id,site,email,account}; honored for retry/new-job routing
+   (coursework, login branch, open_browser, start_long_job) when
+   the site matches — it never hijacks an order for another site. */
+function normalizeLoginAccountSelection(body) {
+  const b = body || {};
+  const la = b.loginAccount && typeof b.loginAccount === 'object' ? b.loginAccount
+    : (typeof b.loginAccount === 'string' && b.loginAccount.trim() ? { email: b.loginAccount.trim() } : {});
+  const id = String(b.loginAccountId || la.id || '').trim();
+  const email = String(b.loginAccountEmail || la.email || la.username || '').trim();
+  const site = normSite(la.site || b.loginSite || '');
+  if (!id && !email) return null;
+  return { id: id || null, site: site || null, email: email || '', account: email || id };
+}
+function selectedAccountForSite(selection, site) {
+  if (!selection || !selection.account) return '';
+  if (selection.site && site && normSite(selection.site) !== normSite(site)) return '';
+  return selection.account;
+}
+function vaultMeta(id, data) {
+  const d = data || {};
+  const site = normSite(d.site || String(id || '').split('__')[0]);
+  return {
+    id: String(id || ''), site,
+    email: typeof d.email === 'string' ? d.email : '',
+    auto: d.auto !== false,
+    verified: d.verified === true,
+    createdAt: Number(d.createdAt || 0), updatedAt: Number(d.updatedAt || 0),
+    lastUsedAt: Number(d.lastUsedAt || 0), lastVerifiedAt: Number(d.lastVerifiedAt || 0),
+    legacy: !String(id || '').includes('__')
+  };
+}
+function vaultPublicAccount(meta) {
+  return {
+    id: meta.id, site: meta.site, email: meta.email, username: meta.email,
+    auto: meta.auto !== false,
+    permission: meta.auto !== false ? 'automatic' : 'ask-first',
+    verified: meta.verified === true, loginVerified: meta.verified === true,
+    createdAt: Number(meta.createdAt || 0), updatedAt: Number(meta.updatedAt || 0),
+    lastUsedAt: Number(meta.lastUsedAt || 0), lastVerifiedAt: Number(meta.lastVerifiedAt || 0),
+    legacy: meta.legacy === true
+  };
+}
+
+function vaultCache() {
+  if (!globalThis.__doomVaultCache) {
+    globalThis.__doomVaultCache = { at: 0, complete: false, docs: new Map() };
+  }
+  return globalThis.__doomVaultCache;
+}
+function vaultCacheFresh() {
+  const c = vaultCache();
+  return c.complete && c.at && (Date.now() - c.at < VAULT_CACHE_TTL_MS);
+}
+function vaultCacheMetas() {
+  return [...vaultCache().docs.entries()].map(([id, d]) => vaultMeta(id, d)).filter(m => m.email);
+}
+function vaultCacheUpsert(id, doc) {
+  const c = vaultCache();
+  const prev = c.docs.get(id) || {};
+  c.docs.set(id, { ...prev, ...doc });
+  if (c.complete) c.at = Date.now();
+}
+function vaultCacheRemove(id) {
+  const c = vaultCache();
+  c.docs.delete(id);
+  if (c.complete) c.at = Date.now();
+}
+function vaultCacheSetAll(docs) {
+  const c = vaultCache();
+  const next = new Map();
+  for (const d of docs || []) {
+    const prev = c.docs.get(d.id) || {};
+    // Keep a cached encrypted copy when the new entry is metadata-only.
+    next.set(d.id, { ...prev, ...d.data, ...(d.data && d.data.enc ? {} : (prev.enc ? { enc: prev.enc, iv: prev.iv } : {})) });
+  }
+  // Preserve a just-saved account a parallel load snapshot missed.
+  const maxNew = Math.max(0, ...[...next.values()].map(d => Number(d.updatedAt || 0)));
+  for (const [id, prev] of c.docs.entries()) {
+    if (!next.has(id) && Number(prev.updatedAt || 0) > maxNew && prev.email) next.set(id, prev);
+  }
+  c.docs = next;
+  c.complete = true;
+  c.at = Date.now();
+}
+
+/* Index writes are serialized and build their payload from the
+   cache at execution time, so 3 parallel account saves cannot
+   overwrite each other's index entry. Best-effort: the account
+   docs themselves are the truth; a stale index is rebuilt by
+   list after VAULT_INDEX_MAX_AGE_MS or on a missing-doc read. */
+function queueVaultIndexWrite() {
+  const run = async () => {
+    if (!vaultCache().complete) return false;
+    const payload = { accounts: vaultCacheMetas(), updatedAt: Date.now() };
+    try { await fsPatch(VAULT_INDEX_DOC, payload); return true; }
+    catch (_e) {
+      try { await fsPatch(VAULT_INDEX_FALLBACK_DOC, payload); return true; }
+      catch (_e2) { return false; }
+    }
+  };
+  const prev = globalThis.__doomVaultIndexChain || Promise.resolve();
+  const next = prev.then(run, run);
+  globalThis.__doomVaultIndexChain = next.catch(() => false);
+  return next;
+}
+async function readVaultIndex() {
+  const settled = await Promise.allSettled([fsGet(VAULT_INDEX_DOC), fsGet(VAULT_INDEX_FALLBACK_DOC)]);
+  let best = null, quotaErr = null;
+  for (const s of settled) {
+    if (s.status === 'fulfilled' && s.value && Array.isArray(s.value.accounts)) {
+      if (!best || Number(s.value.updatedAt || 0) > Number(best.updatedAt || 0)) best = s.value;
+    } else if (s.status === 'rejected' && isFirestoreQuotaError(s.reason)) quotaErr = s.reason;
+  }
+  if (!best && quotaErr) throw quotaErr;
+  return best;
+}
+async function loadVaultMeta({ forceList = false } = {}) {
+  if (!forceList && vaultCacheFresh()) {
+    return { accounts: vaultCacheMetas(), stale: false, source: 'cache' };
+  }
+  let index = null;
+  if (!forceList) {
+    try { index = await readVaultIndex(); }
+    catch (e) {
+      if (vaultCache().complete || vaultCache().docs.size) {
+        return { accounts: vaultCacheMetas(), stale: true, source: 'cache' };
+      }
+      throw e;
+    }
+  }
+  if (index && Date.now() - Number(index.updatedAt || 0) < VAULT_INDEX_MAX_AGE_MS) {
+    vaultCacheSetAll(index.accounts.map(m => ({ id: m.id, data: m })));
+    return { accounts: vaultCacheMetas(), stale: false, source: 'index' };
+  }
+  // No index (or too old to trust): list ONCE and rebuild it.
+  let docs;
+  try { docs = await fsList('anu_logins'); }
+  catch (e) {
+    if (index) {
+      vaultCacheSetAll(index.accounts.map(m => ({ id: m.id, data: m })));
+      return { accounts: vaultCacheMetas(), stale: true, source: 'index' };
+    }
+    if (vaultCache().complete || vaultCache().docs.size) {
+      return { accounts: vaultCacheMetas(), stale: true, source: 'cache' };
+    }
+    throw e;
+  }
+  const accounts = docs
+    .filter(d => d.id !== '__index' && d.data && (d.data.email || d.data.enc))
+    .map(d => ({ id: d.id, data: { ...d.data, site: normSite(d.data.site || String(d.id).split('__')[0]) } }));
+  vaultCacheSetAll(accounts);
+  queueVaultIndexWrite().catch(() => {});
+  return { accounts: vaultCacheMetas(), stale: false, source: 'list' };
+}
+async function vaultListAccounts() {
+  const { accounts, stale, source } = await loadVaultMeta();
+  const logins = accounts.map(vaultPublicAccount)
+    .sort((a, b) => a.site.localeCompare(b.site) || a.email.localeCompare(b.email));
+  return { logins, stale: stale === true, source };
+}
+async function fetchVaultDoc(id, { direct = false } = {}) {
+  if (!direct) {
+    const cached = vaultCache().docs.get(id);
+    if (cached && cached.enc && cached.iv) return { id, data: cached };
+  }
+  const doc = await fsGet(`anu_logins/${id}`);
+  if (doc) vaultCacheUpsert(id, doc);
+  return doc ? { id, data: doc } : null;
+}
+
+/* Upsert ONE account (site+email). Never touches other accounts
+   on the site. body.id / oldEmail identify an edit/rename.
+   Read-back verifies the stored copy (decrypt-compare when a
+   password was given; the password itself is never logged). */
+async function saveVaultLogin(opts) {
+  const o = opts || {};
+  let site = normSite(o.site);
+  let email = String(o.email || '').trim();
+  const password = o.password === undefined || o.password === null ? '' : String(o.password);
+  const auto = (o.auto === true || o.auto === false) ? o.auto : null;
+  // Complete cache first so the index write covers every account.
+  await loadVaultMeta().catch(() => null);
+  let existing = null, existingId = null, legacy = null;
+  if (o.id) {
+    const hit = await fetchVaultDoc(String(o.id), { direct: true });
+    if (hit) { existing = hit.data; existingId = hit.id; }
+  }
+  if (!existing && o.oldEmail && site) {
+    const oldId = vaultDocId(site, o.oldEmail);
+    const hit = await fetchVaultDoc(oldId, { direct: true });
+    if (hit) { existing = hit.data; existingId = hit.id; }
+    else {
+      const leg = await fetchVaultDoc(site, { direct: true });
+      if (leg && accountMatchesEmail(leg.data.email, o.oldEmail) &&
+          String(leg.data.email).toLowerCase() === String(o.oldEmail).trim().toLowerCase()) {
+        existing = leg.data; existingId = leg.id;
+      }
+    }
+  }
+  if (!site && existing) site = normSite(existing.site || String(existingId).split('__')[0]);
+  if (!site) throw vaultInputError('site is required');
+  if (!email && existing) email = String(existing.email || '').trim();
+  if (!email) throw vaultInputError('email (or username) is required to add a login');
+  const targetId = vaultDocId(site, email);
+  if (!existing || existingId !== targetId) {
+    const target = await fetchVaultDoc(targetId, { direct: true });
+    if (target && existing && existingId !== targetId) {
+      const e = new Error(`A saved login for ${email} on ${site} already exists — edit that account instead.`);
+      e.status = 409; e.code = 'account_exists'; throw e;
+    }
+    if (target && !existing) { existing = target.data; existingId = target.id; }
+  }
+  // Legacy migration: only the SAME email's legacy doc.
+  if (existingId !== site) {
+    const leg = await fetchVaultDoc(site, { direct: true }).catch(() => null);
+    if (leg && String(leg.data.email || '').trim().toLowerCase() === email.toLowerCase()) legacy = leg;
+  }
+  const base = existing || (legacy ? legacy.data : null) || {};
+  const created = !existing && !legacy;
+  let enc = base.enc || '', iv = base.iv || '';
+  if (password) { const made = await vaultEncrypt(password); enc = made.enc; iv = made.iv; }
+  if (!enc || !iv) throw vaultInputError('site, email (or username) and password are required to add a login');
+  const now = Date.now();
+  const loginVerified = o.verified !== undefined ? o.verified === true
+    : (password ? false : base.verified === true);
+  const doc = {
+    site, email, enc, iv,
+    auto: auto !== null ? auto : base.auto !== false,
+    verified: loginVerified,
+    createdAt: Number(base.createdAt || 0) || now,
+    updatedAt: now,
+    lastUsedAt: Number(base.lastUsedAt || 0),
+    lastVerifiedAt: Number(o.lastVerifiedAt || base.lastVerifiedAt || 0)
+  };
+  await fsPatch(`anu_logins/${targetId}`, doc);
+  const back = await fsGet(`anu_logins/${targetId}`).catch(() => null);
+  let readBack = Boolean(back && String(back.email || '').toLowerCase() === email.toLowerCase() && back.enc && back.iv);
+  if (readBack && password) {
+    try { readBack = (await vaultDecrypt(back.enc, back.iv)) === password; }
+    catch (_e) { readBack = false; }
+  }
+  vaultCacheUpsert(targetId, back || doc);
+  if (!readBack) {
+    const e = new Error('Saved login could not be read back from storage — try again.');
+    e.status = 502; e.code = 'vault_readback_failed'; throw e;
+  }
+  // Verified copy exists: now remove the renamed-from / legacy doc.
+  const removeIds = [];
+  if (existingId && existingId !== targetId) removeIds.push(existingId);
+  if (legacy && legacy.id !== targetId && !removeIds.includes(legacy.id)) removeIds.push(legacy.id);
+  for (const rid of removeIds) {
+    await fsDelete(`anu_logins/${rid}`).catch(() => {});
+    vaultCacheRemove(rid);
+  }
+  const indexOk = await queueVaultIndexWrite().catch(() => false);
+  return {
+    ok: true, id: targetId, site, email, username: email, created,
+    auto: doc.auto, permission: doc.auto ? 'automatic' : 'ask-first',
+    verified: readBack, loginVerified, lastVerifiedAt: doc.lastVerifiedAt,
+    updatedAt: doc.updatedAt, ...(indexOk ? {} : { indexStale: true })
+  };
+}
+
+async function deleteVaultAccounts(ids) {
+  await loadVaultMeta().catch(() => null);
+  const deleted = [];
+  for (const id of ids || []) {
+    await fsDelete(`anu_logins/${id}`);
+    vaultCacheRemove(id);
+    deleted.push(id);
+  }
+  let verified = true;
+  for (const id of deleted) {
+    const back = await fsGet(`anu_logins/${id}`).catch(() => null);
+    if (back) verified = false;
+  }
+  await queueVaultIndexWrite().catch(() => false);
+  return { deleted, verified };
+}
+
+/* Resolve a vault target from {site, id, email/account}.
+   Site-only with several accounts is an explicit 400 listing
+   the emails (old frontend compat: single account just works). */
+async function resolveVaultTarget({ site, id, email, account, allAccounts } = {}) {
+  const { accounts, stale } = await loadVaultMeta();
+  const siteN = normSite(site);
+  if (id) {
+    const hit = accounts.find(a => a.id === String(id));
+    if (hit) return { target: hit, accounts, stale };
+    const direct = await fetchVaultDoc(String(id), { direct: true }).catch(() => null);
+    if (direct) return { target: vaultMeta(direct.id, direct.data), accounts, stale };
+    return { error: { status: 404, body: { ok: false, error: 'not_found', message: 'No saved login with that id.' } }, accounts, stale };
+  }
+  const wanted = String(email || account || '').trim();
+  const forSite = siteN ? accounts.filter(a => vaultSiteMatches(a.site, siteN)) : accounts;
+  if (wanted) {
+    const hit = pickLoginAccount(forSite, siteN, wanted);
+    if (hit) return { target: hit, accounts, stale };
+    return { error: { status: 404, body: { ok: false, error: 'not_found', message: `No saved login for ${wanted} on ${siteN || 'that site'}.`, emails: forSite.map(a => a.email) } }, accounts, stale };
+  }
+  if (!siteN) {
+    return { error: { status: 400, body: { ok: false, error: 'site_required', message: 'site (or id/email) is required' } }, accounts, stale };
+  }
+  if (allAccounts === true) return { targets: forSite, accounts, stale };
+  if (!forSite.length) return { targets: [], accounts, stale };
+  if (forSite.length === 1) return { target: forSite[0], accounts, stale };
+  return {
+    error: {
+      status: 400,
+      body: {
+        ok: false, error: 'multiple_accounts',
+        message: `Several accounts are saved for ${siteN} — give id or email to choose one (or allAccounts:true to forget all).`,
+        emails: forSite.map(a => a.email),
+        accounts: forSite.map(a => ({ id: a.id, email: a.email }))
+      }
+    }, accounts, stale
+  };
+}
+
+/* Classify a worker sign-in attempt. Pure — unit-tested.
+   Outcomes: signed_in | wrong_password | site_down | busy |
+   storage_quota | code_needed | unknown. */
+function classifyLoginResult(input) {
+  const o = input || {};
+  const steps = (Array.isArray(o.steps) ? o.steps : []).map(s => String((s && s.text) || s || ''));
+  const text = [o.result || '', o.snapshotText || '', (o.snapshot && o.snapshot.text) || '', o.error || '', steps.join('\n')].join('\n');
+  const url = String(o.url || '');
+  const status = String(o.status || '');
+  if (o.errorCode === 'storage_quota' || /RESOURCE_EXHAUSTED|storage quota is full/i.test(text) ||
+      (/firestore/i.test(text) && /429|quota/i.test(text))) {
+    return { outcome: 'storage_quota', reason: 'storage_quota', message: STORAGE_QUOTA_MESSAGE };
+  }
+  if (Number(o.httpStatus) === 429 || o.errorCode === 'browser_busy' || o.errorCode === 'step_in_progress' ||
+      /browser busy|step_in_progress/i.test(text)) {
+    return { outcome: 'busy', reason: 'busy', message: 'The browser is busy with another account right now — the login was not saved; try again in a minute.' };
+  }
+  if (status === 'waiting_code' || o.errorCode === 'verification_code_required' ||
+      steps.some(s => /waiting for verification code/i.test(s)) ||
+      /enter (the |your )?(verification )?code|6-digit code/i.test(text)) {
+    return { outcome: 'code_needed', reason: 'code_needed', message: 'The site sent a verification code — enter the code to finish signing in. The login is not saved yet.' };
+  }
+  const maintenance = (typeof isMaintenanceText === 'function' && isMaintenanceText(text.slice(0, 4000))) ||
+    /down for (scheduled )?maintenance|under maintenance|maintenance mode|temporarily unavailable|service unavailable/i.test(text);
+  if (maintenance || /browser (failed|timed out)|worker unreachable|no sign-in form|sign-in form not found/i.test(text) ||
+      Number(o.httpStatus) === 502 || Number(o.httpStatus) === 503) {
+    return { outcome: 'site_down', reason: 'site_down', message: 'The site is down or unreachable right now, so the login could not be checked — it was not saved. Try again when the site is back.' };
+  }
+  const onLoginPage = /\/(login|signin|sign-in|auth)(\/|$|\?|#)/i.test(url) || /login\/index\.php/i.test(url);
+  const rejected = /invalid (login|username|password|credentials)|incorrect (password|username)|wrong password|login failed|sign-in failed|authentication failed|please try again/i.test(text);
+  if (rejected || (onLoginPage && /password|log ?in|sign ?in/i.test(text))) {
+    return { outcome: 'wrong_password', reason: 'wrong_password', message: 'The site rejected this email/password — check the password and try again. Nothing was saved.' };
+  }
+  const signedStep = steps.some(s => s.trim() === 'Signed in');
+  const pastLogin = !onLoginPage && /log ?out|my courses|dashboard|profile|welcome/i.test(text);
+  if ((signedStep || pastLogin) && !/verification code|log ?in to continue/i.test(text)) {
+    return { outcome: 'signed_in', reason: 'signed_in', message: 'Signed in — login verified and saved.' };
+  }
+  return { outcome: 'unknown', reason: 'unknown', message: 'The sign-in could not be verified — the login was not saved. Try again.' };
+}
+
+const LOGIN_SITE_URLS = {
+  digitalamhara: 'https://digitalamhara.et/dl/login/index.php',
+  udacity: 'https://auth.udacity.com/sign-in',
+  github: 'https://github.com/login',
+  vercel: 'https://vercel.com/login',
+  google: 'https://accounts.google.com',
+  gmail: 'https://mail.google.com'
+};
+function knownLoginUrl(site, bodyUrl) {
+  const s = normSite(site);
+  if (LOGIN_SITE_URLS[s]) return LOGIN_SITE_URLS[s];
+  const given = String(bodyUrl || '').trim();
+  if (/^https:\/\//i.test(given) && !isPrivateUrl(given)) return given;
+  if (LOGIN_SITE_HOSTS[s]) return 'https://' + LOGIN_SITE_HOSTS[s] + '/';
+  return null;
+}
+
+/* vault-login: verify BEFORE save. Attempts a real sign-in via
+   the worker (bounded ~50 s); only a proven sign-in is saved
+   as verified. Wrong password / site down / busy / quota /
+   code-needed save nothing (code-needed may save unverified
+   only when body.saveUnverified is true). Unknown site saves
+   unverified with an honest message. */
+async function vaultLoginVerify(body) {
+  const b = body || {};
+  const site = normSite(b.site);
+  const email = String(b.email || b.username || '').trim();
+  const password = String(b.password || '');
+  const permRaw = b.auto !== undefined ? b.auto : b.permission;
+  const auto = permRaw === true || permRaw === 'true' || permRaw === 'automatic' ? true
+    : permRaw === false || permRaw === 'false' || permRaw === 'ask' || permRaw === 'ask-first' ? false : null;
+  const save = b.save !== false;
+  if (!site || !email || !password) {
+    return { status: 400, body: { ok: false, error: 'missing_fields', message: 'site, email and password are required' } };
+  }
+  const url = knownLoginUrl(site, b.url);
+  if (!url) {
+    if (!save) return { status: 200, body: { ok: true, saved: false, site, email, verified: false, loginVerified: false, reason: 'unknown_site', message: 'not saved, not verified (unknown site)' } };
+    const saved = await saveVaultLogin({ site, email, password, auto, verified: false });
+    // verified:false here = sign-in NOT verified (read-back is in
+    // saved.verified internally); loginVerified says the same.
+    return { status: 200, body: { ...saved, saved: true, verified: false, loginVerified: false, reason: 'unknown_site', message: 'saved, not verified (unknown site)' } };
+  }
+  if (!BROWSER_WORKER_URL) {
+    return { status: 503, body: { ok: false, reason: 'busy', saved: false, site, email, message: 'The browser worker is not configured, so the login could not be checked — it was not saved.' } };
+  }
+  let jobId = null, final = null;
+  try {
+    jobId = await browserWorkerStart(url, `Log in to ${site} with the saved login and report whether sign-in succeeded.`,
+      site, { email, password }, null, email);
+    const deadline = Date.now() + 50000;
+    while (Date.now() < deadline) {
+      const st = await browserWorkerStatus(jobId, '0');
+      if (st) final = st;
+      if (st && (st.status === 'done' || st.status === 'failed' || st.status === 'waiting_code')) break;
+      await sleepMs(2000);
+    }
+  } catch (e) {
+    if (e && e.status === 429) {
+      const c = classifyLoginResult({ httpStatus: 429 });
+      return { status: 429, body: { ok: false, reason: c.reason, saved: false, site, email, message: c.message } };
+    }
+    if (isFirestoreQuotaError(e)) throw e;
+    const c = classifyLoginResult({ error: String((e && e.message) || 'worker error') });
+    return { status: 200, body: { ok: false, reason: c.reason === 'unknown' ? 'site_down' : c.reason, saved: false, site, email, message: c.message } };
+  }
+  const steps = final && Array.isArray(final.steps) ? final.steps.map(s => (s && s.text) || s) : [];
+  const cls = classifyLoginResult({
+    status: final ? final.status : 'running', steps,
+    result: final ? String(final.result || '') : '', url: (final && final.url) || url
+  });
+  if (cls.outcome === 'signed_in') {
+    if (!save) {
+      return { status: 200, body: { ok: true, saved: false, site, email, verified: true, loginVerified: true, jobId, message: 'Signed in — login verified (not saved, save:false).' } };
+    }
+    try {
+      const saved = await saveVaultLogin({ site, email, password, auto, verified: true, lastVerifiedAt: Date.now() });
+      return { status: 200, body: { ...saved, saved: true, jobId, message: cls.message } };
+    } catch (e) {
+      if (isFirestoreQuotaError(e)) {
+        return { status: 503, body: { ok: false, error: 'storage_quota', reason: 'storage_quota', saved: false, site, email, loginVerified: true, jobId, message: STORAGE_QUOTA_MESSAGE } };
+      }
+      throw e;
+    }
+  }
+  if (cls.outcome === 'code_needed') {
+    if (save && b.saveUnverified === true) {
+      const saved = await saveVaultLogin({ site, email, password, auto, verified: false });
+      return { status: 200, body: { ...saved, ok: false, saved: true, reason: 'code_needed', jobId, message: cls.message + ' Saved unverified because saveUnverified was set.' } };
+    }
+    return { status: 200, body: { ok: false, reason: 'code_needed', saved: false, site, email, jobId, message: cls.message } };
+  }
+  const status = cls.outcome === 'busy' ? 429 : cls.outcome === 'storage_quota' ? 503 : 200;
+  return { status, body: { ok: false, reason: cls.reason, saved: false, site, email, jobId, message: cls.message } };
+}
+
 // Env-var logins take priority: LOGIN_<SITE>_EMAIL / LOGIN_<SITE>_PASSWORD.
 function envLogin(site) {
   const k = siteEnvKey(site);
   const email = process.env[`LOGIN_${k}_EMAIL`] || '';
   const password = process.env[`LOGIN_${k}_PASSWORD`] || '';
-  if (email && password) return { email, password, source: 'env', auto: true };
+  if (email && password) return { email, password, source: 'env', auto: true, id: null, site: normSite(site), verified: false };
   return null;
 }
-async function getLogin(site) {
+async function loginFromDoc(id, data) {
+  const password = await vaultDecrypt(data.enc, data.iv);
+  const meta = vaultMeta(id, data);
+  // lastUsedAt: cache immediately, persist at most hourly
+  // (quota) — fire-and-forget, never blocks or fails the login.
+  const now = Date.now();
+  vaultCacheUpsert(id, { lastUsedAt: now });
+  if (now - Number(data.lastUsedAt || 0) > 60 * 60 * 1000) {
+    fsPatch(`anu_logins/${id}`, { lastUsedAt: now })
+      .then(() => queueVaultIndexWrite()).catch(() => {});
+  }
+  return { email: meta.email, password, source: 'vault', auto: meta.auto, id, site: meta.site, verified: meta.verified };
+}
+async function getLogin(site, account) {
   const fromEnv = envLogin(site);
-  if (fromEnv) return fromEnv;
+  if (fromEnv && (!account || accountMatchesEmail(fromEnv.email, account))) return fromEnv;
   if (!VAULT_KEY) return null;
   try {
-    let doc = await fsGet(`anu_logins/${normSite(site)}`);
-    if (!doc || !doc.enc || !doc.iv) {
-      // Site-key variants: a login saved as "example.com" must match
-      // a login order parsed as site "example" (and vice versa).
-      const docs = await fsList('anu_logins').catch(() => []);
-      const hit = docs.find(d => d.data && d.data.enc &&
-        (normSite(d.id) === normSite(site) || siteFromHost(d.id) === normSite(site) ||
-         normSite(d.id).startsWith(normSite(site))));
-      doc = hit ? hit.data : null;
+    // Fresh complete cache is authoritative — no Firestore read.
+    if (vaultCacheFresh()) {
+      const pick = pickLoginAccount(vaultCacheMetas(), site, account);
+      if (!pick) return null;
+      const hit = await fetchVaultDoc(pick.id);
+      if (hit && hit.data.enc && hit.data.iv) return await loginFromDoc(hit.id, hit.data);
+      // Cached metadata but the doc vanished: rebuild once below.
+    } else if (account && String(account).includes('@')) {
+      // Direct docs first (new id + legacy): no list, no index.
+      const ids = [vaultDocId(site, account), normSite(site)];
+      const settled = await Promise.allSettled(ids.map(id => fetchVaultDoc(id, { direct: true })));
+      let quotaErr = null;
+      for (const s of settled) {
+        if (s.status === 'fulfilled' && s.value && s.value.data.enc && s.value.data.iv &&
+            String(s.value.data.email || '').trim().toLowerCase() === String(account).trim().toLowerCase()) {
+          return await loginFromDoc(s.value.id, s.value.data);
+        }
+        if (s.status === 'rejected' && isFirestoreQuotaError(s.reason)) quotaErr = s.reason;
+      }
+      if (quotaErr && !vaultCache().docs.size) throw quotaErr;
     }
-    if (!doc || !doc.enc || !doc.iv) return null;
-    const password = await vaultDecrypt(doc.enc, doc.iv);
-    return { email: typeof doc.email === 'string' ? doc.email : '', password, source: 'vault', auto: doc.auto !== false };
+    let meta = await loadVaultMeta();
+    let pick = pickLoginAccount(meta.accounts, site, account);
+    if (!pick) return null;
+    let hit = await fetchVaultDoc(pick.id);
+    if (!hit || !hit.data.enc || !hit.data.iv) {
+      meta = await loadVaultMeta({ forceList: true });
+      pick = pickLoginAccount(meta.accounts, site, account);
+      if (!pick) return null;
+      hit = await fetchVaultDoc(pick.id, { direct: true });
+      if (!hit || !hit.data.enc || !hit.data.iv) return null;
+    }
+    return await loginFromDoc(hit.id, hit.data);
   } catch (e) {
+    if (isFirestoreQuotaError(e)) throw e; // callers must not read quota as "no login"
     logErr('getLogin', e);
     return null;
   }
 }
 
-/* v3.2 (L3): per-login "Ask first". A vault login with auto:false is NOT
-   auto-used. Returns { login, needsApproval }. Env logins have no flag
-   and are always automatic. allowLoginSite is the one-turn allowance
-   from the dashboard (the user just tapped Allow for this site). */
-async function getLoginGated(site, allowLoginSite) {
-  const login = await getLogin(site);
+/* Per-login "Ask first": a vault login with auto:false is NOT
+   auto-used. allowLoginSite is the one-turn allowance from the
+   dashboard (site, or the exact account email). */
+async function getLoginGated(site, allowLoginSite, account) {
+  const login = await getLogin(site, account);
   if (!login) return { login: null, needsApproval: false };
   if (login.auto !== false) return { login, needsApproval: false };
-  if (allowLoginSite && normSite(allowLoginSite) === normSite(site)) return { login, needsApproval: false };
-  return { login: null, needsApproval: true };
+  const allow = String(allowLoginSite || '').trim();
+  if (allow && normSite(allow) === normSite(site)) return { login, needsApproval: false };
+  if (allow && allow.toLowerCase() === String(login.email || '').toLowerCase()) return { login, needsApproval: false };
+  return { login: null, needsApproval: true, pendingAccount: { id: login.id || null, email: login.email || '' } };
 }
 
-// Backstop for the worker paths: resolve a login for the browser worker,
-// honouring the Ask-first gate. Throws an error with .needsApproval.
-async function resolveLoginForWorker(loginSite, login, allowLogin) {
+// Backstop for the worker paths: resolve a login for the browser
+// worker, honouring the Ask-first gate and the account binding.
+async function resolveLoginForWorker(loginSite, login, allowLogin, account) {
   if (login) return login;
   if (!loginSite) return null;
-  const gated = await getLoginGated(loginSite, allowLogin);
+  const gated = await getLoginGated(loginSite, allowLogin, account);
   if (gated.needsApproval) {
     const e = new Error('needs_approval');
-    e.needsApproval = { site: normSite(loginSite) };
+    e.needsApproval = { site: normSite(loginSite), account: account || (gated.pendingAccount && gated.pendingAccount.email) || '' };
     throw e;
   }
   return gated.login;
@@ -1100,10 +1697,10 @@ async function gmailSend(to, subject, body) {
 }
 
 /* ── Browser worker bridge ── */
-async function browserWorkerRun(url, instruction, loginSite, login, allowLogin) {
+async function browserWorkerRun(url, instruction, loginSite, login, allowLogin, account) {
   if (!BROWSER_WORKER_URL) throw new Error('Browser worker not configured — set BROWSER_WORKER_URL in Vercel.');
-  const resolvedLogin = await resolveLoginForWorker(loginSite, login, allowLogin);
-  const payload = { url, instruction, loginSite: loginSite || null };
+  const resolvedLogin = await resolveLoginForWorker(loginSite, login, allowLogin, account);
+  const payload = { url, instruction, loginSite: loginSite || null, account: account || (resolvedLogin && resolvedLogin.email) || null };
   // Login credentials go ONLY to the worker over HTTPS, never into logs.
   // A code-login marker is never sent — the worker's email-only path
   // needs the email alone.
@@ -1121,10 +1718,10 @@ async function browserWorkerRun(url, instruction, loginSite, login, allowLogin) 
 // Start an async worker job (live browser card). Returns the jobId.
 // A 429 from the worker is re-thrown with status 429 so the caller can
 // pass through {error:'browser busy'}.
-async function browserWorkerStart(url, instruction, loginSite, login, allowLogin) {
+async function browserWorkerStart(url, instruction, loginSite, login, allowLogin, account) {
   if (!BROWSER_WORKER_URL) throw new Error('Browser worker not configured — set BROWSER_WORKER_URL in Vercel.');
-  const resolvedLogin = await resolveLoginForWorker(loginSite, login, allowLogin);
-  const payload = { url, instruction, loginSite: loginSite || null, async: true };
+  const resolvedLogin = await resolveLoginForWorker(loginSite, login, allowLogin, account);
+  const payload = { url, instruction, loginSite: loginSite || null, account: account || (resolvedLogin && resolvedLogin.email) || null, async: true };
   // Login credentials go ONLY to the worker over HTTPS, never into logs.
   // A code-login marker is never sent — the worker's email-only path
   // needs the email alone.
@@ -1365,6 +1962,7 @@ function parseBrowserBody(body) {
   let url = String(body.url || '').trim();
   const instruction = String(body.instruction || '').trim();
   const loginSite = String(body.loginSite || '').trim() || null;
+  const account = String(body.account || '').trim() || null;
   const login = body.login && body.login.email && body.login.password
     ? { email: String(body.login.email), password: String(body.login.password) }
     : null;
@@ -1374,7 +1972,7 @@ function parseBrowserBody(body) {
   }
   if (!url) return { error: 'URL is required (or a search instruction — searches use Bing, Google blocks the worker).' };
   if (!/^https?:\/\//i.test(url)) return { error: 'URL must start with http:// or https://' };
-  return { url, instruction: instruction || 'Open this page and report what you see.', loginSite, login };
+  return { url, instruction: instruction || 'Open this page and report what you see.', loginSite, login, account };
 }
 
 // Strip command framing words, keep the real search question.
@@ -1867,7 +2465,8 @@ const AGENT_TOOLS = [
         properties: {
           instruction: { type: 'string', description: 'What the browser should do, e.g. "search what is a web browser" or "log into Gemini with the saved login"' },
           url: { type: 'string', description: 'Page to open. Optional: omit for searches (a Bing search URL is built) or to just open the browser home page.' },
-          loginSite: { type: 'string', description: 'Site to sign into with a saved login, e.g. "gemini". Only set when the user asked to log in AND check_login already confirmed a saved login exists.' }
+          loginSite: { type: 'string', description: 'Site to sign into with a saved login, e.g. "gemini". Only set when the user asked to log in AND check_login already confirmed a saved login exists.' },
+          account: { type: 'string', description: 'Which saved account on that site: email, username, or secNNN token (e.g. "sec288"). Omit for the most recently used account. Several accounts per site can be saved and run in parallel.' }
         },
         required: ['instruction']
       }
@@ -1891,11 +2490,12 @@ const AGENT_TOOLS = [
     type: 'function',
     function: {
       name: 'request_login',
-      description: 'Ask the user for the login details for a site, right here in the chat. Call this ONLY after check_login confirmed no saved login exists for the site. The dashboard shows a login card in the chat where he enters his email + password; the login is saved encrypted and the original task is retried automatically. Never ask for a password in chat text, and never tell him to go to the Logins panel.',
+      description: 'Ask the user for the login details for a site, right here in the chat. Call this ONLY after check_login confirmed no saved login exists for the site/account. The dashboard shows a login card in the chat where he enters his email + password; the login is saved encrypted (as an additional account — other saved accounts on the site are kept) and the original task is retried automatically. Never ask for a password in chat text, and never tell him to go to the Logins panel.',
       parameters: {
         type: 'object',
         properties: {
-          site: { type: 'string', description: 'Site name, e.g. "gemini", "udacity", "github"' }
+          site: { type: 'string', description: 'Site name, e.g. "gemini", "udacity", "github"' },
+          account: { type: 'string', description: 'Account being asked for (email/username/secNNN), when a specific account is missing.' }
         },
         required: ['site']
       }
@@ -1966,11 +2566,12 @@ const AGENT_TOOLS = [
     type: 'function',
     function: {
       name: 'check_login',
-      description: 'Check whether a login is saved for a site (in the encrypted vault or env). Returns whether it exists and the saved email — never a password.',
+      description: 'Check whether a login is saved for a site (in the encrypted vault or env). Several accounts per site may be saved: returns the matching email plus the full accounts list for the site — never a password.',
       parameters: {
         type: 'object',
         properties: {
-          site: { type: 'string', description: 'Site name, e.g. "gemini", "udacity", "github"' }
+          site: { type: 'string', description: 'Site name, e.g. "gemini", "udacity", "github"' },
+          account: { type: 'string', description: 'Specific account to check: email, username, or secNNN token. Omit for the most recently used.' }
         },
         required: ['site']
       }
@@ -2000,7 +2601,7 @@ const AGENT_TOOLS = [
         properties: {
           title: { type: 'string', description: 'Short job title, e.g. "Digital Amhara — Yeabsisra (sec320)"' },
           site: { type: 'string', description: 'Site id for the saved login, e.g. "digitalamhara"' },
-          account: { type: 'string', description: 'Account email the job runs as, e.g. "motta_sec320_@gmail.com". Must match the saved login email for that site.' },
+          account: { type: 'string', description: 'Account the job runs as: email, username, or secNNN token, e.g. "sec320". Selects that saved login; the job is bound to it and runs in parallel with other accounts\' jobs without disturbing them.' },
           url: { type: 'string', description: 'Start page URL, e.g. "https://digitalamhara.et/dl/"' },
           plan: { type: 'array', items: { type: 'string' }, description: 'Ordered step labels, e.g. ["Basic M1", "Basic M2", "Basic Final", "Intermediate M1", ...]. NEVER include a certification or final assessment step — those are his own, Doom never takes them.' }
         },
@@ -2198,7 +2799,7 @@ const AGENT_TOOLS = [
     type: 'function',
     function: {
       name: 'list_logins',
-      description: 'List all saved logins (site names + emails only, never passwords).',
+      description: 'List ALL saved logins — every account on every site (site names + emails only, never passwords).',
       parameters: { type: 'object', properties: {} }
     }
   }
@@ -2310,20 +2911,29 @@ async function agentToolCall(name, args, ctx) {
     let url = String((args && args.url) || '').trim();
     const instruction = String((args && args.instruction) || '').trim();
     let loginSite = String((args && args.loginSite) || '').trim() || null;
+    const account = String((args && args.account) || '').trim() ||
+      selectedAccountForSite(ctx.loginAccount, loginSite) || null;
     let login = null;
     if (loginSite) {
-      const gated = await getLoginGated(loginSite, ctx.allowLogin);
+      let gated;
+      try { gated = await getLoginGated(loginSite, ctx.allowLogin, account); }
+      catch (e) {
+        if (isFirestoreQuotaError(e)) return { error: 'storage_quota', message: STORAGE_QUOTA_MESSAGE, hint: STORAGE_QUOTA_MESSAGE };
+        throw e;
+      }
       if (gated.needsApproval) {
-        ctx.needsApproval = { site: normSite(loginSite) };
-        return { error: 'needs_approval', site: loginSite, needsApproval: { site: normSite(loginSite) }, hint: 'This login is set to Ask first. Stop here — the dashboard asks the user.' };
+        ctx.needsApproval = { site: normSite(loginSite), account: account || (gated.pendingAccount && gated.pendingAccount.email) || '' };
+        return { error: 'needs_approval', site: loginSite, account: ctx.needsApproval.account, needsApproval: ctx.needsApproval, hint: 'This login is set to Ask first. Stop here — the dashboard asks the user.' };
       }
       login = gated.login;
       if (!login) {
         // Deterministic: the dashboard shows an inline login card in the
         // chat — the model never needs to (and must not) send him to the
         // Logins panel. runAgent stops this turn on ctx.needsLogin.
-        ctx.needsLogin = { site: normSite(loginSite) };
-        return { error: 'no_saved_login', site: loginSite, needsLogin: { site: normSite(loginSite) }, hint: 'No saved login for this site. The dashboard shows a login card in the chat — stop here.' };
+        // account names WHICH account is missing, so the card adds that
+        // account without overwriting the others saved on the site.
+        ctx.needsLogin = { site: normSite(loginSite), ...(account ? { account } : {}) };
+        return { error: 'no_saved_login', site: loginSite, account: account || '', needsLogin: ctx.needsLogin, hint: 'No saved login for this site/account. The dashboard shows a login card in the chat — stop here.' };
       }
     }
     if (!url) {
@@ -2352,8 +2962,9 @@ async function agentToolCall(name, args, ctx) {
     prog(loginSite ? 'signing_in' : 'opening_browser');
     let jobId;
     try {
-      jobId = await browserWorkerStart(url, instruction || 'Open this page and report what you see.', loginSite, login);
+      jobId = await browserWorkerStart(url, instruction || 'Open this page and report what you see.', loginSite, login, ctx.allowLogin, account || (login && login.email) || null);
     } catch (e) {
+      if (isFirestoreQuotaError(e)) return { error: 'storage_quota', message: STORAGE_QUOTA_MESSAGE, hint: STORAGE_QUOTA_MESSAGE };
       if (e.status === 429) return { error: 'browser_busy', hint: 'The browser is busy with another task — try again in a minute.' };
       return { error: 'browser_failed', detail: clip(e.message || 'worker error', 160) };
     }
@@ -2410,16 +3021,18 @@ async function agentToolCall(name, args, ctx) {
       // can belong to this login; an older code is already expired.
       if (!ctx.codeSinceMs) ctx.codeSinceMs = Date.now() - 15000;
     }
-    return { jobId, url, status: last.status || 'running', site: loginSite, steps, result: clip(stripSearchChrome(last.result || ''), 1500), screenshotSeq: last.screenshotSeq || 0, frame: lastFrame };
+    return { jobId, url, status: last.status || 'running', site: loginSite, account: (login && login.email) || account || '', steps, result: clip(stripSearchChrome(last.result || ''), 1500), screenshotSeq: last.screenshotSeq || 0, frame: lastFrame };
   }
 
   if (name === 'request_login') {
     const site = String((args && args.site) || '').trim();
     if (!site) return { error: 'site_required' };
+    const account = String((args && args.account) || '').trim();
     // The dashboard renders an inline login card in the chat for this
-    // site; runAgent stops this turn on ctx.needsLogin.
-    ctx.needsLogin = { site: normSite(site) };
-    return { needsLogin: { site: normSite(site) } };
+    // site/account; runAgent stops this turn on ctx.needsLogin. The
+    // card ADDS this account — other saved accounts are kept.
+    ctx.needsLogin = { site: normSite(site), ...(account ? { account } : {}) };
+    return { needsLogin: ctx.needsLogin };
   }
 
   /* ── ask_council: delegate hard reasoning/planning to the 4-AI
@@ -2550,19 +3163,31 @@ async function agentToolCall(name, args, ctx) {
     prog('checking_login'); // v3.3
     const site = String((args && args.site) || '').trim();
     if (!site) return { error: 'site_required' };
-    const login = await getLogin(site);
-    // v3.2 fix (harness-caught): needsApproval must be {site} (or null),
-    // not a boolean — the model loop reads na.site off it, and a boolean
-    // produced "shall I sign in to undefined".
-    const gated = login && login.auto === false && normSite(ctx.allowLogin || '') !== normSite(site);
-    return { site: normSite(site), hasLogin: Boolean(login), email: login ? login.email : '', needsApproval: gated ? { site: normSite(site) } : null };
+    const account = String((args && args.account) || '').trim() ||
+      selectedAccountForSite(ctx.loginAccount, site) || null;
+    try {
+      const login = await getLogin(site, account);
+      const { logins, stale } = await vaultListAccounts().catch(() => ({ logins: [], stale: false }));
+      const accounts = logins.filter(l => vaultSiteMatches(l.site, site));
+      // needsApproval must be {site,...} (or null), not a boolean —
+      // the model loop reads na.site off it.
+      const gated = login && login.auto === false && normSite(ctx.allowLogin || '') !== normSite(site) &&
+        String(ctx.allowLogin || '').toLowerCase() !== String(login.email || '').toLowerCase();
+      return { site: normSite(site), account: account || '', hasLogin: Boolean(login), email: login ? login.email : '',
+        id: login ? (login.id || null) : null, accounts, ...(stale ? { stale: true } : {}),
+        needsApproval: gated ? { site: normSite(site), account: login.email } : null };
+    } catch (e) {
+      if (isFirestoreQuotaError(e)) return { error: 'storage_quota', message: STORAGE_QUOTA_MESSAGE, hint: STORAGE_QUOTA_MESSAGE + ' Do NOT ask for the login again.' };
+      return { error: 'vault_failed', detail: clip(e.message || 'Vault error', 160) };
+    }
   }
 
   if (name === 'list_logins') {
     try {
-      const docs = await fsList('anu_logins');
-      return { logins: docs.map(d => ({ site: d.id, email: typeof d.data.email === 'string' ? d.data.email : '', auto: d.data.auto !== false })) };
+      const { logins, stale } = await vaultListAccounts();
+      return { logins, ...(stale ? { stale: true } : {}) };
     } catch (e) {
+      if (isFirestoreQuotaError(e)) return { error: 'storage_quota', message: STORAGE_QUOTA_MESSAGE, hint: STORAGE_QUOTA_MESSAGE };
       return { error: 'vault_failed', detail: clip(e.message || 'Vault error', 160) };
     }
   }
@@ -2609,7 +3234,8 @@ async function agentToolCall(name, args, ctx) {
   if (name === 'start_long_job') {
     const title = String((args && args.title) || 'Long job').trim();
     const site = String((args && args.site) || '').trim();
-    const account = String((args && args.account) || '').trim();
+    const account = String((args && args.account) || '').trim() ||
+      selectedAccountForSite(ctx.loginAccount, site);
     const url = String((args && args.url) || '').trim();
     const plan = Array.isArray(args && args.plan) ? args.plan.map(s => String(s)) : [];
     if (!site || !url || !plan.length) return { error: 'missing_fields', hint: 'title, site, url and a non-empty plan are required.' };
@@ -2625,30 +3251,45 @@ async function agentToolCall(name, args, ctx) {
     // never overwrites the saved one. The password is encrypted at
     // once and never stored or returned in plain text.
     let login = null;
-    let dlEnc = null, dlIv = null, dlEmail = '';
+    let dlEnc = null, dlIv = null, dlEmail = '', vaultId = null;
     if (ctx.directLogin && ctx.directLogin.email && ctx.directLogin.password) {
       if (!VAULT_KEY) return { error: 'vault_not_configured', hint: 'Vault is not configured.' };
       const dl = await vaultEncrypt(String(ctx.directLogin.password));
       dlEnc = dl.enc; dlIv = dl.iv; dlEmail = String(ctx.directLogin.email).trim();
       login = { email: dlEmail, password: String(ctx.directLogin.password) };
     } else {
-      const gated = await getLoginGated(site, ctx.allowLogin);
+      let gated;
+      try { gated = await getLoginGated(site, ctx.allowLogin, account || null); }
+      catch (e) {
+        if (isFirestoreQuotaError(e)) return { error: 'storage_quota', message: STORAGE_QUOTA_MESSAGE, hint: STORAGE_QUOTA_MESSAGE };
+        throw e;
+      }
       if (gated.needsApproval) {
-        ctx.needsApproval = { site: normSite(site) };
-        return { error: 'needs_approval', site, hint: 'This login is set to Ask first. Stop here — the dashboard asks the user.' };
+        ctx.needsApproval = { site: normSite(site), account: account || (gated.pendingAccount && gated.pendingAccount.email) || '' };
+        return { error: 'needs_approval', site, account: ctx.needsApproval.account, hint: 'This login is set to Ask first. Stop here — the dashboard asks the user.' };
       }
       login = gated.login;
+      if (login) vaultId = login.id || null;
       if (!login && isPublicNoLoginSite(site, url) && !account) {
         login = null; // public page (e.g. example.com) — anonymous job, no login card
       } else if (!login) {
-        ctx.needsLogin = { site: normSite(site) };
-        return { error: 'no_saved_login', site, hint: 'No saved login for this site. The dashboard shows a login card in the chat — stop here.' };
-      }
-      if (account && login && login.email && login.email.toLowerCase() !== account.toLowerCase()) {
-        return { error: 'wrong_account', site, account, savedEmail: login.email, hint: 'The saved login for this site belongs to a different account. Open the Long Jobs page to sign this job in with its own login.' };
+        // wrong_account ONLY when a specific account was asked for and
+        // other accounts exist on the site; the card adds THIS account
+        // without overwriting them. No account / none saved -> card.
+        const { logins } = await vaultListAccounts().catch(() => ({ logins: [] }));
+        const saved = logins.filter(l => vaultSiteMatches(l.site, site));
+        ctx.needsLogin = { site: normSite(site), ...(account ? { account } : {}) };
+        if (account && saved.length) {
+          return { error: 'wrong_account', site, account, savedEmail: saved[0].email, savedEmails: saved.map(l => l.email),
+            needsLogin: ctx.needsLogin,
+            hint: 'No saved login for that account on this site (saved: ' + saved.map(l => l.email).join(', ') + '). The dashboard login card adds this account — other accounts and their running jobs are untouched.' };
+        }
+        return { error: 'no_saved_login', site, account: account || '', needsLogin: ctx.needsLogin, hint: 'No saved login for this site/account. The dashboard shows a login card in the chat — stop here.' };
       }
     }
-    const job = await createLongJob({ title, site, account: dlEmail || account || (login && login.email) || '', url, plan, direct: ctx.direct === true, loginEnc: dlEnc, loginIv: dlIv, loginEmail: dlEmail, chatId: ctx.chatId || null, anonymous: !login && !dlEmail, originalOrder: ctx.order || title });
+    // Bound to its account (+ vault id): a new account's job is a new
+    // job doc + its own worker session; running jobs are never touched.
+    const job = await createLongJob({ title, site, account: dlEmail || (login && login.email) || account || '', accountLabel: dlEmail || (login && login.email) || account || '', vaultId, url, plan, direct: ctx.direct === true, loginEnc: dlEnc, loginIv: dlIv, loginEmail: dlEmail, chatId: ctx.chatId || null, anonymous: !login && !dlEmail, originalOrder: ctx.order || title });
     ctx.longJob = job;
     prog('opening_browser');
     try {
@@ -2739,10 +3380,18 @@ async function agentToolCall(name, args, ctx) {
     if (!actions.length) actions = [{ type: 'read' }];
     const login = await resolveJobLogin(job, ctx);
     const loginForWorker = login && !login.anonymous ? login : null;
+    if (login && login.storageQuota) {
+      // Quota is transient storage pressure, NOT a missing login:
+      // retry later, never pause asking for a login that exists.
+      job.nextRetryAt = Date.now() + 10 * 60 * 1000;
+      jobLog(job, 'Storage quota full — saved login kept, retrying later');
+      await saveLongJob(job, 'storage quota — retry later').catch(() => {});
+      return { error: 'storage_quota', message: STORAGE_QUOTA_MESSAGE, jobId: job.id, status: job.status, account: job.account };
+    }
     if (login && login.needsApproval) {
       logErr('agent', 'browser_step needs_approval for ' + login.site);
-      ctx.needsApproval = { site: normSite(login.site) };
-      return { error: 'needs_approval', site: login.site };
+      ctx.needsApproval = { site: normSite(login.site), account: job.account || '' };
+      return { error: 'needs_approval', site: login.site, account: job.account || '' };
     }
     if (!login) {
       // v3.12.7: pause with the exact reason — returning an error the
@@ -2757,10 +3406,10 @@ async function agentToolCall(name, args, ctx) {
     if (login.wrongAccount) {
       logErr('agent', 'browser_step wrong_account for job ' + job.id + ' (job account ' + job.account + ', saved ' + login.savedEmail + ')');
       job.status = 'waiting_input'; job.waitingReason = 'wrong_account';
-      job.waitingInput = 'The saved login for this site belongs to a different account (' + login.savedEmail + '), not this job\'s account (' + job.account + '). Sign this job in with its own login, then resume it.';
-      jobLog(job, 'Paused — saved login is a different account');
+      job.waitingInput = 'No saved login for this job\'s account (' + job.account + ') on this site. Saved: ' + ((login.savedEmails || [login.savedEmail]).filter(Boolean).join(', ') || 'none') + '. Add this account\'s login, then resume it — other accounts\' jobs keep running.';
+      jobLog(job, 'Paused — no saved login for job account');
       await saveLongJob(job, 'paused — wrong account login').catch(() => {});
-      return { error: 'wrong_account', jobId: job.id, status: job.status, waitingInput: job.waitingInput, site: job.site, account: job.account, savedEmail: login.savedEmail };
+      return { error: 'wrong_account', jobId: job.id, status: job.status, waitingInput: job.waitingInput, site: job.site, account: job.account, savedEmail: login.savedEmail, savedEmails: login.savedEmails || [] };
     }
     prog('opening_browser');
     // v3.5.6 (6 Dec 2026): force the step URL when the job is not already
@@ -3917,8 +4566,27 @@ function siteFromHost(host) {
    Bing while claiming a Vercel login (3 Dec 2026, 21:34 EAT). A
    login request with no identifiable site anywhere returns null and
    the caller falls through to the model loop unchanged. */
+/* Account named in an order: email > secNNN token > "for <Name>" /
+   "<Name>'s" / "username <x>". Selects WHICH saved account a login
+   or coursework job runs as; '' = most recently used. A name only
+   matches a saved login when it appears in that login's email
+   local part (pickLoginAccount) — otherwise needsLogin asks for
+   that account's login without touching the others. */
+function parseAccountFromOrder(message) {
+  const m = String(message || '');
+  const email = m.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i);
+  if (email) return email[0];
+  const sec = m.match(/\bsec\d+\b/i);
+  if (sec) return sec[0].toLowerCase();
+  const named = m.match(/\b(?:for|username|account)\s+([A-Za-z][a-z]{2,})\b/) ||
+    m.match(/\b([A-Z][a-z]{2,})'s\b/);
+  const stop = new Set(['Digital', 'Basic', 'Intermediate', 'Advanced', 'Amhara', 'the', 'all', 'my', 'his', 'her', 'this', 'that']);
+  if (named && !stop.has(named[1])) return named[1];
+  return '';
+}
 function parseLoginTarget(message, history) {
   const m = String(message || '');
+  const account = parseAccountFromOrder(m);
   if (!/log ?in|sign ?in|ገባ|ይግቡ/i.test(m)) return null;
   const urlRe = /https?:\/\/[^\s"'<>]+|\b(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s"'<>]*)?/gi;
   let um;
@@ -3929,13 +4597,13 @@ function parseLoginTarget(message, history) {
     let host = '';
     try { host = new URL(url).hostname.toLowerCase(); } catch (_e) { continue; }
     const site = siteFromHost(host);
-    if (site) return { site, url };
+    if (site) return { site, url, account };
   }
   // Email addresses stripped first, so a bare username email cannot
   // fake a site word (…@gmail.com must not route to Gmail).
   const noEmails = m.toLowerCase().replace(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi, ' ');
   for (const [word, target] of Object.entries(LOGIN_SITE_WORDS)) {
-    if (noEmails.includes(word)) return { site: target.site, url: target.url };
+    if (noEmails.includes(word)) return { site: target.site, url: target.url, account };
   }
   // Bare order: most recent history turn naming a site with login intent.
   const turns = Array.isArray(history) ? [...history].reverse() : [];
@@ -3944,7 +4612,7 @@ function parseLoginTarget(message, history) {
     if (!/log ?in|sign ?in|ገባ|ይግቡ/i.test(text)) continue;
     const clean = text.toLowerCase().replace(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi, ' ');
     for (const [word, target] of Object.entries(LOGIN_SITE_WORDS)) {
-      if (clean.includes(word)) return { site: target.site, url: target.url };
+      if (clean.includes(word)) return { site: target.site, url: target.url, account: account || parseAccountFromOrder(text) };
     }
   }
   return null;
@@ -3983,8 +4651,7 @@ function parseCourseworkOrder(message, history) {
   if (!site && coursework) { site = 'digitalamhara'; url = 'https://digitalamhara.et/dl/'; }
   if (!site) return null;
   if (site === 'digitalamhara') url = 'https://digitalamhara.et/dl/my/courses.php';
-  const acct = m.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i);
-  return { site, url, account: acct ? acct[0] : '' };
+  return { site, url, account: parseAccountFromOrder(m) };
 }
 function courseworkPlan(site) {
   if (site === 'digitalamhara') return [
@@ -4445,6 +5112,7 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
   // v3.10.0: prog defined before the resume branches (it was used
   // there before its const declaration — a TDZ throw on code resume).
   const prog = (p) => { if (requestId) setAgentProgress(requestId, p); };
+  const loginAccount = (collector && collector.loginAccount) || null;
   const turnSources = (collector && (collector.sources = collector.sources || [])) || [];
   const turnFiles = (collector && (collector.files = collector.files || [])) || [];
   // RESUME a paused code login: the dashboard re-invokes the agent
@@ -4625,7 +5293,13 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
     // one for other uses.
     if (/log ?in|sign ?in/i.test(message)) {
       prog('checking_login'); // v3.3
-      const geminiLogin = await getLogin('gemini');
+      const geminiLogin = await getLogin('gemini').catch(e => {
+        if (isFirestoreQuotaError(e)) return 'storage_quota';
+        throw e;
+      });
+      if (geminiLogin === 'storage_quota') {
+        return { answer: STORAGE_QUOTA_MESSAGE, toolCalls, browserJob: null, needsLogin: null };
+      }
       toolCalls.push('check_login');
       if (!geminiLogin) {
         toolCalls.push('request_login');
@@ -4665,20 +5339,33 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
     if (cw) {
       const am = /[ሀ-፿]/.test(message);
       prog('checking_login');
-      const gated = await getLoginGated(cw.site, allowLogin);
+      if (!cw.account) cw.account = selectedAccountForSite(loginAccount, cw.site);
+      let gated;
+      try { gated = await getLoginGated(cw.site, allowLogin, cw.account || null); }
+      catch (e) {
+        if (isFirestoreQuotaError(e)) {
+          return { answer: STORAGE_QUOTA_MESSAGE, toolCalls, browserJob: null, needsLogin: null };
+        }
+        throw e;
+      }
       toolCalls.push('check_login');
       if (gated.needsApproval) {
-        return { answer: needsApprovalAnswer(cw.site, message), toolCalls, browserJob: null, needsLogin: null, needsApproval: { site: normSite(cw.site) } };
+        return { answer: needsApprovalAnswer(cw.site, message), toolCalls, browserJob: null, needsLogin: null,
+          needsApproval: { site: normSite(cw.site), account: cw.account || (gated.pendingAccount && gated.pendingAccount.email) || '' } };
       }
       if (!gated.login) {
+        // Account named but not saved: card adds THAT account;
+        // other accounts and their running jobs are untouched.
         toolCalls.push('request_login');
-        return { answer: needsLoginAnswer(cw.site, message), toolCalls, browserJob: null, needsLogin: { site: normSite(cw.site) } };
+        return { answer: needsLoginAnswer(cw.site, message), toolCalls, browserJob: null,
+          needsLogin: { site: normSite(cw.site), ...(cw.account ? { account: cw.account } : {}) } };
       }
-      const account = cw.account || (gated.login && gated.login.email) || '';
+      const account = gated.login.email || cw.account || '';
       const plan = courseworkPlan(cw.site);
       const job = await createLongJob({
-        title: cw.site === 'digitalamhara' ? 'Digital Amhara — full audit all 3 courses' : 'Coursework audit — ' + cw.site,
-        site: cw.site, account, url: cw.url, plan,
+        title: (cw.site === 'digitalamhara' ? 'Digital Amhara — full audit all 3 courses' : 'Coursework audit — ' + cw.site) +
+          (account ? ' — ' + account : ''),
+        site: cw.site, account, accountLabel: account, vaultId: gated.login.id || null, url: cw.url, plan,
         chatId: chatId || null, originalOrder: message
       });
       toolCalls.push('start_long_job');
@@ -4696,25 +5383,34 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
   const loginTarget = resumeJob ? null : parseLoginTarget(message, hist);
   if (loginTarget) {
     const { site, url } = loginTarget;
+    const account = loginTarget.account || selectedAccountForSite(loginAccount, site);
     const am = /[\u1200-\u137F]/.test(message);
     prog('checking_login'); // v3.3
-    const gatedLogin = await getLoginGated(site, allowLogin);
+    let gatedLogin;
+    try { gatedLogin = await getLoginGated(site, allowLogin, account || null); }
+    catch (e) {
+      if (isFirestoreQuotaError(e)) return { answer: STORAGE_QUOTA_MESSAGE, toolCalls, browserJob: null, needsLogin: null };
+      throw e;
+    }
     toolCalls.push('check_login');
     if (gatedLogin.needsApproval) {
-      return { answer: needsApprovalAnswer(site, message), toolCalls, browserJob: null, needsLogin: null, needsApproval: { site: normSite(site) } };
+      return { answer: needsApprovalAnswer(site, message), toolCalls, browserJob: null, needsLogin: null,
+        needsApproval: { site: normSite(site), account: account || (gatedLogin.pendingAccount && gatedLogin.pendingAccount.email) || '' } };
     }
     const savedLogin = gatedLogin.login;
     if (!savedLogin) {
       toolCalls.push('request_login');
-      return { answer: needsLoginAnswer(site, message), toolCalls, browserJob: null, needsLogin: { site: normSite(site) } };
+      return { answer: needsLoginAnswer(site, message), toolCalls, browserJob: null,
+        needsLogin: { site: normSite(site), ...(account ? { account } : {}) } };
     }
-    const lctx = { history: hist, deadline, browserJob: null, allowLogin, progress: prog, order: message };
+    const lctx = { history: hist, deadline, browserJob: null, allowLogin, loginAccount, progress: prog, order: message };
     toolCalls.push('open_browser');
     prog('signing_in'); // v3.3
-    let lresult = await agentToolCall('open_browser', { instruction: message, url, loginSite: site }, lctx);
+    let lresult = await agentToolCall('open_browser', { instruction: message, url, loginSite: site, account: savedLogin.email || account }, lctx);
     if (lctx.browserJob) browserJob = lctx.browserJob;
     if (lctx.needsLogin || (lresult && lresult.needsLogin)) {
-      return { answer: needsLoginAnswer(site, message), toolCalls, browserJob, needsLogin: { site: normSite(site) } };
+      return { answer: needsLoginAnswer(site, message), toolCalls, browserJob,
+        needsLogin: { site: normSite(site), ...(account ? { account } : {}) } };
     }
     if (!lresult || lresult.error) {
       if (lresult && lresult.error === 'browser_busy') {
@@ -4786,7 +5482,7 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
     // Signed in — one final no-tools summary of what the browser
     // found after login (1–3 short lines), like a normal tool round.
     const lCallId = 'call_login_' + Date.now().toString(36);
-    messages.push({ role: 'assistant', content: '', tool_calls: [{ id: lCallId, type: 'function', function: { name: 'open_browser', arguments: JSON.stringify({ instruction: message, url, loginSite: site }) } }] });
+    messages.push({ role: 'assistant', content: '', tool_calls: [{ id: lCallId, type: 'function', function: { name: 'open_browser', arguments: JSON.stringify({ instruction: message, url, loginSite: site, account: savedLogin.email || account }) } }] });
     messages.push({ role: 'tool', tool_call_id: lCallId, content: JSON.stringify(lresult) });
     prog('writing_reply'); // v3.3: summarising what the browser found
     const lfinal = await callAgentWithFallback(messages, null, 10000, deadline);
@@ -4919,7 +5615,7 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
     if (safeCalls.length > 1) {
       await Promise.all(safeCalls.map(async (tc) => {
         let a = {}; try { a = JSON.parse((tc.function && tc.function.arguments) || '{}'); } catch (_e) {}
-        const c = { history: hist, deadline, browserJob, allowLogin, progress: prog, longJob: resumeJob, direct: !!directMode, directLogin: directLogin || null, chatId: chatId || null, sources: turnSources, files: turnFiles, order: message, permissions: (collector && collector.permissions) || null };
+        const c = { history: hist, deadline, browserJob, allowLogin, loginAccount, progress: prog, longJob: resumeJob, direct: !!directMode, directLogin: directLogin || null, chatId: chatId || null, sources: turnSources, files: turnFiles, order: message, permissions: (collector && collector.permissions) || null };
         try { precomputed.set(tc.id, await agentToolCall(tc.function.name, a, c)); }
         catch (e) { precomputed.set(tc.id, { error: 'tool_failed', detail: clip(e.message || 'tool error', 160) }); }
       }));
@@ -4929,7 +5625,7 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
       try { fnArgs = JSON.parse((tc.function && tc.function.arguments) || '{}'); } catch (_e) {}
       const toolName = (tc.function && tc.function.name) || '';
       toolCalls.push(toolName);
-      const ctx = { history: hist, deadline, browserJob, allowLogin, progress: prog, longJob: resumeJob, direct: !!directMode, directLogin: directLogin || null, chatId: chatId || null, sources: turnSources, files: turnFiles, order: message, permissions: (collector && collector.permissions) || null };
+      const ctx = { history: hist, deadline, browserJob, allowLogin, loginAccount, progress: prog, longJob: resumeJob, direct: !!directMode, directLogin: directLogin || null, chatId: chatId || null, sources: turnSources, files: turnFiles, order: message, permissions: (collector && collector.permissions) || null };
       const result = precomputed.has(tc.id) ? precomputed.get(tc.id) : await agentToolCall(toolName, fnArgs, ctx);
       if (ctx.browserJob) browserJob = ctx.browserJob;
       if (ctx.longJob) resumeJob = ctx.longJob;
@@ -4974,7 +5670,7 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
       }
       if (ctx.needsApproval || (result && result.needsApproval)) {
         const na = ctx.needsApproval || result.needsApproval;
-        return { answer: needsApprovalAnswer(na.site, message), toolCalls, browserJob, needsLogin: null, needsApproval: { site: normSite(na.site) } };
+        return { answer: needsApprovalAnswer(na.site, message), toolCalls, browserJob, needsLogin: null, needsApproval: { site: normSite(na.site), ...(na.account ? { account: na.account } : {}) } };
       }
       if (ctx.needsEmailApproval || (result && result.needsEmailApproval)) {
         const draft = ctx.needsEmailApproval || result.needsEmailApproval;
@@ -5032,11 +5728,12 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
    progress. A stopped job resumes from its first NOT-DONE step —
    finished steps are never redone. Two jobs run in parallel in
    separate worker sessions (per-account session files on the
-   worker + separate job docs here). The vault holds ONE login per
-   site, so a second account on the same site keeps its own login
-   encrypted IN THE JOB DOC (loginEnc/loginIv, AES-GCM like the
-   vault) — set via job-create / job-login, never through the chat
-   model, never in plain text. BOUNDARY (standing): Doom NEVER takes
+   worker + separate job docs here). The vault holds MANY accounts
+   per site (v3.12.8); each job is bound to its account + vault id
+   and runs in parallel with other accounts' jobs. A one-time login
+   can still live encrypted IN THE JOB DOC (loginEnc/loginIv,
+   AES-GCM like the vault) — set via job-create / job-login, never
+   through the chat model, never in plain text. BOUNDARY (standing): Doom NEVER takes
    a certification or final assessment — a plan step for one is
    rejected at creation, and a page showing one pauses the job with
    status waiting_input for Anani himself. Module Knowledge
@@ -5464,6 +6161,8 @@ async function createLongJob(data) {
     title: String(data.title || 'Long job').slice(0, 120),
     site: normSite(data.site || ''),
     account: String(data.account || '').trim().slice(0, 120),
+    accountLabel: String(data.accountLabel || data.account || '').trim().slice(0, 120),
+    vaultId: data.vaultId ? String(data.vaultId).slice(0, 120) : null,
     url: String(data.url || '').trim().slice(0, 500),
     status: 'running',
     plan: (Array.isArray(data.plan) ? data.plan : []).map(s => String(s).slice(0, 160)).slice(0, 200),
@@ -5516,6 +6215,7 @@ function longJobPublic(job) {
   if (!job) return null;
   return {
     jobId: job.id, title: job.title, site: job.site, account: job.account,
+    accountLabel: job.accountLabel || job.account || '', vaultId: job.vaultId || null,
     status: job.status, currentStep: job.currentStep, totalSteps: job.totalSteps,
     currentLabel: (job.plan && job.plan[job.currentStep]) || '',
     plan: job.plan || [], log: (job.log || []).slice(-20),
@@ -5660,14 +6360,30 @@ async function resolveJobLogin(job, ctx) {
       if (password) return { email: job.loginEmail || job.account || '', password };
     } catch (_e) { /* fall through to the vault */ }
   }
-  const gated = await getLoginGated(job.site, ctx && ctx.allowLogin);
-  if (gated.needsApproval) return { needsApproval: true, site: normSite(job.site) };
-  const login = gated.login;
-  if (!login) return null;
-  if (job.account && login.email && login.email.toLowerCase() !== String(job.account).toLowerCase()) {
-    return { wrongAccount: true, site: normSite(job.site), account: job.account, savedEmail: login.email };
+  // Bound to this job's account: pickLoginAccount returns only a
+  // matching saved login, never another account on the site.
+  let gated;
+  try { gated = await getLoginGated(job.site, ctx && ctx.allowLogin, job.account || null); }
+  catch (e) {
+    if (isFirestoreQuotaError(e)) return { storageQuota: true, site: normSite(job.site), account: job.account || '' };
+    throw e;
   }
-  return login;
+  if (gated.needsApproval) return { needsApproval: true, site: normSite(job.site), account: job.account || '' };
+  const login = gated.login;
+  if (login) {
+    if (!job.vaultId && login.id) job.vaultId = login.id;
+    if (!job.accountLabel && login.email) job.accountLabel = login.email;
+    return login;
+  }
+  if (job.account) {
+    const { logins } = await vaultListAccounts().catch(() => ({ logins: [] }));
+    const saved = logins.filter(l => vaultSiteMatches(l.site, job.site));
+    if (saved.length) {
+      return { wrongAccount: true, site: normSite(job.site), account: job.account,
+        savedEmail: saved[0].email, savedEmails: saved.map(l => l.email) };
+    }
+  }
+  return null;
 }
 // Synthetic user message for a resume turn: the model loop runs
 // with this instead of a fresh order, so it advances the job.
@@ -8748,6 +9464,17 @@ function appManifestPublic(manifest) {
   };
 }
 
+/* v3.12.8 vault test exports (pure helpers + vault ops against a
+   mocked Firestore fetch; no secrets returned). */
+export const __vault = {
+  BACKEND_VERSION, vaultDocId, pickLoginAccount, accountMatchesEmail,
+  classifyLoginResult, isFirestoreQuotaError, vaultErrorResponse,
+  knownLoginUrl, parseAccountFromOrder, normalizeLoginAccountSelection,
+  selectedAccountForSite, saveVaultLogin, getLogin,
+  getLoginGated, vaultListAccounts, resolveVaultTarget, deleteVaultAccounts,
+  vaultLoginVerify, createLongJob, longJobPublic, browserWorkerStep,
+  clearVaultCacheForTest: () => { globalThis.__doomVaultCache = { at: 0, complete: false, docs: new Map() }; }
+};
 /* Test/eval exports (pure helpers; no secrets, no live state). */
 export const __brain = { routeTask, trimHistoryMessages, splitOrder, coordinatorEligible, parseCourseworkOrder, courseworkPlan };
 export const __backend312 = {
@@ -8974,9 +9701,13 @@ export default async function handler(req, res) {
     /* ── agent ── one conversational agent with tools (Doom Chat) ── */
     if (action === 'agent') {
       const message = String(body.message || '').trim().slice(0, 4000);
-      // Deterministic orders (recurring schedule, close) need no model.
+      // Deterministic orders (schedule, close, coursework, login)
+      // need no model — a loginAccount retry must work even with
+      // every AI provider down.
       if (!KEY_POOLS.groq.entries.length && !GEMINI_KEYS.length && !OPENROUTER_KEY && !KEY_POOLS.cerebras.entries.length &&
-          !parseScheduleOrder(message) && !isCloseBrowserOrder(message)) return res.status(500).json({ error: 'No AI provider configured (GROQ_API_KEY, GEMINI_API_KEYS or OPENROUTER_API_KEY)' });
+          !parseScheduleOrder(message) && !isCloseBrowserOrder(message) &&
+          !parseCourseworkOrder(message, Array.isArray(body.history) ? body.history : []) &&
+          !parseLoginTarget(message, Array.isArray(body.history) ? body.history : [])) return res.status(500).json({ error: 'No AI provider configured (GROQ_API_KEY, GEMINI_API_KEYS or OPENROUTER_API_KEY)' });
       // v3.7.2 Muse-parity: main-chat photo attachments and the user's
       // SOUL / MEMORY / agent-name edits actually reach the agent
       // (before, photos were shown locally only and SOUL/MEMORY were
@@ -9038,7 +9769,7 @@ export default async function handler(req, res) {
           ? '\n\n[Attached photo — transcribed/described by vision]\n' + desc.slice(0, 6000)
           : '\n\n[Attached photo: vision could not read it right now — say so honestly and ask the user to describe it or retry.]';
       }
-      const collector = {};
+      const collector = { loginAccount: normalizeLoginAccountSelection(body) };
       let leaseHolder = null;
       if (body.resumeLongJob && body.resumeLongJob.jobId) {
         const lj = await getLongJob(String(body.resumeLongJob.jobId)).catch(() => null);
@@ -9170,7 +9901,7 @@ export default async function handler(req, res) {
           }
         } catch (_e) { /* best-effort */ }
       }
-      const collector = {};
+      const collector = { loginAccount: normalizeLoginAccountSelection(body) };
       let out;
       if (jobId) {
         const existing = await getLongJob(jobId);
@@ -9465,6 +10196,7 @@ export default async function handler(req, res) {
       let url = String(body.url || '').trim();
       const instruction = String(body.instruction || '').trim();
       const loginSite = String(body.loginSite || '').trim() || null;
+      const account = String(body.account || '').trim() || null;
       const login = body.login && body.login.email && body.login.password
         ? { email: String(body.login.email), password: String(body.login.password) }
         : null;
@@ -9475,7 +10207,14 @@ export default async function handler(req, res) {
       if (!url) return res.status(400).json({ error: 'URL is required (or a search instruction — searches use Bing, Google blocks the worker).' });
       if (!/^https?:\/\//i.test(url)) return res.status(400).json({ error: 'URL must start with http:// or https://' });
       console.log('[Doom] browser:', clip(url, 100));
-      const out = await browserWorkerRun(url, instruction || 'Open this page and report what you see.', loginSite, login, body.allowLogin || null);
+      let out;
+      try {
+        out = await browserWorkerRun(url, instruction || 'Open this page and report what you see.', loginSite, login, body.allowLogin || null, account);
+      } catch (e) {
+        if (isFirestoreQuotaError(e)) return res.status(503).json({ ok: false, error: 'storage_quota', message: STORAGE_QUOTA_MESSAGE });
+        if (e && e.needsApproval) return res.status(403).json({ error: 'needs_approval', site: e.needsApproval.site, account: e.needsApproval.account || '' });
+        throw e;
+      }
       return res.status(200).json({ result: looksRawBrowserError(out.result) ? '⚠️ ' + humanBrowserError(out.result) : sanitizeAnswer(stripSearchChrome(out.result || '')), screenshotUrl: out.screenshotUrl || null });
     }
 
@@ -9485,13 +10224,14 @@ export default async function handler(req, res) {
       if (parsed.error) return res.status(400).json({ error: parsed.error });
       console.log('[Doom] browser-start:', clip(parsed.url, 100));
       try {
-        const jobId = await browserWorkerStart(parsed.url, parsed.instruction, parsed.loginSite, parsed.login, body.allowLogin || null);
+        const jobId = await browserWorkerStart(parsed.url, parsed.instruction, parsed.loginSite, parsed.login, body.allowLogin || null, parsed.account || String(body.account || '').trim() || null);
         // v3.5: durable registry entry (fire-and-forget — the worker
         // stays the live truth; the registry is the findable list).
         recordBrowserTask(jobId, { url: parsed.url, instruction: clip(parsed.instruction || '', 300), loginSite: parsed.loginSite, status: 'running', createdAt: Date.now() }).catch(() => {});
         return res.status(200).json({ jobId });
       } catch (e) {
-        if (e && e.needsApproval) return res.status(403).json({ error: 'needs_approval', site: e.needsApproval.site });
+        if (isFirestoreQuotaError(e)) return res.status(503).json({ ok: false, error: 'storage_quota', message: STORAGE_QUOTA_MESSAGE });
+        if (e && e.needsApproval) return res.status(403).json({ error: 'needs_approval', site: e.needsApproval.site, account: e.needsApproval.account || '' });
         if (e.status === 429) return res.status(429).json({ error: 'browser busy' });
         throw e;
       }
@@ -9623,98 +10363,116 @@ export default async function handler(req, res) {
       return res.status(200).json({ tasks });
     }
 
-    /* ── vault-save (v3.9.4 CRUD: add + edit) ──
-       Add: {site, email|username, password, auto?|permission?}.
-       Edit: same call with any subset — only the given fields
-       change (username-only, password-only and permission-only
-       edits all work; untouched fields, including the stored
-       password and the Automatic/Ask-first choice, are preserved).
-       permission accepts true/false, 'automatic', or 'ask' /
-       'ask-first'. The password is never returned. */
-    if (action === 'vault-save') {
-      if (!VAULT_KEY) return res.status(503).json({ error: 'Vault is not configured. Set ANU_VAULT_KEY in Vercel.' });
-      const site = normSite(body.site);
-      const email = String(body.email || body.username || '').trim();
-      const password = String(body.password || '');
-      const permRaw = body.auto !== undefined ? body.auto : body.permission;
-      const auto = permRaw === true || permRaw === 'true' || permRaw === 'automatic' ? true
-        : permRaw === false || permRaw === 'false' || permRaw === 'ask' || permRaw === 'ask-first' ? false : null;
-      if (!site) return res.status(400).json({ error: 'site is required' });
-      const existing = await fsGet(`anu_logins/${site}`).catch(() => null);
-      if (!existing && (!email || !password)) {
-        return res.status(400).json({ error: 'site, email (or username) and password are required to add a login' });
+    /* ── vault actions (v3.12.8 multi-account) ──
+       One doc per account (site__sha256(email)[:16]); saving a
+       second account never overwrites the first. Every vault
+       action maps Firestore 429 to 503 storage_quota — never a
+       generic 500. Passwords are never returned or logged. */
+    if (action === 'vault-save' || action === 'vault-login' ||
+        action === 'vault-permission' || action === 'vault-list' ||
+        action === 'vault-forget') {
+      try {
+        if (action !== 'vault-list' && action !== 'vault-forget' && !VAULT_KEY) {
+          return res.status(503).json({ ok: false, error: 'vault_not_configured', message: 'Vault is not configured. Set ANU_VAULT_KEY in Vercel.' });
+        }
+        if (action === 'vault-login') {
+          // Verify sign-in via the worker BEFORE saving (see
+          // vaultLoginVerify for the exact contract).
+          const out = await vaultLoginVerify(body);
+          return res.status(out.status).json(out.body);
+        }
+        if (action === 'vault-list') {
+          const { logins, stale } = await vaultListAccounts();
+          return res.status(200).json({ ok: true, logins, ...(stale ? { stale: true } : {}) });
+        }
+        if (action === 'vault-save') {
+          const site = normSite(body.site);
+          const email = String(body.email || body.username || '').trim();
+          const password = String(body.password || '');
+          const permRaw = body.auto !== undefined ? body.auto : body.permission;
+          const auto = permRaw === true || permRaw === 'true' || permRaw === 'automatic' ? true
+            : permRaw === false || permRaw === 'false' || permRaw === 'ask' || permRaw === 'ask-first' ? false : null;
+          const id = String(body.id || '').trim() || null;
+          const oldEmail = String(body.oldEmail || '').trim() || null;
+          if (!site && !id) return res.status(400).json({ ok: false, error: 'site_required', message: 'site is required' });
+          // Site-only edit (old frontend): resolve the single
+          // account, or 400 listing emails when several exist.
+          let targetId = id;
+          if (!targetId && !email && !oldEmail) {
+            const resolved = await resolveVaultTarget({ site });
+            if (resolved.error) return res.status(resolved.error.status).json(resolved.error.body);
+            if (!resolved.target) {
+              return res.status(400).json({ ok: false, error: 'missing_fields', message: 'site, email (or username) and password are required to add a login' });
+            }
+            targetId = resolved.target.id;
+          }
+          if (!targetId && !oldEmail && email && !password) {
+            // Adding a NEW account needs a password; editing an
+            // existing one (same site+email) may omit it.
+            const { logins } = await vaultListAccounts();
+            const exists = logins.some(l => l.id === vaultDocId(site, email) ||
+              (l.legacy && vaultSiteMatches(l.site, site) && l.email.toLowerCase() === email.toLowerCase()));
+            if (!exists) {
+              return res.status(400).json({ ok: false, error: 'missing_fields', message: 'site, email (or username) and password are required to add a login' });
+            }
+          }
+          if ((targetId || oldEmail) && !email && !password && auto === null) {
+            return res.status(400).json({ ok: false, error: 'nothing_to_edit', message: 'nothing to edit — give email/username, password, or permission' });
+          }
+          const saved = await saveVaultLogin({ site, email, password, auto, id: targetId, oldEmail });
+          return res.status(200).json(saved);
+        }
+        if (action === 'vault-permission') {
+          const site = normSite(body.site);
+          const permRaw = body.auto !== undefined ? body.auto : body.permission;
+          const auto = permRaw === true || permRaw === 'true' || permRaw === 'automatic' ? true
+            : permRaw === false || permRaw === 'false' || permRaw === 'ask' || permRaw === 'ask-first' ? false : null;
+          if (auto === null || (!site && !body.id && !body.email && !body.account)) {
+            return res.status(400).json({ ok: false, error: 'missing_fields', message: 'site (or id/email) and auto (true/false) or permission (automatic/ask-first) are required' });
+          }
+          const resolved = await resolveVaultTarget({ site, id: body.id, email: body.email, account: body.account });
+          if (resolved.error) return res.status(resolved.error.status).json(resolved.error.body);
+          if (!resolved.target) return res.status(404).json({ ok: false, error: 'not_found', message: 'No saved login for ' + (site || 'that account') });
+          const t = resolved.target;
+          await fsPatch(`anu_logins/${t.id}`, { auto, updatedAt: Date.now() });
+          vaultCacheUpsert(t.id, { auto, updatedAt: Date.now() });
+          await queueVaultIndexWrite().catch(() => false);
+          return res.status(200).json({ ok: true, id: t.id, site: t.site, email: t.email, auto, permission: auto ? 'automatic' : 'ask-first' });
+        }
+        if (action === 'vault-forget') {
+          const site = normSite(body.site);
+          if (!site && !body.id && !body.email && !body.account) {
+            return res.status(400).json({ ok: false, error: 'site_required', message: 'site (or id/email) is required' });
+          }
+          const resolved = await resolveVaultTarget({
+            site, id: body.id, email: body.email, account: body.account,
+            allAccounts: body.allAccounts === true
+          });
+          if (resolved.error) return res.status(resolved.error.status).json(resolved.error.body);
+          let targets = resolved.targets || (resolved.target ? [resolved.target] : []);
+          // Deleting an account also removes its same-email legacy
+          // doc, so it cannot resurrect on the next read.
+          const extra = (resolved.accounts || []).filter(a =>
+            a.legacy && targets.some(t => !t.legacy && t.email.toLowerCase() === a.email.toLowerCase() &&
+              vaultSiteMatches(a.site, t.site)));
+          targets = [...targets, ...extra.filter(a => !targets.some(t => t.id === a.id))];
+          const { deleted, verified } = await deleteVaultAccounts(targets.map(t => t.id));
+          const remaining = (resolved.accounts || []).filter(a =>
+            vaultSiteMatches(a.site, site || (targets[0] && targets[0].site)) &&
+            !deleted.includes(a.id)).length;
+          return res.status(200).json({
+            ok: verified, site: site || (targets[0] && targets[0].site) || '',
+            id: targets.length === 1 ? targets[0].id : null,
+            email: targets.length === 1 ? targets[0].email : '',
+            deleted, existed: targets.length > 0, verified, remaining
+          });
+        }
+      } catch (e) {
+        const mapped = vaultErrorResponse(e);
+        if (mapped.body.error !== 'storage_quota') logErr(action, e);
+        return res.status(mapped.status).json(mapped.body);
       }
-      if (existing && !email && !password && auto === null) {
-        return res.status(400).json({ error: 'nothing to edit — give email/username, password, or permission' });
-      }
-      const patch = { updatedAt: Date.now() };
-      if (email) patch.email = email;
-      if (password) { const { enc, iv } = await vaultEncrypt(password); patch.enc = enc; patch.iv = iv; }
-      if (auto !== null) patch.auto = auto;
-      await fsPatch(`anu_logins/${site}`, patch);
-      const back = await fsGet(`anu_logins/${site}`).catch(() => null);
-      return res.status(200).json({
-        ok: true, site, created: !existing,
-        email: back && typeof back.email === 'string' ? back.email : email,
-        username: back && typeof back.email === 'string' ? back.email : email,
-        auto: back ? back.auto !== false : auto !== false,
-        verified: Boolean(back && back.enc)
-      });
     }
-
-    /* ── vault-permission (per-login Agent choice: automatic vs ask first) ──
-       Owner-locked. Stores a boolean only — never a secret. */
-    if (action === 'vault-permission') {
-      if (!VAULT_KEY) return res.status(503).json({ error: 'Vault is not configured. Set ANU_VAULT_KEY in Vercel.' });
-      const site = normSite(body.site);
-      const permRaw = body.auto !== undefined ? body.auto : body.permission;
-      const auto = permRaw === true || permRaw === 'true' || permRaw === 'automatic' ? true
-        : permRaw === false || permRaw === 'false' || permRaw === 'ask' || permRaw === 'ask-first' ? false : null;
-      if (!site || auto === null) return res.status(400).json({ error: 'site and auto (true/false) or permission (automatic/ask-first) are required' });
-      const existing = await fsGet(`anu_logins/${site}`);
-      if (!existing) return res.status(404).json({ error: 'No saved login for ' + site });
-      await fsPatch(`anu_logins/${site}`, { auto, updatedAt: Date.now() });
-      return res.status(200).json({ ok: true, site, auto });
-    }
-
-    /* ── vault-list (sites + emails only) ── */
-    if (action === 'vault-list') {
-      const docs = await fsList('anu_logins');
-      return res.status(200).json({
-        logins: docs.map(d => ({
-          site: d.id,
-          email: typeof d.data.email === 'string' ? d.data.email : '',
-          username: typeof d.data.email === 'string' ? d.data.email : '',
-          auto: d.data.auto !== false,
-          permission: d.data.auto !== false ? 'automatic' : 'ask-first',
-          updatedAt: Number(d.data.updatedAt || 0)
-        }))
-      });
-    }
-
-    /* ── vault-forget (v3.9.4: verified delete) ──
-       Deletes the entry AND any site-key variant of it (a login
-       saved as "example.com" must not survive a delete of
-       "example" through getLogin's variant matching), then reads
-       back and only reports verified when nothing matching
-       remains — after this, no login attempt can use the entry. */
-    if (action === 'vault-forget') {
-      const site = normSite(body.site);
-      if (!site) return res.status(400).json({ error: 'site is required' });
-      const docs = await fsList('anu_logins').catch(() => []);
-      const matches = docs.filter(d => normSite(d.id) === site || siteFromHost(d.id) === site);
-      for (const d of matches) await fsDelete(`anu_logins/${d.id}`);
-      if (!matches.length) await fsDelete(`anu_logins/${site}`).catch(() => {});
-      const after = await fsList('anu_logins').catch(() => []);
-      const remaining = after.filter(d => normSite(d.id) === site || siteFromHost(d.id) === site).length;
-      return res.status(200).json({
-        ok: remaining === 0, site,
-        deleted: matches.map(d => d.id),
-        existed: matches.length > 0,
-        verified: remaining === 0
-      });
-    }
-
 
     /* ── drive-tick (v3.9.1) — worker callback advancing ONE long
        job turn in the background. Auth already checked above
@@ -10229,8 +10987,16 @@ export default async function handler(req, res) {
       return res.status(200).json(out);
     }
 
-    return res.status(400).json({ error: `Unknown action: ${action || '(none)'}. Use ?action=health|chat|agent|agent-progress|gmail-unread|gmail-code|gmail-search|gmail-send|browser|browser-start|browser-status|browser-list|browser-code|browser-takeover|browser-input|browser-screenshot|browser-handback|browser-stop|vault-save|vault-list|vault-forget|vault-permission|search|job-create|job-list|job-status|job-cancel|job-pause|job-resume|job-login|job-file|chat-list|chat-get|chat-meta|chat-delete|connectors|direct|drive-tick|schedule-sync|schedule-tick|schedule-create|schedule-list|schedule-detail|schedule-toggle|schedule-delete|schedule-edit|memory-list|memory-save|memory-delete|memory-clear|memory-synthesis|briefing|calendar-list|drive-search|gmail-health|run-code|make-file|push-register|push-unregister|push-status|push-test|connector-status|telegram-status|facebook-status|instagram-status|whatsapp-status|coordinator-status|export|backup|chat-search|error-log|app-manifest|app-manifest-set|app-bundle-publish|app-bundle` });
+    return res.status(400).json({ error: `Unknown action: ${action || '(none)'}. Use ?action=health|chat|agent|agent-progress|gmail-unread|gmail-code|gmail-search|gmail-send|browser|browser-start|browser-status|browser-list|browser-code|browser-takeover|browser-input|browser-screenshot|browser-handback|browser-stop|vault-save|vault-login|vault-list|vault-forget|vault-permission|search|job-create|job-list|job-status|job-cancel|job-pause|job-resume|job-login|job-file|chat-list|chat-get|chat-meta|chat-delete|connectors|direct|drive-tick|schedule-sync|schedule-tick|schedule-create|schedule-list|schedule-detail|schedule-toggle|schedule-delete|schedule-edit|memory-list|memory-save|memory-delete|memory-clear|memory-synthesis|briefing|calendar-list|drive-search|gmail-health|run-code|make-file|push-register|push-unregister|push-status|push-test|connector-status|telegram-status|facebook-status|instagram-status|whatsapp-status|coordinator-status|export|backup|chat-search|error-log|app-manifest|app-manifest-set|app-bundle-publish|app-bundle` });
   } catch (e) {
+    // Vault actions never surface a generic 500 (quota = 503).
+    if (String(action || '').startsWith('vault-')) {
+      const mapped = vaultErrorResponse(e);
+      return res.status(mapped.status).json(mapped.body);
+    }
+    if (isFirestoreQuotaError(e)) {
+      return res.status(503).json({ ok: false, error: 'storage_quota', message: STORAGE_QUOTA_MESSAGE });
+    }
     logErr(action || 'handler', e);
     const msg = e.message || 'Internal error';
     return res.status(500).json({ error: looksRawBrowserError(msg) ? humanBrowserError(msg) : msg });
