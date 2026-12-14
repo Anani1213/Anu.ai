@@ -121,7 +121,7 @@ import { existsSync } from 'node:fs';
 import { gunzipSync, deflateSync } from 'node:zlib';
 
 export const config = { maxDuration: 60 };
-const BACKEND_VERSION = '3.12.20'; // v3.12.20 CB get_page_content pageData{title,url,bodyText} normalized // v3.12.19 CB connect_to_browser needs caller-invented sessionId + browserAddress (docs) // v3.12.18 CB open: keepOpen 300 + recoverSession, unique-label retry on 406 duplicate label // v3.12.17 CB diagnostics: summary/status values in fallback reason // v3.12.16 CB MCP envelope unwrap {success,summary,status,data} — sessionId lives in .data // v3.12.15 CB open_browser response-shape diagnostics in fallback reason // v3.12.14 owner-only browser-check diagnostic (provider + fallback reason, harmless read) // v3.12.13 cloudbrowser in CONNECTOR_DEFS + health field, provider/fallback reason in job log, CB result normalized to snapshot shape // v3.12.12 CloudBrowser MCP provider (auto fallback Railway) // // v3.12.11 embedded OTA 5.14.3 boot recovery (delegation-first taps, guarded render, stray-overlay clear, 8s recovery card) // v3.12.10 embedded OTA 5.14.2 lock-cover failsafe (tap/timeout gate, embedded figure avatar, guarded boot) // // v3.12.9 OTA quota-proof: embedded 5.14.1 bundle + current manifest defaults, zero Firestore reads for manifest/bundle // v3.12.8 VAULT FIX: multi-account vault (site__sha256(email) docs, legacy migrate), index+5min cache quota resilience (storage_quota 503, stale list), verify-before-save vault-login, account threaded through coursework/login/open_browser/start_long_job/resolveJobLogin/check+list_logins; jobs bound to account+vaultId for 3 parallel accounts // v3.12.7 STALL FIX: browserWorkerStep returns worker body (missing return made every browser_step no_result, silent infinite drive loop, heartbeat masked by lease saves) + no-progress tick escalation + login-block pauses with exact reason // // v3.12.6 worker-error fast recovery (8s first backoff, step_in_progress=busy not ladder, novel-progress-only ladder reset, error detail in job log) + verify-before-done enforced in code (complete_long_step needs evidence, finish_long_job needs every plan step evidenced, started/done claim guard) // v3.12.5 waiting_input skip/continue resume (assessment pause must not trap whole audit) // v3.12.4 coursework/long-browser orders -> durable long job (never ephemeral open_browser); coordinator excludes coursework + memory items // v3.12.3 lockout: trim COUNCIL_KEY env + given key (pasted newline locked owner out) // v3.12.2 lockout recovery: public OTA manifest/bundle read + key-check // v3.12.0 brain routing/eval, python delegation, Ge'ez PDF, memory synthesis, connector status, push completeness
+const BACKEND_VERSION = '3.12.21'; // v3.12.21 final 5.15: push icon/color/channel explicit, embedded frontend 5.15, APK 5.15/25 manifest // v3.12.20 CB get_page_content pageData{title,url,bodyText} normalized // v3.12.19 CB connect_to_browser needs caller-invented sessionId + browserAddress (docs) // v3.12.18 CB open: keepOpen 300 + recoverSession, unique-label retry on 406 duplicate label // v3.12.17 CB diagnostics: summary/status values in fallback reason // v3.12.16 CB MCP envelope unwrap {success,summary,status,data} — sessionId lives in .data // v3.12.15 CB open_browser response-shape diagnostics in fallback reason // v3.12.14 owner-only browser-check diagnostic (provider + fallback reason, harmless read) // v3.12.13 cloudbrowser in CONNECTOR_DEFS + health field, provider/fallback reason in job log, CB result normalized to snapshot shape // v3.12.12 CloudBrowser MCP provider (auto fallback Railway) // // v3.12.11 embedded OTA 5.14.3 boot recovery (delegation-first taps, guarded render, stray-overlay clear, 8s recovery card) // v3.12.10 embedded OTA 5.14.2 lock-cover failsafe (tap/timeout gate, embedded figure avatar, guarded boot) // // v3.12.9 OTA quota-proof: embedded 5.14.1 bundle + current manifest defaults, zero Firestore reads for manifest/bundle // v3.12.8 VAULT FIX: multi-account vault (site__sha256(email) docs, legacy migrate), index+5min cache quota resilience (storage_quota 503, stale list), verify-before-save vault-login, account threaded through coursework/login/open_browser/start_long_job/resolveJobLogin/check+list_logins; jobs bound to account+vaultId for 3 parallel accounts // v3.12.7 STALL FIX: browserWorkerStep returns worker body (missing return made every browser_step no_result, silent infinite drive loop, heartbeat masked by lease saves) + no-progress tick escalation + login-block pauses with exact reason // // v3.12.6 worker-error fast recovery (8s first backoff, step_in_progress=busy not ladder, novel-progress-only ladder reset, error detail in job log) + verify-before-done enforced in code (complete_long_step needs evidence, finish_long_job needs every plan step evidenced, started/done claim guard) // v3.12.5 waiting_input skip/continue resume (assessment pause must not trap whole audit) // v3.12.4 coursework/long-browser orders -> durable long job (never ephemeral open_browser); coordinator excludes coursework + memory items // v3.12.3 lockout: trim COUNCIL_KEY env + given key (pasted newline locked owner out) // v3.12.2 lockout recovery: public OTA manifest/bundle read + key-check // v3.12.0 brain routing/eval, python delegation, Ge'ez PDF, memory synthesis, connector status, push completeness
 
 /* ── Env ── */
 const GROQ_KEY = (process.env.GROQ_API_KEY || '').trim();
@@ -1913,7 +1913,7 @@ async function browserWorkerStatus(jobId, since) {
       }
     }
     if (!r) return { status: 'failed', result: '⚠️ Browser worker unreachable' };
-    if (r.status === 404) return { status: 'failed', result: '⚠️ Job not found — this browser job has expired or never existed' };
+    if (r.status === 404) return { status: 'ended', resumable: true, result: 'Browser session is saved — tap Open browser to continue where it left off.' }; // v5.15: never 'job not found expired'
     if (!r.ok || !r.body) return { status: 'failed', result: '⚠️ Browser worker unreachable' };
     return r.body;
   } catch (_e) {
@@ -6689,6 +6689,23 @@ async function loadChatHistory(chatId) {
 // worker via browser-status — the registry never pretends to be
 // live. Writes are fire-and-forget; only state changes are stored
 // (never one write per poll).
+function browserSessionKey(url, loginSite, account) {
+  let host = String(loginSite || '').trim().toLowerCase();
+  if (!host) { try { host = new URL(String(url || '')).hostname.toLowerCase(); } catch (_e) { host = 'browser'; } }
+  return host + '|' + String(account || '').trim().toLowerCase();
+}
+async function findLiveBrowserSession(sessionKey) {
+  let tasks = [];
+  try { tasks = await fsList('doom_browser_tasks', { pageSize: 50 }); } catch (_e) { return null; }
+  const now = Date.now();
+  const cand = (tasks || []).map(t => ({ id: t.id, ...(t.data || t) }))
+    .filter(t => t.sessionKey === sessionKey && ['running', 'user_controlled', 'waiting_code'].includes(String(t.status || '')) && now - Number(t.updatedAt || t.createdAt || 0) < 45 * 60 * 1000)
+    .sort((a, b) => Number(b.updatedAt || b.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0))[0];
+  if (!cand) return null;
+  const st = await browserWorkerStatus(cand.id).catch(() => null);
+  if (!st || st.status === 'ended' || st.status === 'failed' || st.status === 'done') return null;
+  return cand.id;
+}
 async function recordBrowserTask(jobId, patch) {
   const id = String(jobId || '').trim().slice(0, 80);
   if (!id) return;
@@ -9559,7 +9576,7 @@ async function sendPush(title, body, data) {
             method: 'POST',
             headers: { Authorization: `Bearer ${access}`, 'Content-Type': 'application/json' },
             body: JSON.stringify({ message: { token: d.token, notification: note, data: dataStrings,
-              android: { priority: 'high' } } })
+              android: { priority: 'high', notification: { icon: 'ic_stat_doom', color: '#0D9488', channel_id: 'doom_default' } } } })
           }, 10000).catch(e => ({ ok: false, status: 0, raw: e.message }));
         if (r.ok) sentCount++;
         else {
@@ -9572,7 +9589,7 @@ async function sendPush(title, body, data) {
         const r = await httpRequest('https://fcm.googleapis.com/fcm/send', {
           method: 'POST',
           headers: { Authorization: `key=${FCM_SERVER_KEY}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ to: d.token, notification: note, data: dataStrings })
+          body: JSON.stringify({ to: d.token, notification: { ...note, icon: 'ic_stat_doom', color: '#0D9488', android_channel_id: 'doom_default' }, data: dataStrings, priority: 'high' })
         }, 10000).catch(e => ({ ok: false, status: 0, raw: e.message }));
         if (r.ok && r.body && Number(r.body.success) > 0) sentCount++;
         else {
@@ -9598,9 +9615,9 @@ async function sendPush(title, body, data) {
    the app reassembles parts and verifies the hash before applying,
    and only applies when version > current. Cap 3MB. */
 const APP_MANIFEST_DEFAULTS = {
-  frontend: { version: '5.14.3', hash: '294ff6bd4e60a8efb1e533a7fe2cfd79d35eced10bcc12f5c32e4c06f06ebe6f', size: 897438, changelog: 'Boot fix: taps always work, chat paints after unlock, recovery card if opening stalls.', updatedAt: 0, chunks: 3 },
+  frontend: { version: '5.15', hash: '02f93b8edf411d54918a9e23190835733d574ae8e8922edcb324b5c582cd39ba', size: 898709, changelog: 'Final 5.15: professional Doom notification icon, version consistency, full audit fixes.', updatedAt: 0, chunks: 3 },
   apk: {
-    version: '5.14', versionCode: 24, size: 81644582,
+    version: '5.15', versionCode: 25, size: 81671366,
     url: 'https://github.com/Anani1213/doom-app/releases/download/latest/doom.apk',
     changelog: ''
   }
@@ -13788,11 +13805,18 @@ export default async function handler(req, res) {
       if (parsed.error) return res.status(400).json({ error: parsed.error });
       console.log('[Doom] browser-start:', clip(parsed.url, 100));
       try {
+        // v5.15 Muse-like: ONE persistent browser session per
+        // site+account, reused across orders. If a live job for the
+        // same session exists, attach to it instead of opening a
+        // different browser every order.
+        const sessionKey = browserSessionKey(parsed.url, parsed.loginSite, parsed.account || String(body.account || '').trim() || '');
+        const live = await findLiveBrowserSession(sessionKey).catch(() => null);
+        if (live) return res.status(200).json({ jobId: live, reused: true, sessionKey });
         const jobId = await browserWorkerStart(parsed.url, parsed.instruction, parsed.loginSite, parsed.login, body.allowLogin || null, parsed.account || String(body.account || '').trim() || null);
         // v3.5: durable registry entry (fire-and-forget — the worker
         // stays the live truth; the registry is the findable list).
-        recordBrowserTask(jobId, { url: parsed.url, instruction: clip(parsed.instruction || '', 300), loginSite: parsed.loginSite, status: 'running', createdAt: Date.now() }).catch(() => {});
-        return res.status(200).json({ jobId });
+        recordBrowserTask(jobId, { url: parsed.url, instruction: clip(parsed.instruction || '', 300), loginSite: parsed.loginSite, sessionKey, status: 'running', createdAt: Date.now() }).catch(() => {});
+        return res.status(200).json({ jobId, reused: false, sessionKey });
       } catch (e) {
         if (isFirestoreQuotaError(e)) return res.status(503).json({ ok: false, error: 'storage_quota', message: STORAGE_QUOTA_MESSAGE });
         if (e && e.needsApproval) return res.status(403).json({ error: 'needs_approval', site: e.needsApproval.site, account: e.needsApproval.account || '' });
