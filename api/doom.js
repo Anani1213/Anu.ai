@@ -188,7 +188,7 @@ const GEMINI_MODEL_LADDER = (() => {
   const envList = (process.env.GEMINI_MODELS || '').split(/[\s,;]+/).map(x => x.trim()).filter(Boolean);
   if (envList.length) return [...new Set(envList)];
   const first = (process.env.GEMINI_MODEL || '').trim();
-  return [...new Set([first, 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'].filter(Boolean))];
+  return [...new Set(['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', first].filter(Boolean))]; // newest first; legacy GEMINI_MODEL env is last fallback
 })();
 const GROQ_AGENT_MODELS = [...new Set(((process.env.GROQ_AGENT_MODELS || '').split(/[\s,;]+/).map(x => x.trim()).filter(Boolean).length
   ? (process.env.GROQ_AGENT_MODELS || '').split(/[\s,;]+/).map(x => x.trim()).filter(Boolean)
