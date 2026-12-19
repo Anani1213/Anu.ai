@@ -14842,6 +14842,7 @@ export default async function handler(req, res) {
           ...(out.taskId ? { taskId: out.taskId } : {}),
           ...(out.error ? { error: clip(redact(String(out.error)), 300) } : {}),
           ...(out.detail ? { detail: clip(redact(String(out.detail)), 300) } : {}),
+          ...((out.notes && out.notes.length) ? { notes: out.notes.slice(0, 3).map(n => clip(redact(String(n)), 300)) } : {}),
           ...(out.setup ? { setup: clip(redact(String(out.setup)), 400) } : {}),
           ...(out.fallbackReason ? { fallbackReason: out.fallbackReason } : {}) });
       } catch (e) {
