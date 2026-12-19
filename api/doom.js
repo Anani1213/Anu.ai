@@ -6471,7 +6471,9 @@ async function browserAgentLane(lane, url, opts = {}) {
     lane: laneId, url: base.url, task: buildAgentLaneTask(base.url, opts),
     loginSite: opts.loginSite || null, account: opts.account || null,
     geminiKey: pick ? pick.entry.key : '',
-    geminiModel: geminiHealthyModels()[0] || GEMINI_MODEL_LADDER[0] || '',
+    // Lane runs inside a 50s step budget: prefer the fastest healthy
+    // model (Flash-Lite end of ladder); 3.8/3.6 Flash 503s burn it.
+    geminiModel: geminiHealthyModels().slice(-1)[0] || GEMINI_MODEL_LADDER[0] || '',
     maxSteps: Math.min(25, Math.max(1, Number(opts.maxSteps) || 12))
   };
   if (opts.jobId) payload.jobId = String(opts.jobId);
@@ -6481,7 +6483,7 @@ async function browserAgentLane(lane, url, opts = {}) {
       payload.login.password = String(opts.login.password);
   }
   if (laneId === 'skyvern') payload.skyvern = { apiUrl: SKYVERN_API_URL, apiKey: SKYVERN_API_KEY };
-  const timeoutMs = Math.min(50000, Math.max(1000, Number(opts.timeoutMs) || 50000));
+  const timeoutMs = Math.min(55000, Math.max(1000, Number(opts.timeoutMs) || 50000));
   let r;
   try {
     r = await httpRequest(BROWSER_WORKER_URL + '/run/agent', {
@@ -6523,7 +6525,7 @@ async function manusLane(url, opts = {}) {
       error: 'Manus is not configured — no MANUS_API_KEY in Vercel env.',
       detail: 'Manus free tier is 300 credits/day. Adapter is prepared; it activates when a key is set.',
       setup: 'Approval tap needed first: sign up at manus.ai (free 300 credits/day, no card) -> create an API key -> set MANUS_API_KEY in Vercel Production -> redeploy. Doom does not sign up or add a card.' };
-  const timeoutMs = Math.min(50000, Math.max(1000, Number(opts.timeoutMs) || 50000));
+  const timeoutMs = Math.min(55000, Math.max(1000, Number(opts.timeoutMs) || 50000));
   let r;
   try {
     r = await httpRequest('https://api.manus.ai/v1/tasks', {
@@ -14835,7 +14837,7 @@ export default async function handler(req, res) {
         const out = lane === 'manus' ? await manusLane(url, { task: checkTask, timeoutMs: 30000 })
           : lane === 'genspark' ? await gensparkLane(url, { task: checkTask })
           : await browserAgentLane(lane, url, { task: checkTask, loginSite: 'web', account: 'owner',
-              actions: [{ type: 'read' }], force: true, timeoutMs: 50000 });
+              actions: [{ type: 'read' }], force: true, timeoutMs: 55000, maxSteps: 3 });
         return res.status(200).json({ ok: Boolean(out.ok), lane, provider: out.provider || lane,
           status: out.ok ? 'ok' : (out.code || 'error'), url: out.url || url,
           title: out.title || '',
