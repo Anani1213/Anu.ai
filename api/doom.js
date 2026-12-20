@@ -5985,6 +5985,45 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
       };
     }
   }
+  // v3.12.36c DETERMINISTIC browser-action routing: an order that
+  // names a URL/known site AND an action (click/fill/type/submit/
+  // ንካ/ሙላ/...) executes in code BEFORE the model loop — the model
+  // call ate the turn budget, so the lane timed out and only the
+  // page opened (live proof 20 Dec). Full 52s budget to the lane.
+  if (!resumeJob && !directMode && isBrowserActionInstruction(message) &&
+      !/log ?in|sign ?in|ገባ|ግባ/i.test(message)) {
+    const urlM = String(message).match(/https?:\/\/[^\s"')]+/i);
+    let aUrl = urlM ? urlM[0].replace(/[.,;]+$/, '') : '';
+    let aSite = null;
+    if (!aUrl && /github/i.test(message)) { aUrl = 'https://github.com/'; aSite = 'github'; }
+    else if (!aUrl && /linkedin/i.test(message)) { aUrl = 'https://www.linkedin.com/'; aSite = 'linkedin'; }
+    else if (!aUrl && /digital\s*amhara|digitalamhara/i.test(message)) { aUrl = 'https://digitalamhara.et/dl/'; aSite = 'digitalamhara'; }
+    if (aUrl && !isPrivateUrl(aUrl)) {
+      const am = /[\u1200-\u137F]/.test(message);
+      const actx = { history: hist, deadline, browserJob: null, allowLogin, loginAccount, progress: prog, order: message, chatId: chatId || null };
+      toolCalls.push('open_browser');
+      prog('opening_browser');
+      const aresult = await agentToolCall('open_browser',
+        { instruction: message, url: aUrl, ...(aSite ? { loginSite: aSite } : {}) }, actx)
+        .catch(e => ({ error: 'browser_failed', detail: clip(e.message || 'browser error', 160) }));
+      if (actx.browserJob) browserJob = actx.browserJob;
+      if (actx.needsLogin || (aresult && aresult.needsLogin))
+        return { answer: needsLoginAnswer(aSite || aUrl, message), toolCalls, browserJob,
+          needsLogin: actx.needsLogin || aresult.needsLogin };
+      if (actx.needsApproval || (aresult && aresult.needsApproval))
+        return { answer: needsApprovalAnswer(aSite || aUrl, message), toolCalls, browserJob, needsLogin: null,
+          needsApproval: actx.needsApproval || aresult.needsApproval };
+      if (aresult && aresult.executed) {
+        const txt = clip(String(aresult.result || ''), 900);
+        return { answer: (am ? 'ሠርቻለሁ ወንድሜ ✅ ' : 'Done ✅ ') + (aresult.url || aUrl) +
+          (txt ? '\n' + txt : ''), toolCalls, browserJob, needsLogin: null };
+      }
+      return { answer: am
+        ? 'ገጹን ከፍቻለሁ ግን ትእዛዙን መፈጸም አልተሳካም — እንደገና ሞክር ወይም በዝርዝር ንገረኝ።'
+        : 'I opened the page but could not execute that action — try again or tell me the exact click/fill.',
+        toolCalls, browserJob, needsLogin: null };
+    }
+  }
   const loginTarget = resumeJob ? null : parseLoginTarget(message, hist);
   if (loginTarget) {
     const { site, url } = loginTarget;
