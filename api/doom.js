@@ -121,7 +121,7 @@ import { existsSync } from 'node:fs';
 import { gunzipSync, deflateSync } from 'node:zlib';
 
 export const config = { maxDuration: 60 };
-const BACKEND_VERSION = '3.12.35'; // v3.12.35 embedded OTA 5.16.11 working dots persist + worker login redirect fix // v3.12.34 browser-agent lanes: browser-use worker sidecar + Skyvern fallback after login/form failures only (DOOM_AGENT_LANES=auto|off, worker POST /run/agent with exec token + one Gemini pool key, cert/captcha/download guards, 55s step budget), Manus adapter env-gated prepare-only (MANUS_API_KEY, no signup/card), Genspark manual-overflow brief (no public API, GENSPARK_API_KEY reserved), connector + health agentLanes, owner agent-lane-check diagnostic // v3.12.31 embedded OTA 5.16.9 overnight frontend audit (offline fingerprint unlock, deep-link retry, voice failsafe, unknown-view guard, selection/outbox/toast/switch fixes) // v3.12.30 overnight audit: Gemini per-model circuit breaker (3.8/3.6 live 503 no longer walked first on every call) + per-attempt budget split, search-grounding 503 failover + key/time caps, CloudBrowser failure breaker (trial expiry -> Railway without paying CB latency every step) + 40s CB step budget inside Vercel 60s, vault site-alias symmetric match, parallel model-check // v3.12.29 embedded OTA 5.16.8 header blur removed (Muse top fade) // v3.12.28 free upgrades: Gemini model ladder (3.8/3.6 Flash -> 3.5 Flash-Lite, per-model quota failover), Groq agent qwen3.8-27b fallback, OpenRouter free router first, Steel/Hyperbrowser/Kernel CDP browser adapters env-gated (Railway default), owner model-check // v3.12.27 embedded OTA 5.16.6 Select All contained to one message // v3.12.26 embedded OTA 5.16.5 professional UI (selection lock, card grid buttons) // v3.12.25 OTA boot fix: embedded 5.16.4 (window.stop killed DOMContentLoaded in applied bundles) // v3.12.24 slow-site: CB navigate retry+partial-load check, browser-status retryable/provider honest status, embedded OTA 5.16.1 card auto-retry // v3.12.23 backend audit fixes (CB stale-session eviction, vault sec-account exactness, scheduled-permission coverage + scheduled emailSend, email recipient-bound confirmation + header-injection guard, push deep-link for login/email/code outcomes + empty data values dropped, OTA manifest cache coherence + embedded chunk count, schedule-tick merge-not-overwrite, lease claim verify). Embedded frontend bundle is 5.16 (minApkCode 27: older/unknown APKs are offered the full 5.16 APK, never the 5.16 frontend OTA, which would claim versionCode 27 and suppress the APK update). // v3.12.22 notification deep-link: stable msg ids, push data chatId/msgId, briefing/job post into chat before push, embedded OTA 5.15.1 // v3.12.21 final 5.15: push icon/color/channel explicit, embedded frontend 5.15, APK 5.15/25 manifest // v3.12.20 CB get_page_content pageData{title,url,bodyText} normalized // v3.12.19 CB connect_to_browser needs caller-invented sessionId + browserAddress (docs) // v3.12.18 CB open: keepOpen 300 + recoverSession, unique-label retry on 406 duplicate label // v3.12.17 CB diagnostics: summary/status values in fallback reason // v3.12.16 CB MCP envelope unwrap {success,summary,status,data} — sessionId lives in .data // v3.12.15 CB open_browser response-shape diagnostics in fallback reason // v3.12.14 owner-only browser-check diagnostic (provider + fallback reason, harmless read) // v3.12.13 cloudbrowser in CONNECTOR_DEFS + health field, provider/fallback reason in job log, CB result normalized to snapshot shape // v3.12.12 CloudBrowser MCP provider (auto fallback Railway) // // v3.12.11 embedded OTA 5.14.3 boot recovery (delegation-first taps, guarded render, stray-overlay clear, 8s recovery card) // v3.12.10 embedded OTA 5.14.2 lock-cover failsafe (tap/timeout gate, embedded figure avatar, guarded boot) // // v3.12.9 OTA quota-proof: embedded 5.14.1 bundle + current manifest defaults, zero Firestore reads for manifest/bundle // v3.12.8 VAULT FIX: multi-account vault (site__sha256(email) docs, legacy migrate), index+5min cache quota resilience (storage_quota 503, stale list), verify-before-save vault-login, account threaded through coursework/login/open_browser/start_long_job/resolveJobLogin/check+list_logins; jobs bound to account+vaultId for 3 parallel accounts // v3.12.7 STALL FIX: browserWorkerStep returns worker body (missing return made every browser_step no_result, silent infinite drive loop, heartbeat masked by lease saves) + no-progress tick escalation + login-block pauses with exact reason // // v3.12.6 worker-error fast recovery (8s first backoff, step_in_progress=busy not ladder, novel-progress-only ladder reset, error detail in job log) + verify-before-done enforced in code (complete_long_step needs evidence, finish_long_job needs every plan step evidenced, started/done claim guard) // v3.12.5 waiting_input skip/continue resume (assessment pause must not trap whole audit) // v3.12.4 coursework/long-browser orders -> durable long job (never ephemeral open_browser); coordinator excludes coursework + memory items // v3.12.3 lockout: trim COUNCIL_KEY env + given key (pasted newline locked owner out) // v3.12.2 lockout recovery: public OTA manifest/bundle read + key-check // v3.12.0 brain routing/eval, python delegation, Ge'ez PDF, memory synthesis, connector status, push completeness
+const BACKEND_VERSION = '3.12.36'; // v3.12.36 browser-action routing: open_browser action instructions (click/fill/type/submit/post/edit/finish + Amharic) execute via browser-use lane first, honest hint on lane failure + worker fallback; Railway default provider (CloudBrowser trial ended, explicit auto/cloudbrowser honoured) + CB action misses fail honestly; lane fallback on click/field/option/action misses; course server-overrides Digital-Amhara-only; browser_step type/select/scroll + alias normalization // v3.12.35 embedded OTA 5.16.11 working dots persist + worker login redirect fix // v3.12.34 browser-agent lanes: browser-use worker sidecar + Skyvern fallback after login/form failures only (DOOM_AGENT_LANES=auto|off, worker POST /run/agent with exec token + one Gemini pool key, cert/captcha/download guards, 55s step budget), Manus adapter env-gated prepare-only (MANUS_API_KEY, no signup/card), Genspark manual-overflow brief (no public API, GENSPARK_API_KEY reserved), connector + health agentLanes, owner agent-lane-check diagnostic // v3.12.31 embedded OTA 5.16.9 overnight frontend audit (offline fingerprint unlock, deep-link retry, voice failsafe, unknown-view guard, selection/outbox/toast/switch fixes) // v3.12.30 overnight audit: Gemini per-model circuit breaker (3.8/3.6 live 503 no longer walked first on every call) + per-attempt budget split, search-grounding 503 failover + key/time caps, CloudBrowser failure breaker (trial expiry -> Railway without paying CB latency every step) + 40s CB step budget inside Vercel 60s, vault site-alias symmetric match, parallel model-check // v3.12.29 embedded OTA 5.16.8 header blur removed (Muse top fade) // v3.12.28 free upgrades: Gemini model ladder (3.8/3.6 Flash -> 3.5 Flash-Lite, per-model quota failover), Groq agent qwen3.8-27b fallback, OpenRouter free router first, Steel/Hyperbrowser/Kernel CDP browser adapters env-gated (Railway default), owner model-check // v3.12.27 embedded OTA 5.16.6 Select All contained to one message // v3.12.26 embedded OTA 5.16.5 professional UI (selection lock, card grid buttons) // v3.12.25 OTA boot fix: embedded 5.16.4 (window.stop killed DOMContentLoaded in applied bundles) // v3.12.24 slow-site: CB navigate retry+partial-load check, browser-status retryable/provider honest status, embedded OTA 5.16.1 card auto-retry // v3.12.23 backend audit fixes (CB stale-session eviction, vault sec-account exactness, scheduled-permission coverage + scheduled emailSend, email recipient-bound confirmation + header-injection guard, push deep-link for login/email/code outcomes + empty data values dropped, OTA manifest cache coherence + embedded chunk count, schedule-tick merge-not-overwrite, lease claim verify). Embedded frontend bundle is 5.16 (minApkCode 27: older/unknown APKs are offered the full 5.16 APK, never the 5.16 frontend OTA, which would claim versionCode 27 and suppress the APK update). // v3.12.22 notification deep-link: stable msg ids, push data chatId/msgId, briefing/job post into chat before push, embedded OTA 5.15.1 // v3.12.21 final 5.15: push icon/color/channel explicit, embedded frontend 5.15, APK 5.15/25 manifest // v3.12.20 CB get_page_content pageData{title,url,bodyText} normalized // v3.12.19 CB connect_to_browser needs caller-invented sessionId + browserAddress (docs) // v3.12.18 CB open: keepOpen 300 + recoverSession, unique-label retry on 406 duplicate label // v3.12.17 CB diagnostics: summary/status values in fallback reason // v3.12.16 CB MCP envelope unwrap {success,summary,status,data} — sessionId lives in .data // v3.12.15 CB open_browser response-shape diagnostics in fallback reason // v3.12.14 owner-only browser-check diagnostic (provider + fallback reason, harmless read) // v3.12.13 cloudbrowser in CONNECTOR_DEFS + health field, provider/fallback reason in job log, CB result normalized to snapshot shape // v3.12.12 CloudBrowser MCP provider (auto fallback Railway) // // v3.12.11 embedded OTA 5.14.3 boot recovery (delegation-first taps, guarded render, stray-overlay clear, 8s recovery card) // v3.12.10 embedded OTA 5.14.2 lock-cover failsafe (tap/timeout gate, embedded figure avatar, guarded boot) // // v3.12.9 OTA quota-proof: embedded 5.14.1 bundle + current manifest defaults, zero Firestore reads for manifest/bundle // v3.12.8 VAULT FIX: multi-account vault (site__sha256(email) docs, legacy migrate), index+5min cache quota resilience (storage_quota 503, stale list), verify-before-save vault-login, account threaded through coursework/login/open_browser/start_long_job/resolveJobLogin/check+list_logins; jobs bound to account+vaultId for 3 parallel accounts // v3.12.7 STALL FIX: browserWorkerStep returns worker body (missing return made every browser_step no_result, silent infinite drive loop, heartbeat masked by lease saves) + no-progress tick escalation + login-block pauses with exact reason // // v3.12.6 worker-error fast recovery (8s first backoff, step_in_progress=busy not ladder, novel-progress-only ladder reset, error detail in job log) + verify-before-done enforced in code (complete_long_step needs evidence, finish_long_job needs every plan step evidenced, started/done claim guard) // v3.12.5 waiting_input skip/continue resume (assessment pause must not trap whole audit) // v3.12.4 coursework/long-browser orders -> durable long job (never ephemeral open_browser); coordinator excludes coursework + memory items // v3.12.3 lockout: trim COUNCIL_KEY env + given key (pasted newline locked owner out) // v3.12.2 lockout recovery: public OTA manifest/bundle read + key-check // v3.12.0 brain routing/eval, python delegation, Ge'ez PDF, memory synthesis, connector status, push completeness
 
 /* ── Env ── */
 const GROQ_KEY = (process.env.GROQ_API_KEY || '').trim();
@@ -135,7 +135,11 @@ const WHATSAPP_PHONE_NUMBER_ID = (process.env.WHATSAPP_PHONE_NUMBER_ID || '').tr
 const COUNCIL_KEY = String(process.env.COUNCIL_KEY || '').trim(); // pasted env values often carry a trailing newline/space
 const VAULT_KEY = process.env.ANU_VAULT_KEY || '';
 const CLOUDBROWSER_API_TOKEN = (process.env.CLOUDBROWSER_API_TOKEN || '').trim();
-const DOOM_BROWSER_PROVIDER = (process.env.DOOM_BROWSER_PROVIDER || 'auto').trim().toLowerCase();
+/* v3.12.36: Railway is the DEFAULT provider (CloudBrowser trial
+   ended, Anani chose Railway; CB also re-navigated every step and
+   reset page state). Explicit DOOM_BROWSER_PROVIDER=auto|cloudbrowser
+   (or a free provider) in env is still honoured exactly as before. */
+const DOOM_BROWSER_PROVIDER = (process.env.DOOM_BROWSER_PROVIDER || '').trim().toLowerCase() || 'railway';
 /* v3.12.28 free browser adapters: env-gated only. No key = not
    configured, Railway stays default. Paste key in Vercel Production
    + redeploy enables; DOOM_BROWSER_PROVIDER=steel|hyperbrowser|kernel
@@ -197,6 +201,100 @@ function isPrivateUrl(url) {
     if (a >= 240) return true;
   }
   return false;
+}
+/* ── v3.12.36 browser-action routing helpers (pure) ─────────────
+   The worker /run path only opens, logs in, searches and reads —
+   an open_browser instruction like "click X / fill Y / post Z"
+   was never executed. Action instructions now route to the
+   browser-use agent lane first (see open_browser handler);
+   plain open/read/search/login instructions keep the worker path.
+   Never lane a certification/final assessment or a captcha /
+   verification-code instruction (human-owned, existing guards). */
+function isBrowserActionInstruction(instruction) {
+  const s = String(instruction || '').trim();
+  if (!s) return false;
+  if (/certification assessment|final assessment/i.test(s)) return false;
+  if (/captcha|verification code|one[- ]time code|\botp\b/i.test(s)) return false;
+  // Amharic action verbs (ክፈት = open alone is NOT an action).
+  if (/ንካ|ሙላ|ጻፍ|ላክ|ጨርስ|ምረጥ|ፍጠር|ሰርዝ|አርትዕ|ለጥፍ|አዘምን|ቀጥል|አስገባ/.test(s)) return true;
+  if (/\b(nika|mula|tsaf|chers|mret|fter)\b/i.test(s)) return true; // Latin Amharic
+  // English action verbs. "type" only as a verb (not "what type of").
+  if (/\b(click|tap|fill|submit|select|scroll|post|message|edit|create|delete|finish|complete|choose|update|save|send|reply|comment|press|check|uncheck|follow|star|fork|merge|upload)\b/i.test(s)) return true;
+  if (/\b(type|typing)\s+(in|into|the|your|a|an|["'])/i.test(s)) return true;
+  return false;
+}
+/* Normalize lite-model action aliases to the worker/CB vocabulary
+   (goto, click-text, fill, choose, press, wait, submit, read,
+   download). type -> fill, select -> choose (option TEXT),
+   scroll -> press PageDown/PageUp: the worker has no raw
+   type/select/scroll, so un-normalized variants threw
+   "unknown step action" and the step did nothing. */
+function normalizeBrowserActions(actions) {
+  return (Array.isArray(actions) ? actions : []).map(raw => {
+    if (!raw || typeof raw !== 'object') return raw;
+    const a = { ...raw };
+    let type = String(a.type || a.action || a.kind || '').trim().toLowerCase().replace(/[\s_]+/g, '-');
+    if (['click', 'tap', 'clicktext', 'press-text'].includes(type)) type = 'click-text';
+    else if (['navigate', 'open', 'visit', 'go-to', 'go'].includes(type)) type = 'goto';
+    else if (['typing', 'enter-text', 'input', 'write'].includes(type)) type = 'type';
+    else if (['dropdown', 'pick'].includes(type)) type = 'select';
+    else if (type === 'scroll-down' || type === 'scroll-up') {
+      if (!a.direction) a.direction = type === 'scroll-up' ? 'up' : 'down';
+      type = 'scroll';
+    }
+    if (type === 'goto' || type === 'download') {
+      if (!a.url) a.url = a.href || a.link || a.target || '';
+    } else if (type === 'click-text' || type === 'choose') {
+      if (!a.text) a.text = a.label || a.value || a.option || a.name || '';
+    } else if (type === 'select') {
+      // Worker select is native (v3.12.36): label = field, text = option.
+      if (!a.text) a.text = a.option || a.value || '';
+      a.text = String(a.text);
+      if (!a.label) a.label = a.field || a.name || a.placeholder || '';
+    } else if (type === 'type') {
+      // Worker type is native keyboard typing (append, verified).
+      const value = a.value != null ? a.value : (a.text != null ? a.text : (a.input != null ? a.input : ''));
+      const label = a.label || a.field || a.name || a.placeholder || a.selector || '';
+      return { ...a, type: 'type', label: String(label), value: String(value), text: String(value) };
+    } else if (type === 'fill') {
+      if (a.value == null) a.value = a.text != null ? a.text : (a.input != null ? a.input : '');
+      if (!a.label) a.label = a.field || a.name || a.placeholder || a.selector || '';
+      a.value = String(a.value);
+    } else if (type === 'scroll') {
+      // Worker scroll is native (direction/amount/text-to-scroll-to).
+      if (!a.direction && a.key) a.direction = /up/i.test(String(a.key)) ? 'up' : 'down';
+    }
+    a.type = type;
+    return a;
+  });
+}
+/* Course server-overrides (next-activity goto / course-page read)
+   are Digital Amhara course machinery only — a GitHub/LinkedIn
+   job's model actions must never be replaced by them. */
+function isDigitalAmharaJob(job) {
+  if (!job || typeof job !== 'object') return false;
+  const site = String(job.site || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (site.includes('digitalamhara')) return true;
+  try {
+    const host = new URL(String(job.url || '')).hostname.toLowerCase();
+    return host === 'digitalamhara.et' || host.endsWith('.digitalamhara.et');
+  } catch (_e) { return false; }
+}
+/* CloudBrowser action misses: ANY failed action (except download,
+   which CB never supported and Railway owns) fails the step with
+   a lane-worthy code — ok:true hid click misses from the agent
+   lane fallback and told the model the step worked. */
+function cloudBrowserActionFailure(results) {
+  const fail = (Array.isArray(results) ? results : [])
+    .find(r => r && r.ok === false && r.type !== 'download');
+  if (!fail) return null;
+  const err = String(fail.error || 'action failed');
+  let code = 'action_failed';
+  if (/field[_ -]?not[_ -]?found|no field/.test(err) || fail.type === 'fill') code = 'field_not_found';
+  else if (/no[_ -]?option|option not found/.test(err) || fail.type === 'choose') code = 'no_option';
+  else if (/no_submit|form[_ -]?not[_ -]?found|no form/.test(err) || fail.type === 'submit') code = 'form_not_found';
+  else if (/not[_ -]?found|nothing clickable/.test(err) || fail.type === 'click-text') code = 'click_not_found';
+  return { code, type: fail.type || '', error: code + ': ' + err };
 }
 const PRIVATE_URL_MSG = 'That URL points to a private/local address — Doom will not open it (SSRF guard).';
 const GMAIL_CLIENT_ID = process.env.GMAIL_CLIENT_ID || '';
@@ -1928,7 +2026,7 @@ async function cbNavigate(sess, url, deadline) {
   }
   throw lastErr || new Error('cloudbrowser navigate timeout');
 }
-async function cloudBrowserStep(url, { jobId, loginSite, account, actions, shot }) {
+async function cloudBrowserStep(url, { jobId, loginSite, account, actions, shot, task }) { // task: ordered job task, rides opts for lane fallback
   const jobKey = String(jobId || cbLabel(loginSite, account));
   const deadline = Date.now() + 40000; // v3.12.30: whole CB step fits Vercel 60s with room for Railway fallback
   const sess = await cbEnsureSession(jobKey, loginSite, account, deadline);
@@ -1959,17 +2057,13 @@ async function cloudBrowserStep(url, { jobId, loginSite, account, actions, shot 
   try { const c = await cbCall('detect_captcha', { sessionId: sess.sessionId }, 6000, deadline); captcha = !!(c.data && (c.data.detected || c.data.captcha)); } catch (_e) {}
   const pageText = clip(d.text || page.text || '', 12000);
   const pageUrl = d.url || url || '';
-  // A fill/submit that found no field/form is a login/form failure,
-  // not a successful step: ok:true hid it from the agent-lane
-  // fallback (gated on ok===false) and from job recovery, so the
-  // model was told the step worked. Generic click misses stay
-  // ok:true with failed notes (model-actionable, not lane-worthy).
-  const formFail = results.find(r => r && r.ok === false &&
-    /field_not_found|no_submit/.test(String(r.error || '')));
+  // v3.12.36: ANY action miss (click/field/option/form) fails the
+  // step honestly with its code, so the agent-lane fallback and
+  // job recovery trigger — ok:true hid click misses entirely.
+  const actionFail = cloudBrowserActionFailure(results);
   return {
-    ok: !formFail, provider: 'cloudbrowser', fallbackReason: '', sessionLabel: sess.label,
-    ...(formFail ? { code: 'form_not_found',
-      error: 'form_not_found: ' + String(formFail.error || 'form not found') } : {}),
+    ok: !actionFail, provider: 'cloudbrowser', fallbackReason: '', sessionLabel: sess.label,
+    ...(actionFail ? { code: actionFail.code, error: actionFail.error } : {}),
     url: pageUrl, title: d.title || '', text: pageText,
     links: d.links || [], forms: d.forms || [], buttons: d.buttons || [],
     // v3.12.13: same snapshot/notes shape as the Railway worker —
@@ -2625,7 +2719,11 @@ or your errors — only the final result, in 1–3 short lines.
 
 YOUR HELPERS (you control them, they do not control you):
 - open_browser: the browser worker — opens pages, searches, logs in
-  with a saved login. It is your hands on the web.
+  with a saved login. It is your hands on the web. Action
+  instructions (click / fill / type / submit / select / scroll /
+  post / message / edit / create / delete / finish) EXECUTE in the
+  real browser, not just open/read — pass the full ordered task as
+  the instruction (with url + loginSite when it needs a login).
 - search: live web search with Google Search grounding (Gemini) —
   grounded answers with sources. Use it for current facts instead
   of opening a browser to search.
@@ -2759,7 +2857,10 @@ ANSWER LENGTH — SHORT, LIKE DOOM. This is the most important rule:
   (e.g. "Bing opened, but no answer found."). Never just say "Done".
 
 TOOLS — use them when he asks for an ACTION, not for plain questions:
-- open_browser: open a real browser (Chromium via a worker). Searches use
+- open_browser: open a real browser (Chromium via a worker) and EXECUTE
+  the instruction there — click, fill, type, submit, select, scroll,
+  post, edit, finish a module: action instructions are carried out,
+  not merely opened/read. Searches use
   Bing (Google blocks the worker's IP). "open chrome" / "chrome ክፈት" with
   nothing else → open the browser home page. "Ask/tell Gemini X" (say to
   gemini / ask gemini / Gemini ላይ ጠይቅ…) is NEVER a browser job — Gemini
@@ -2835,7 +2936,7 @@ RULES:
    transcription is already in the message — work with it. */
 const DIRECT_MODE_NOTE = `
 DIRECT MODE (Doom Browser app) — do the command NOW, no setup screen:
-- If it needs the browser, call start_long_job yourself with a short 1-step plan (the command as the step), the site and start URL from the command, then browser_step with shot:true (the app shows the live screenshot). Do NOT ask the user to create a job.
+- If it needs the browser, call start_long_job yourself with a short 1-step plan (the command as the step), the site and start URL from the command, then browser_step with shot:true (the app shows the live screenshot). browser_step actions click/fill/type/select/scroll/submit — EXECUTE the command, never just read the page. Do NOT ask the user to create a job.
 - Narrate what you are doing in 1-3 short lines — your answer is the progress narration the app shows.
 - A photo may be attached; its transcription is in the message — read it and work with it.
 - Same boundaries as always: never take a certification or final assessment; match answers by question and answer TEXT.`;
@@ -2845,11 +2946,11 @@ const AGENT_TOOLS = [
     type: 'function',
     function: {
       name: 'open_browser',
-      description: 'Open a real browser (Chromium) and do something there: open a page, search the web, or log into a site with a saved login. Gemini requests are NOT a browser job — they are answered directly via the Gemini API, never open a browser for them. Searches use Bing. Returns a jobId plus live steps and the result text; the final answer must summarise that result in 1–3 short lines. The dashboard also shows the live browser.',
+      description: 'Open a real browser (Chromium) and EXECUTE the instruction there: click, fill, type, submit, select, scroll, post, message, edit, create, delete, finish/complete — action instructions are carried out in the browser, not just opened/read. Also: open a page, search the web, or log into a site with a saved login. Gemini requests are NOT a browser job — they are answered directly via the Gemini API, never open a browser for them. Searches use Bing. Returns a jobId plus live steps and the result text; the final answer must summarise that result in 1–3 short lines. The dashboard also shows the live browser.',
       parameters: {
         type: 'object',
         properties: {
-          instruction: { type: 'string', description: 'What the browser should do, e.g. "search what is a web browser" or "log into Gemini with the saved login"' },
+          instruction: { type: 'string', description: 'The full ordered task to execute, e.g. "open GitHub, create a repo named x, add a README" or "log into Digital Amhara and finish Basic Module 1"; plain "search …" / "open …" / "log into …" just opens/searches/logs in.' },
           url: { type: 'string', description: 'Page to open. Optional: omit for searches (a Bing search URL is built) or to just open the browser home page.' },
           loginSite: { type: 'string', description: 'Site to sign into with a saved login, e.g. "gemini". Only set when the user asked to log in AND check_login already confirmed a saved login exists.' },
           account: { type: 'string', description: 'Which saved account on that site: email, username, or secNNN token (e.g. "sec288"). Omit for the most recently used account. Several accounts per site can be saved and run in parallel.' }
@@ -2999,7 +3100,7 @@ const AGENT_TOOLS = [
     type: 'function',
     function: {
       name: 'browser_step',
-      description: 'Do ONE step of the current long job in the real browser: click, choose, fill, submit, or read. Actions match by VISIBLE TEXT, never by letter or position (the site shuffles option order). Returns the page snapshot — read it, then decide the next step. Use only inside a long job (start_long_job first, or a resumed job).',
+      description: 'Do ONE step of the current long job in the real browser: click, choose, fill, type, select, scroll, submit, or read — actions EXECUTE on the page. Actions match by VISIBLE TEXT, never by letter or position (the site shuffles option order). Returns the page snapshot — read it, then decide the next step. Use only inside a long job (start_long_job first, or a resumed job).',
       parameters: {
         type: 'object',
         properties: {
@@ -3012,11 +3113,12 @@ const AGENT_TOOLS = [
               // 6 Dec 2026: the agent's Gemini leg 400'd on exactly this).
               // The same shape is already documented in the description.
               properties: {
-                type: { type: 'string', description: 'Action kind: goto, click-text, fill, choose, press, wait, submit, read, download' },
+                type: { type: 'string', description: 'Action kind: goto, click-text, fill, type, choose, select, scroll, press, wait, submit, read, download' },
                 url: { type: 'string', description: 'goto/download URL' },
                 text: { type: 'string', description: 'click-text/choose visible text (never a letter)' },
-                label: { type: 'string', description: 'fill field label' },
-                value: { type: 'string', description: 'fill value' },
+                label: { type: 'string', description: 'fill/type field label' },
+                value: { type: 'string', description: 'fill/type value' },
+                direction: { type: 'string', description: 'scroll direction: down (default) or up' },
                 key: { type: 'string', description: 'press key: Enter, Tab, Escape, ArrowDown...' },
                 ms: { type: 'number', description: 'wait milliseconds' },
                 filename: { type: 'string', description: 'download filename' },
@@ -3024,7 +3126,7 @@ const AGENT_TOOLS = [
               },
               required: ['type']
             },
-            description: 'Ordered actions, each {type, ...}: goto {url}, click-text {text}, fill {label, value}, choose {text} (option TEXT, never a letter), press {key: Enter|Tab|Escape|ArrowDown...}, wait {ms}, submit {}, read {}, download {url, filename, render:true to also render a PNG of the file}.'
+            description: 'Ordered actions, each {type, ...}: goto {url}, click-text {text}, fill {label, value}, type {label, value}, choose {text} (option TEXT, never a letter), select {text} (dropdown option TEXT), scroll {direction: down|up}, press {key: Enter|Tab|Escape|ArrowDown...}, wait {ms}, submit {}, read {}, download {url, filename, render:true to also render a PNG of the file}.'
           },
           shot: { type: 'boolean', description: 'true to also capture a screenshot for the dashboard (use on step completion and at the end, not every step).' }
         },
@@ -3360,6 +3462,45 @@ async function agentToolCall(name, args, ctx) {
         login = null;
       }
     }
+    // v3.12.36: ACTION instructions execute via the browser-use
+    // lane FIRST — the worker /run path below only opens/logs in/
+    // searches/reads and never clicked/typed/filled, so ordered
+    // actions silently did not happen. Plain open/read/search/
+    // login instructions (and cert/captcha/code, excluded by the
+    // detector + lane guards) keep the existing worker path. On
+    // lane failure fall back to that path WITH an honest hint.
+    let laneFailure = null;
+    if (isBrowserActionInstruction(instruction)) {
+      prog(loginSite ? 'signing_in' : 'opening_browser');
+      const laneTimeoutMs = ctx.deadline
+        ? Math.max(0, Math.min(50000, ctx.deadline - Date.now() - 4000)) : 50000;
+      if (laneTimeoutMs >= 6000) {
+        const lane = await browserAgentLane('browser-use', url, {
+          task: instruction, login, loginSite,
+          account: account || (login && login.email) || null,
+          timeoutMs: laneTimeoutMs
+        }).catch(e => ({ ok: false, code: 'lane_error',
+          error: clip(redact((e && e.message) || 'lane error'), 200) }));
+        if (lane && lane.ok && !lane.needsUser && !lane.captcha) {
+          if (lane.screenshot) ctx.openBrowserScreenshot = lane.screenshot;
+          const laneText = lane.text || (lane.snapshot && lane.snapshot.text) || '';
+          return { jobId: null, url: lane.url || url, status: 'done', executed: true,
+            provider: 'browser-use', site: loginSite,
+            account: (login && login.email) || account || '',
+            steps: Array.isArray(lane.notes) ? lane.notes : [],
+            result: clip(stripSearchChrome(laneText), 1500),
+            hint: 'The browser action was EXECUTED by the browser-use lane. Report what it did/found in 1-3 short lines; claim done only for what the result/steps show.' };
+        }
+        laneFailure = lane || { code: 'lane_failed' };
+      } else {
+        laneFailure = { code: 'lane_no_time' };
+      }
+    }
+    const laneHint = laneFailure ? {
+      executed: false, laneFailureCode: String(laneFailure.code || 'lane_failed'),
+      hint: 'The browser-use action lane failed (' + String(laneFailure.code || 'lane_failed') +
+        ') and the fallback worker only opens/logs in/searches/reads — the ordered click/fill/type/submit instruction may NOT have been executed. Do not claim it was done; report honestly, or retry via start_long_job + browser_step.'
+    } : {};
     // v3.3: the pill says what the browser is doing — signing in when
     // a saved login rides along, opening otherwise.
     prog(loginSite ? 'signing_in' : 'opening_browser');
@@ -3369,7 +3510,7 @@ async function agentToolCall(name, args, ctx) {
     } catch (e) {
       if (isFirestoreQuotaError(e)) return { error: 'storage_quota', message: STORAGE_QUOTA_MESSAGE, hint: STORAGE_QUOTA_MESSAGE };
       if (e.status === 429) return { error: 'browser_busy', hint: 'The browser is busy with another task — try again in a minute.' };
-      return { error: 'browser_failed', detail: clip(e.message || 'worker error', 160) };
+      return { error: 'browser_failed', detail: clip(e.message || 'worker error', 160), ...laneHint };
     }
     ctx.browserJob = { jobId, url };
     // Poll server-side until done/failed or the deadline, so the answer
@@ -3398,7 +3539,7 @@ async function agentToolCall(name, args, ctx) {
       if (st && (st.status === 'done' || st.status === 'failed' || st.status === 'waiting_code')) break;
       await new Promise(r => setTimeout(r, 2000));
     }
-    if (!last) return { jobId, url, status: 'running', steps: [] };
+    if (!last) return { jobId, url, status: 'running', steps: [], ...laneHint };
     const steps = Array.isArray(last.steps) ? last.steps.map(s => s.text) : [];
     // v3.6.2 (8 Dec 2026): keep the worker's latest screenshot on ctx
     // (NOT in the returned result — a base64 screenshot in the tool
@@ -3424,7 +3565,7 @@ async function agentToolCall(name, args, ctx) {
       // can belong to this login; an older code is already expired.
       if (!ctx.codeSinceMs) ctx.codeSinceMs = Date.now() - 15000;
     }
-    return { jobId, url, status: last.status || 'running', site: loginSite, account: (login && login.email) || account || '', steps, result: clip(stripSearchChrome(last.result || ''), 1500), screenshotSeq: last.screenshotSeq || 0, frame: lastFrame };
+    return { jobId, url, status: last.status || 'running', site: loginSite, account: (login && login.email) || account || '', steps, result: clip(stripSearchChrome(last.result || ''), 1500), screenshotSeq: last.screenshotSeq || 0, frame: lastFrame, ...laneHint };
   }
 
   if (name === 'request_login') {
@@ -3715,11 +3856,11 @@ async function agentToolCall(name, args, ctx) {
       // slow first login) instead of an instant L1 + backoff cycle.
       let first;
       try {
-        first = await browserWorkerStep(url, { jobId: job.id, loginSite: site, account: job.account, login, actions: [{ type: 'read' }] });
+        first = await browserWorkerStep(url, { jobId: job.id, loginSite: site, account: job.account, login, task: ctx.order || title, actions: [{ type: 'read' }] });
       } catch (e1) {
         if ((e1 && e1.status === 429) || (ctx.deadline && Date.now() > ctx.deadline - 20000)) throw e1;
         await sleepMs(2000);
-        first = await browserWorkerStep(url, { jobId: job.id, loginSite: site, account: job.account, login, actions: [{ type: 'read' }] });
+        first = await browserWorkerStep(url, { jobId: job.id, loginSite: site, account: job.account, login, task: ctx.order || title, actions: [{ type: 'read' }] });
       }
       logBrowserProvider(job, first);
       if (first && first.url) job.url = first.url;
@@ -3794,6 +3935,9 @@ async function agentToolCall(name, args, ctx) {
     // (v3.6.4 declared it const and the reassignment would have thrown
     // "Assignment to constant variable" whenever the branch ran).
     let actions = Array.isArray(args && args.actions) && args.actions.length ? args.actions : [{ type: 'read' }];
+    // v3.12.36: lite-model aliases (click/type/select/scroll, fill
+    // value in text, goto href) normalize to worker vocabulary.
+    actions = normalizeBrowserActions(actions);
     // v3.7.0: never let a skip/nav click count as progress.
     actions = actions.filter(a => !antiStallNavClick(a));
     if (!actions.length) actions = [{ type: 'read' }];
@@ -3916,7 +4060,9 @@ async function agentToolCall(name, args, ctx) {
       actions = [{ type: 'read' }];
       baseUrl = job.url;
       job.justHandedBack = false;
-    } else {
+    } else if (isDigitalAmharaJob(job)) {
+      // v3.12.36: course next-activity/course-page overrides are
+      // Digital Amhara only — GitHub/LinkedIn model actions stand.
       const visitedSet = new Set((job.visitedUrls || []).map(u => normActUrl(u)));
       const courseLinksArr = Array.isArray(job.courseLinks) ? job.courseLinks : [];
       const nextAct = courseLinksArr.find(l => !visitedSet.has(normActUrl(l.href || '')));
@@ -3960,7 +4106,7 @@ async function agentToolCall(name, args, ctx) {
       // screenshot — the app's live "Desktop use" card shows it. The
       // model is told shot:true too, but this forces it so the live view
       // never goes dark because the model forgot the flag.
-      out = await browserWorkerStep(baseUrl, { jobId: job.id, loginSite: job.site, account: job.account, login: loginForWorker, actions, shot: (args && args.shot === true) || job.direct === true || ctx.direct === true });
+      out = await browserWorkerStep(baseUrl, { jobId: job.id, loginSite: job.site, account: job.account, login: loginForWorker, task: [job.originalOrder, stepLabel ? 'Current step: ' + stepLabel : ''].filter(Boolean).join('\n') || job.title || '', actions, shot: (args && args.shot === true) || job.direct === true || ctx.direct === true });
     } catch (e) {
       if (e && e.status === 429) {
         job.nextRetryAt = Date.now() + 8000; // v3.12.6 busy is transient — retry fast
@@ -3974,7 +4120,7 @@ async function agentToolCall(name, args, ctx) {
       let retried = null;
       if (!ctx.deadline || Date.now() < ctx.deadline - 20000) {
         await sleepMs(2000);
-        retried = await browserWorkerStep(baseUrl, { jobId: job.id, loginSite: job.site, account: job.account, login: loginForWorker, actions, shot: (args && args.shot === true) || job.direct === true || ctx.direct === true }).catch(() => null);
+        retried = await browserWorkerStep(baseUrl, { jobId: job.id, loginSite: job.site, account: job.account, login: loginForWorker, task: [job.originalOrder, stepLabel ? 'Current step: ' + stepLabel : ''].filter(Boolean).join('\n') || job.title || '', actions, shot: (args && args.shot === true) || job.direct === true || ctx.direct === true }).catch(() => null);
       }
       if (!retried) {
         const rec = escalateRecovery(job, 'worker_error',
@@ -6114,6 +6260,12 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
       }
       if (result && !result.error && result.jobId &&
           (toolName === 'start_long_job' || toolName === 'open_browser')) jobClaimProof.started = true;
+      // v3.12.36: a lane-executed open_browser (no worker jobId)
+      // is real proof of started+done for the claim guard.
+      if (toolName === 'open_browser' && result && !result.error &&
+          result.executed === true && result.status === 'done') {
+        jobClaimProof.started = true; jobClaimProof.done = true;
+      }
       if (result && !result.error && result.status === 'done' &&
           (toolName === 'finish_long_job' || toolName === 'complete_long_step')) jobClaimProof.done = true;
       if (toolName === 'open_browser' && result && typeof result.result === 'string' && result.result) {
@@ -6228,9 +6380,9 @@ async function httpRequestBytes(url, timeoutMs = 30000, headers) {
 // One step call to the worker: executes actions in a per-account
 // browser session and returns the page snapshot. A 429 is re-thrown
 // with status 429 so the caller can wait for the next turn.
-async function railwayBrowserStep(url, { jobId, loginSite, account, login, actions, shot, cdpWsUrl, cdpProvider }) {
+async function railwayBrowserStep(url, { jobId, loginSite, account, login, actions, shot, task, cdpWsUrl, cdpProvider }) {
   if (!BROWSER_WORKER_URL) throw new Error('Browser worker not configured — set BROWSER_WORKER_URL in Vercel.');
-  const payload = { url, jobId: jobId || null, loginSite: loginSite || null, account: account || null, actions, shot: shot === true, ...(cdpWsUrl ? { cdpWsUrl, cdpProvider: cdpProvider || '' } : {}) };
+  const payload = { url, jobId: jobId || null, loginSite: loginSite || null, account: account || null, actions, shot: shot === true, ...(task ? { task: String(task).slice(0, 2000) } : {}), ...(cdpWsUrl ? { cdpWsUrl, cdpProvider: cdpProvider || '' } : {}) };
   if (login) {
     payload.login = { email: login.email };
     if (login.password && login.password !== CODE_LOGIN_MARKER) payload.login.password = login.password;
@@ -6352,7 +6504,7 @@ async function freeBrowserStep(id, url, opts) {
    Manus + Genspark are prepare-only adapters below: env-gated /
    manual overflow, no signup, no card, credentials NEVER sent
    to either (external services get no login). */
-const AGENT_LANE_FAILURE_CODES = new Set(['login_form_not_found', 'login_failed', 'form_not_found']);
+const AGENT_LANE_FAILURE_CODES = new Set(['login_form_not_found', 'login_failed', 'form_not_found', 'click_not_found', 'field_not_found', 'no_option', 'action_failed']); // v3.12.36: click/field/option misses lane too
 const AGENT_LANE_STEP_BUDGET_MS = 55000;
 function agentLanesEnabled() { return DOOM_AGENT_LANES !== 'off'; }
 function skyvernConfigured() { return Boolean(SKYVERN_API_URL && SKYVERN_API_KEY); }
@@ -6412,7 +6564,11 @@ function agentLaneFailureCode(src) {
   if (AGENT_LANE_FAILURE_CODES.has(code)) return code;
   if (/login[_ -]?form[_ -]?not[_ -]?found|sign[- ]?in form not found|login form not found|no (login|sign[- ]?in) form/.test(text)) return 'login_form_not_found';
   if (/login[_ -]?failed|log ?in failed|sign[- ]?in failed|could not (log|sign) in|login unsuccessful/.test(text)) return 'login_failed';
-  if (/form[_ -]?not[_ -]?found|form not found|field[_ -]?not[_ -]?found|no form (found|on)/.test(text)) return 'form_not_found';
+  if (/field[_ -]?not[_ -]?found|no field found|fill needs a label/.test(text)) return 'field_not_found';
+  if (/form[_ -]?not[_ -]?found|form not found|no form (found|on)/.test(text)) return 'form_not_found';
+  if (/click[_ -]?not[_ -]?found|nothing clickable|no clickable/.test(text)) return 'click_not_found';
+  if (/no[_ -]?option|option not found/.test(text)) return 'no_option';
+  if (/action[_ -]?failed|unknown step action|unsupported[_ -]?action/.test(text)) return 'action_failed';
   return '';
 }
 function normalizeAgentLaneResult(laneId, url, httpOk, status, body, fallbackReason) {
@@ -6599,6 +6755,9 @@ async function tryAgentLaneFallback(url, opts, code, reasons, startedAt, src) {
 
 async function browserWorkerStep(url, opts) {
   opts = opts || {};
+  // v3.12.36: normalize aliases for every caller/provider; opts.task
+  // (the ordered job task) rides through to the lane fallback.
+  if (Array.isArray(opts.actions)) opts = { ...opts, actions: normalizeBrowserActions(opts.actions) };
   const startedAt = Date.now(); // v3.12.34: agent-lane time budget anchor
   const mode = DOOM_BROWSER_PROVIDER;
   const hasDownload = (opts.actions || []).some(a => a && a.type === 'download');
@@ -6660,7 +6819,7 @@ async function browserWorkerStep(url, opts) {
   if (r && typeof r === 'object') {
     r.provider = 'railway';
     r.fallbackReason = hasDownload ? 'download action (Railway only)'
-      : mode === 'railway' ? 'provider forced to railway'
+      : mode === 'railway' ? 'Railway provider (default unless DOOM_BROWSER_PROVIDER is set)'
       : reasons.length ? reasons.join('; ')
       : !CLOUDBROWSER_API_TOKEN && !freeBrowserConfigured().length ? 'no cloud/free browser key set — Railway default' : '';
   }
@@ -7506,16 +7665,16 @@ function liveConnectorStatus() {
     openrouter: { ...poolDetail(KEY_POOLS.openrouter), detail: poolDetail(KEY_POOLS.openrouter).detail || 'Set OPENROUTER_API_KEYS or OPENROUTER_API_KEY in Vercel.' },
     cerebras: { ...poolDetail(KEY_POOLS.cerebras), detail: poolDetail(KEY_POOLS.cerebras).detail || 'Optional: set CEREBRAS_API_KEYS only if a Cerebras key already exists.' },
     cloudbrowser: CLOUDBROWSER_API_TOKEN
-      ? { status: 'configured', detail: 'CloudBrowser MCP provider active (mode ' + DOOM_BROWSER_PROVIDER + '); Railway worker is fallback. Basic trial then $25/mo — on expiry Doom falls back automatically, no breakage.' }
+      ? { status: 'configured', detail: 'CloudBrowser MCP provider (mode ' + DOOM_BROWSER_PROVIDER + '); Railway is the default provider — CloudBrowser runs only when DOOM_BROWSER_PROVIDER=auto|cloudbrowser is set explicitly. Trial ended; $25/mo Basic.' }
       : { status: 'not_configured', detail: 'Set CLOUDBROWSER_API_TOKEN in Vercel Production (token from app.cloudbrowser.ai dashboard) and redeploy; until then Railway worker handles all browser work.', setup: 'app.cloudbrowser.ai -> API token -> Vercel env CLOUDBROWSER_API_TOKEN (Production) -> redeploy. Optional DOOM_BROWSER_PROVIDER=auto|cloudbrowser|railway.' },
     ...Object.fromEntries(FREE_BROWSER_PROVIDERS.map(fp => [fp.id, fp.key()
       ? { status: 'configured', detail: fp.label + ' free browser adapter active (mode ' + DOOM_BROWSER_PROVIDER + '); Railway fallback.' }
       : { status: 'not_configured', detail: 'Optional free browser. Sign up at ' + fp.signup + ', paste key as ' + fp.env + ' in Vercel Production, redeploy — adapter enables itself. Until then Railway handles browser work.', setup: fp.signup + ' -> API key -> Vercel env ' + fp.env + ' (Production) -> redeploy.' }])),
     browser_use: BROWSER_WORKER_URL
-      ? { status: 'configured', detail: 'Worker sidecar lane POST /run/agent (lane browser-use, Gemini pool key, exec token) — fallback after login/form failures only.' + (agentLanesEnabled() ? '' : ' DOOM_AGENT_LANES=off: automatic fallback disabled, owner agent-lane-check still works.') }
+      ? { status: 'configured', detail: 'Worker sidecar lane POST /run/agent (lane browser-use, Gemini pool key, exec token) — executes open_browser action instructions; fallback after login/form/click/field/option failures.' + (agentLanesEnabled() ? '' : ' DOOM_AGENT_LANES=off: automatic fallback disabled, owner agent-lane-check still works.') }
       : { status: 'not_configured', detail: 'No BROWSER_WORKER_URL — the browser-use sidecar lane has no worker to run on.', setup: 'Set BROWSER_WORKER_URL in Vercel Production and redeploy; worker must implement POST /run/agent with the exec-token header.' },
     skyvern: skyvernConfigured()
-      ? { status: 'configured', detail: 'Skyvern lane configured (SKYVERN_API_URL + SKYVERN_API_KEY) — second fallback after browser-use on login/form failures.' + (agentLanesEnabled() ? '' : ' DOOM_AGENT_LANES=off: automatic fallback disabled.') }
+      ? { status: 'configured', detail: 'Skyvern lane configured (SKYVERN_API_URL + SKYVERN_API_KEY) — second fallback after browser-use on login/form/click/field/option failures.' + (agentLanesEnabled() ? '' : ' DOOM_AGENT_LANES=off: automatic fallback disabled.') }
       : { status: 'not_configured', detail: 'Optional second agent lane. Set SKYVERN_API_URL and SKYVERN_API_KEY in Vercel Production and redeploy — lane enables itself. Until then browser-use is the only lane.', setup: 'Self-host Skyvern (free, Docker on the worker/Railway) or create a Skyvern cloud account (approval tap needed, no card without approval) -> set SKYVERN_API_URL + SKYVERN_API_KEY in Vercel Production -> redeploy.' },
     manus: MANUS_API_KEY
       ? { status: 'configured', detail: 'Manus adapter configured (MANUS_API_KEY) — creates async tasks via api.manus.ai; backend does not poll results yet, and no login is ever sent.' }
@@ -14049,6 +14208,8 @@ export const __backend312 = {
   recurrenceLabel, schedulePublic, toggleScheduleItem, applyScheduleEdit,
   parseScheduleOrder, normalizePermissions, browserWorkerStep, noteDriveProgress,
   browserAgentLane, manusLane, gensparkLane, agentLaneFailureCode,
+  isBrowserActionInstruction, normalizeBrowserActions, isDigitalAmharaJob,
+  cloudBrowserActionFailure, DOOM_BROWSER_PROVIDER,
   buildAgentLaneTask, agentLanesHealth, redact,
   extractCode, isPrivateUrl, claimDriveLease, releaseDriveLease,
   saveMemoryFact, loadMemoryFacts, loadSchedules, runCouncil,
@@ -14085,6 +14246,7 @@ export default async function handler(req, res) {
       cloudbrowser: Boolean(CLOUDBROWSER_API_TOKEN),
       browserProvider: DOOM_BROWSER_PROVIDER,
       browserProviderEffective: DOOM_BROWSER_PROVIDER === 'railway' ? 'railway'
+        : DOOM_BROWSER_PROVIDER === 'cloudbrowser' ? 'cloudbrowser'
         : FREE_BROWSER_PROVIDERS.some(p => p.id === DOOM_BROWSER_PROVIDER) ? DOOM_BROWSER_PROVIDER
         : CLOUDBROWSER_API_TOKEN && !cbCoolingSec() ? 'cloudbrowser'
         : (freeBrowserConfigured()[0] ? freeBrowserConfigured()[0].id : 'railway'),
