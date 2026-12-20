@@ -3441,6 +3441,17 @@ async function agentToolCall(name, args, ctx) {
         return { error: 'no_saved_login', site: loginSite, account: account || '', needsLogin: ctx.needsLogin, hint: 'No saved login for this site/account. The dashboard shows a login card in the chat — stop here.' };
       }
     }
+    // v3.12.36b: lite model often omits url while naming it in the
+    // instruction ("open https://example.com and click...") — that
+    // fell through to Bing and the action never reached its page.
+    // Extract the URL / known site from the instruction first.
+    if (!url || /bing\.com/i.test(url)) {
+      const m = instruction.match(/https?:\/\/[^\s"')]+/i);
+      if (m) url = m[0].replace(/[.,;]+$/, '');
+      else if (/github/i.test(instruction)) url = 'https://github.com/';
+      else if (/linkedin/i.test(instruction)) url = 'https://www.linkedin.com/';
+      else if (/digital\s*amhara|digitalamhara/i.test(instruction)) url = 'https://digitalamhara.et/dl/';
+    }
     if (!url) {
       if (/google|search|ጤይቅ|ፈልግ/i.test(instruction)) {
         const q = buildSearchQuery(instruction);
@@ -3478,7 +3489,7 @@ async function agentToolCall(name, args, ctx) {
         const lane = await browserAgentLane('browser-use', url, {
           task: instruction, login, loginSite,
           account: account || (login && login.email) || null,
-          timeoutMs: laneTimeoutMs
+          timeoutMs: laneTimeoutMs, maxSteps: laneTimeoutMs < 20000 ? 6 : 12
         }).catch(e => ({ ok: false, code: 'lane_error',
           error: clip(redact((e && e.message) || 'lane error'), 200) }));
         if (lane && lane.ok && !lane.needsUser && !lane.captcha) {
@@ -3513,6 +3524,11 @@ async function agentToolCall(name, args, ctx) {
       return { error: 'browser_failed', detail: clip(e.message || 'worker error', 160), ...laneHint };
     }
     ctx.browserJob = { jobId, url };
+    // Lane already spent the turn budget: do not poll into an empty
+    // answer — return the running job + honest hint at once; the
+    // dashboard keeps polling the live card.
+    if (laneFailure && ctx.deadline && Date.now() > ctx.deadline - 6000)
+      return { jobId, url, status: 'running', steps: [], ...laneHint };
     // Poll server-side until done/failed or the deadline, so the answer
     // can summarise the result in this same turn. The dashboard keeps
     // polling by jobId for the live card regardless.
