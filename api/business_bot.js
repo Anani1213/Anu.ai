@@ -806,6 +806,12 @@ async function getBotState(opts = {}) {
       emergencyPreviousPaused: doc.emergencyPreviousPaused !== false,
       emergencyProfileSet: doc.emergencyProfileSet === true,
       emergencyWarnedAt: Number(doc.emergencyWarnedAt) || 0,
+      lastBizAt: Number(doc.lastBizAt) || 0,
+      lastBizFromIsOwner: doc.lastBizFromIsOwner === true,
+      lastBizFromIsChat: doc.lastBizFromIsChat === true,
+      lastBizSenderBot: doc.lastBizSenderBot === true,
+      lastBizEdited: doc.lastBizEdited === true,
+      lastBizHasText: doc.lastBizHasText === true,
       lastOwnerBizAt: Number(doc.lastOwnerBizAt) || 0,
       lastOwnerBizFromIsOwner: doc.lastOwnerBizFromIsOwner === true,
       lastOwnerBizSenderBot: doc.lastOwnerBizSenderBot === true,
@@ -2795,18 +2801,30 @@ async function handleBusinessConnection(ctx, bc) {
 async function handleBusinessMessage(ctx, update, message, edited) {
   if (!message || !message.chat || message.chat.id === undefined || message.chat.id === null) return;
   const fromIsOwner = Boolean(OWNER_ID && message.from && String(message.from.id) === OWNER_ID);
-  if (fromIsOwner || message.sender_business_bot || (message.from && message.from.is_bot)) {
-    try {
-      await fsPatch('bot_settings/global', {
-        lastOwnerBizAt: Date.now(),
-        lastOwnerBizFromIsOwner: fromIsOwner,
-        lastOwnerBizSenderBot: Boolean(message.sender_business_bot),
-        lastOwnerBizFromIsBot: Boolean(message.from && message.from.is_bot),
-        lastOwnerBizEdited: Boolean(edited)
-      });
-    } catch (e) {
-      logErr('owner biz diag', e);
-    }
+  // Diag for every business update (booleans + time only, no text, no
+  // ids): tells apart "Telegram never delivered the owner's outgoing
+  // message" from "it arrived but not marked as the owner".
+  try {
+    await fsPatch('bot_settings/global', {
+      lastBizAt: Date.now(),
+      lastBizFromIsOwner: fromIsOwner,
+      lastBizFromIsChat: Boolean(message.from && String(message.from.id) === String(message.chat.id)),
+      lastBizSenderBot: Boolean(message.sender_business_bot),
+      lastBizFromIsBot: Boolean(message.from && message.from.is_bot),
+      lastBizEdited: Boolean(edited),
+      lastBizHasText: Boolean(String(message.text || message.caption || '').trim()),
+      ...(fromIsOwner || message.sender_business_bot || (message.from && message.from.is_bot)
+        ? {
+            lastOwnerBizAt: Date.now(),
+            lastOwnerBizFromIsOwner: fromIsOwner,
+            lastOwnerBizSenderBot: Boolean(message.sender_business_bot),
+            lastOwnerBizFromIsBot: Boolean(message.from && message.from.is_bot),
+            lastOwnerBizEdited: Boolean(edited)
+          }
+        : {})
+    });
+  } catch (e) {
+    logErr('biz diag', e);
   }
   if (message.from && message.from.is_bot) return;
   // Messages Anu itself sent on the owner's behalf carry
@@ -2943,11 +2961,17 @@ export default async function handler(req, res) {
           emergencyActivatedAt: st.emergencyActivatedAt || 0,
           emergencyProfileSet: Boolean(st.emergencyProfileSet),
           emergencyDueAt: (st.ownerLastSeenAt || EMERGENCY_ARMED_AT) + EMERGENCY_AFTER_MS,
+          lastBizAt: st.lastBizAt || 0,
+          lastBizFromIsOwner: Boolean(st.lastBizFromIsOwner),
+          lastBizFromIsChat: Boolean(st.lastBizFromIsChat),
+          lastBizSenderBot: Boolean(st.lastBizSenderBot),
+          lastBizEdited: Boolean(st.lastBizEdited),
+          lastBizHasText: Boolean(st.lastBizHasText),
           lastOwnerBizAt: st.lastOwnerBizAt || 0,
           lastOwnerBizFromIsOwner: Boolean(st.lastOwnerBizFromIsOwner),
           lastOwnerBizSenderBot: Boolean(st.lastOwnerBizSenderBot),
           lastOwnerBizFromIsBot: Boolean(st.lastOwnerBizFromIsBot),
-          version: '2026-12-23-emergency-diag1'
+          version: '2026-12-23-emergency-diag2'
         });
       }
       return res.status(200).json({ ok: true });
