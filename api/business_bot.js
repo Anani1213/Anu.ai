@@ -23,7 +23,10 @@
 //                TELEGRAM_WEBHOOK_SECRET (checked against
 //                X-Telegram-Bot-Api-Secret-Token), ANU_DEBUG=1
 // Emergency dead-man switch (13 Dec 2026, owner pre-authorized): after
-// 7 days with no owner Telegram activity, Anu activates by itself — no
+// 7 days with no owner message written to people in his business chats,
+// Anu activates by itself — no. Admin-bot commands (e.g. /emergency) do
+// NOT reset the timer; only writing to people counts (owner rule,
+// 23 Dec 2026, after a false trigger).
 // approval card — sets a black bot profile photo, and tells anyone who
 // writes that Ananya is missing, saying only good things about him.
 // START/STOP (29 Nov 2026): mode lives in Firestore bot_settings/global.
@@ -81,9 +84,10 @@ const DEBUG = process.env.ANU_DEBUG === '1';
 // var to hand control back to START/STOP.
 const FORCE_PAUSED = process.env.ANU_FORCE_PAUSED === '1';
 // Owner pre-authorized emergency mode. ARMED_AT is the fallback last-seen
-// time until the owner next interacts with Anu/Telegram, so deploying this
-// code can never trigger emergency mode immediately.
+// time until the owner next writes to people in a business chat, so
+// deploying this code can never trigger emergency mode immediately.
 const EMERGENCY_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
+const EMERGENCY_WARN_AFTER_MS = 5 * 24 * 60 * 60 * 1000;
 const EMERGENCY_ARMED_AT = Date.parse('2026-12-13T18:28:00.000Z');
 const EMERGENCY_REPLY_AMHARIC = 'ሰላም፣ እኔ Anu ነኝ፣ የአናንያ ረዳት። አናንያ ለ7 ቀናት አልተገኘም፤ እኛም እየፈለግነው ነው። ስለ እሱ የምታውቁት ነገር ካለ እባክዎ ንገሩን። አናንያ ጠንካራ፣ ፈጣሪ እና ለሰዎች የሚረዳ ሰው ነው።';
 const EMERGENCY_REPLY_ENGLISH = "Hello, I am Anu, Ananya's assistant. Ananya has not been found for 7 days, and we are looking for him. If you know anything about him, please tell us. Ananya is strong, creative, and helpful to people.";
@@ -774,7 +778,7 @@ let botStateCache = null; // { state, at }
 const BOT_STATE_CACHE_MS = 20000;
 
 async function getBotState(opts = {}) {
-  const fallback = { paused: false, mode: 'auto', pausedAt: 0, pausedSince: 0, pauseReason: '', changedBy: '', changedAt: 0, ownerLastSeenAt: 0, emergencyMode: false, emergencyActivatedAt: 0, emergencyPreviousPaused: true, emergencyProfileSet: false };
+  const fallback = { paused: false, mode: 'auto', pausedAt: 0, pausedSince: 0, pauseReason: '', changedBy: '', changedAt: 0, ownerLastSeenAt: 0, emergencyMode: false, emergencyActivatedAt: 0, emergencyPreviousPaused: true, emergencyProfileSet: false, emergencyWarnedAt: 0, stateKnown: false };
   if (FORCE_PAUSED) {
     return { ...fallback, paused: true, mode: 'paused', changedBy: 'kill-switch' };
   }
@@ -800,15 +804,20 @@ async function getBotState(opts = {}) {
       emergencyMode: doc.emergencyMode === true,
       emergencyActivatedAt: Number(doc.emergencyActivatedAt) || 0,
       emergencyPreviousPaused: doc.emergencyPreviousPaused !== false,
-      emergencyProfileSet: doc.emergencyProfileSet === true
+      emergencyProfileSet: doc.emergencyProfileSet === true,
+      emergencyWarnedAt: Number(doc.emergencyWarnedAt) || 0,
+      stateKnown: true
     };
     botStateCache = { state, at: Date.now() };
     return state;
   } catch (e) {
     logErr('getBotState', e);
-    // Read failed (e.g. Firestore quota exhausted): trust the last known
-    // state over the auto-reply fallback, so STOP never silently lifts.
-    if (botStateCache) return botStateCache.state;
+    // Read failed (e.g. Firestore quota exhausted): trust a recent last
+    // known state over the auto-reply fallback, so STOP never silently
+    // lifts. A stale cache is NOT trusted for emergency decisions: the
+    // owner may have written to people since, so state becomes unknown
+    // and emergency must not activate on unknown state (23 Dec 2026).
+    if (botStateCache && Date.now() - botStateCache.at < 60 * 60 * 1000) return botStateCache.state;
     return fallback;
   }
 }
@@ -865,10 +874,28 @@ async function setEmergencyProfilePhoto() {
 // Pre-authorized by the owner on 13 Dec 2026. This runs inside Anu itself,
 // so no approval card is needed later if the owner cannot answer.
 async function activateEmergencyIfDue(stateInput = null) {
-  const state = stateInput || await getBotState({ fresh: true });
+  const state = stateInput && stateInput.stateKnown ? stateInput : await getBotState({ fresh: true });
+  // Never declare the owner missing on unknown state. If Firestore reads
+  // are failing (quota), ownerLastSeenAt here is a fallback, not proof
+  // that he stopped writing to people.
+  if (!state.stateKnown) return state;
   const now = Date.now();
   const ownerLastSeenAt = Number(state.ownerLastSeenAt) || EMERGENCY_ARMED_AT;
-  if (!state.emergencyMode && now - ownerLastSeenAt < EMERGENCY_AFTER_MS) return state;
+  const silenceMs = now - ownerLastSeenAt;
+  if (!state.emergencyMode && silenceMs < EMERGENCY_AFTER_MS) {
+    // Warn the owner at 5 days (once a day) so a recording failure can
+    // be caught before the 7-day trigger tells people he is missing.
+    if (silenceMs >= EMERGENCY_WARN_AFTER_MS && OWNER_ID && now - (Number(state.emergencyWarnedAt) || 0) >= 24 * 60 * 60 * 1000) {
+      try {
+        await sendAdmin(OWNER_ID, '⚠️ <b>Emergency warning</b>\n5 ቀን ሆኗል ከሰዎች ጋር ስትጽፍ Anu አልመዘገበም። በ2 ቀን ውስጥ emergency ይነሳል። ካለህ ለሰው መልእክት ጻፍ — timer የሚመለሰው በዚያ ብቻ ነው፣ /emergency አይቆጥርም።');
+        await fsPatch('bot_settings/global', { emergencyWarnedAt: now });
+        botStateCache = { state: { ...state, emergencyWarnedAt: now }, at: Date.now() };
+      } catch (e) {
+        logErr('emergency warning', e);
+      }
+    }
+    return state;
+  }
 
   let next = {
     ...state,
@@ -911,32 +938,36 @@ async function activateEmergencyIfDue(stateInput = null) {
   return next;
 }
 
-// Any owner activity proves he is present: record it (throttled to hourly
-// writes) and immediately cancel emergency mode if it had activated.
+// ONLY the owner writing to people in his business chats resets the
+// 7-day emergency timer (owner rule, 23 Dec 2026). Writing /emergency
+// or pressing buttons in the admin bot does NOT count: the timer
+// measures silence with people, nothing else. The owner's own message
+// is proof by itself, so the reset write happens even when Firestore
+// reads are failing (quota) and the current state is unknown.
 async function touchOwnerSeen() {
   try {
     const state = await getBotState({ fresh: true });
     const now = Date.now();
-    if (state.emergencyMode) {
+    console.log('[Anu] owner message to a person seen - emergency timer reset');
+    if (state.stateKnown && !state.emergencyMode && state.ownerLastSeenAt && now - state.ownerLastSeenAt < 10 * 60 * 1000) return;
+    const data = {
+      ownerLastSeenAt: now,
+      emergencyMode: false,
+      emergencyActivatedAt: 0,
+      emergencyProfileSet: false,
+      emergencyWarnedAt: 0
+    };
+    if (state.stateKnown && state.emergencyMode) {
       const restoredPaused = state.emergencyPreviousPaused !== false;
-      const data = {
-        ownerLastSeenAt: now,
-        emergencyMode: false,
-        emergencyActivatedAt: 0,
-        emergencyProfileSet: false,
-        paused: restoredPaused,
-        mode: restoredPaused ? 'paused' : 'auto',
-        changedAt: now,
-        changedBy: 'owner-returned'
-      };
-      await fsPatch('bot_settings/global', data);
-      botStateCache = { state: { ...state, ...data }, at: Date.now() };
-      return;
+      data.paused = restoredPaused;
+      data.mode = restoredPaused ? 'paused' : 'auto';
+      data.changedAt = now;
+      data.changedBy = 'owner-returned';
     }
-    if (!state.ownerLastSeenAt || now - state.ownerLastSeenAt >= 60 * 60 * 1000) {
-      await fsPatch('bot_settings/global', { ownerLastSeenAt: now });
-      botStateCache = { state: { ...state, ownerLastSeenAt: now }, at: Date.now() };
-    }
+    await fsPatch('bot_settings/global', data);
+    // Cache only a state we actually know; caching the unknown-state
+    // fallback could briefly lift STOP on this instance.
+    botStateCache = state.stateKnown ? { state: { ...state, ...data }, at: Date.now() } : null;
   } catch (e) {
     logErr('touchOwnerSeen', e);
   }
@@ -2556,7 +2587,7 @@ async function runAdminCommand(ctx, chatId, rawText, { withKeyboard = false } = 
           `👤 Owner last seen: ${esc(addisTime(lastSeen))}\n` +
           `⏰ Activates after 7 days of silence: ${esc(addisTime(dueAt))}\n` +
           `🖼️ Black profile set: ${st.emergencyProfileSet ? 'yes' : 'not yet'}\n\n` +
-          `No approval card is needed later. Any owner Telegram activity resets the timer and cancels emergency mode.`
+          `No approval card is needed later. The timer resets ONLY when you write to people in your chats - writing /emergency here does not reset it. Warning at 5 days, emergency at 7.`
         );
         break;
       }
@@ -2682,7 +2713,8 @@ async function handleManualReply(ctx, ownerChatId, message, refMatch) {
 }
 
 async function handleOwnerMessage(ctx, message) {
-  await touchOwnerSeen();
+  // No touchOwnerSeen here: admin-bot writing does not reset the
+  // 7-day people-silence timer (owner rule, 23 Dec 2026).
   const ownerChatId = (message.chat && message.chat.id) || OWNER_ID;
   const text = String(message.text || '').trim();
 
@@ -2721,7 +2753,6 @@ async function handleCallback(ctx, cq) {
     dbg('callback from non-owner ignored');
     return;
   }
-  await touchOwnerSeen();
   const chatId = (cq.message && cq.message.chat && cq.message.chat.id) || cq.from.id;
   const map = {
     cmd_pause: '/pause',
@@ -2743,7 +2774,6 @@ async function handleCallback(ctx, cq) {
 // Tell the owner immediately — a removed connection means Anu can no longer
 // reply on his behalf, and silence is the worst way to find out.
 async function handleBusinessConnection(ctx, bc) {
-  if (OWNER_ID && bc && bc.user && String(bc.user.id) === OWNER_ID) await touchOwnerSeen();
   const enabled = Boolean(bc && bc.is_enabled);
   const name = (bc && bc.user && bc.user.first_name) || '';
   const connId = (bc && bc.id) || '';
@@ -2761,6 +2791,10 @@ async function handleBusinessConnection(ctx, bc) {
 async function handleBusinessMessage(ctx, update, message, edited) {
   if (!message || !message.chat || message.chat.id === undefined || message.chat.id === null) return;
   if (message.from && message.from.is_bot) return;
+  // Messages Anu itself sent on the owner's behalf carry
+  // sender_business_bot: they are not the owner writing to people and
+  // must never reset the emergency timer or be learned as his style.
+  if (message.sender_business_bot) return;
   // The business owner typing in his own chats must never trigger an
   // auto-reply — but Anu must ALWAYS watch what he writes and learn from
   // it, in STOP mode too: record the message in that chat's memory and
