@@ -806,6 +806,10 @@ async function getBotState(opts = {}) {
       emergencyPreviousPaused: doc.emergencyPreviousPaused !== false,
       emergencyProfileSet: doc.emergencyProfileSet === true,
       emergencyWarnedAt: Number(doc.emergencyWarnedAt) || 0,
+      lastOwnerBizAt: Number(doc.lastOwnerBizAt) || 0,
+      lastOwnerBizFromIsOwner: doc.lastOwnerBizFromIsOwner === true,
+      lastOwnerBizSenderBot: doc.lastOwnerBizSenderBot === true,
+      lastOwnerBizFromIsBot: doc.lastOwnerBizFromIsBot === true,
       stateKnown: true
     };
     botStateCache = { state, at: Date.now() };
@@ -2790,6 +2794,20 @@ async function handleBusinessConnection(ctx, bc) {
 // ───────────────────────────── ROUTING ────────────────────────────────────
 async function handleBusinessMessage(ctx, update, message, edited) {
   if (!message || !message.chat || message.chat.id === undefined || message.chat.id === null) return;
+  const fromIsOwner = Boolean(OWNER_ID && message.from && String(message.from.id) === OWNER_ID);
+  if (fromIsOwner || message.sender_business_bot || (message.from && message.from.is_bot)) {
+    try {
+      await fsPatch('bot_settings/global', {
+        lastOwnerBizAt: Date.now(),
+        lastOwnerBizFromIsOwner: fromIsOwner,
+        lastOwnerBizSenderBot: Boolean(message.sender_business_bot),
+        lastOwnerBizFromIsBot: Boolean(message.from && message.from.is_bot),
+        lastOwnerBizEdited: Boolean(edited)
+      });
+    } catch (e) {
+      logErr('owner biz diag', e);
+    }
+  }
   if (message.from && message.from.is_bot) return;
   // Messages Anu itself sent on the owner's behalf carry
   // sender_business_bot: they are not the owner writing to people and
@@ -2924,7 +2942,12 @@ export default async function handler(req, res) {
           emergencyMode: Boolean(st.emergencyMode),
           emergencyActivatedAt: st.emergencyActivatedAt || 0,
           emergencyProfileSet: Boolean(st.emergencyProfileSet),
-          emergencyDueAt: (st.ownerLastSeenAt || EMERGENCY_ARMED_AT) + EMERGENCY_AFTER_MS
+          emergencyDueAt: (st.ownerLastSeenAt || EMERGENCY_ARMED_AT) + EMERGENCY_AFTER_MS,
+          lastOwnerBizAt: st.lastOwnerBizAt || 0,
+          lastOwnerBizFromIsOwner: Boolean(st.lastOwnerBizFromIsOwner),
+          lastOwnerBizSenderBot: Boolean(st.lastOwnerBizSenderBot),
+          lastOwnerBizFromIsBot: Boolean(st.lastOwnerBizFromIsBot),
+          version: '2026-12-23-emergency-diag1'
         });
       }
       return res.status(200).json({ ok: true });
