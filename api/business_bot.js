@@ -624,10 +624,13 @@ async function sendAdmin(chatId, html, replyMarkup = null) {
   }
 }
 
-// Owner has two accounts by design: the admin account in OWNER_CHAT_ID
-// and the business account (@Anani1213) Anu replies on. He is moving
-// control onto the business account itself, so notifications go to
-// both until the move is confirmed; either account's buttons work.
+// Owner has two accounts: the old admin account in OWNER_CHAT_ID and
+// the business account (@Anani1213) Anu replies on. Control moved onto
+// the business account itself (confirmed live 24 Dec 2026), and he
+// ordered old-account copies stopped the same night: notifications go
+// to the business account only, falling back to the env admin account
+// only if the business id is somehow unknown. Buttons/commands are
+// still accepted from either account.
 async function notifyAdmins(html, replyMarkup = null, extraTarget = '') {
   let businessOwnerId = '';
   try {
@@ -635,7 +638,8 @@ async function notifyAdmins(html, replyMarkup = null, extraTarget = '') {
   } catch (e) {
     logErr('notifyAdmins state', e);
   }
-  const targets = [...new Set([OWNER_ID, businessOwnerId, String(extraTarget || '')].filter(Boolean))];
+  const primary = String(extraTarget || '') || businessOwnerId;
+  const targets = primary ? [primary] : [OWNER_ID].filter(Boolean);
   for (const target of targets) {
     await sendAdmin(target, html, replyMarkup);
   }
@@ -3033,7 +3037,7 @@ export default async function handler(req, res) {
           lastOwnerBizFromIsOwner: Boolean(st.lastOwnerBizFromIsOwner),
           lastOwnerBizSenderBot: Boolean(st.lastOwnerBizSenderBot),
           lastOwnerBizFromIsBot: Boolean(st.lastOwnerBizFromIsBot),
-          version: '2026-12-24-owner-id-fix2'
+          version: '2026-12-24-owner-id-fix3'
         });
       }
       return res.status(200).json({ ok: true });
