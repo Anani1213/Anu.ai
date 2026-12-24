@@ -45,18 +45,24 @@ const OWNER_NAME = (process.env.OWNER_NAME || 'Ananya').trim() || 'Ananya';
 // 24 Dec 2026 proved his outgoing business messages DO arrive, but
 // from an id that does not match OWNER_CHAT_ID env, so owner checks
 // by env id alone missed them and the emergency timer never reset.
-// Owner identity is therefore: env id OR the stored business-account
-// id (learned from business_connection / username match) OR the
-// unique Telegram username.
+// Owner identity is the business account only: the stored
+// business-account id (learned from business_connection / username
+// match) OR the unique Telegram username. The old admin account in
+// OWNER_CHAT_ID was fully disabled as a controller on 24 Dec 2026 by
+// owner order - its /start brings no buttons and its button presses
+// do nothing.
 const OWNER_USERNAME = String(process.env.OWNER_USERNAME || 'anani1213').trim().toLowerCase().replace(/^@/, '');
 function isOwnerFrom(from, state) {
   if (!from) return false;
   const id = String(from.id || '');
-  if (OWNER_ID && id === OWNER_ID) return true;
   if (state && state.businessOwnerId && id === String(state.businessOwnerId)) return true;
   if (OWNER_USERNAME && String(from.username || '').toLowerCase() === OWNER_USERNAME) return true;
   return false;
 }
+function isOldAdminFrom(from, state) {
+  return Boolean(from && OWNER_ID && String(from.id || '') === OWNER_ID && !isOwnerFrom(from, state));
+}
+const OLD_ADMIN_MOVED_TEXT = 'መቆጣጠሪያው ወደ @Anani1213 account ተዛውሯል። በዚህ account button አይሠራም።';
 const GROQ_KEY = process.env.GROQ_API_KEY || '';
 // Gemini key pool (30 Nov 2026): GEMINI_API_KEYS is a comma-separated list —
 // one key per Google Cloud project, each with its own free quota, so N keys
@@ -624,13 +630,10 @@ async function sendAdmin(chatId, html, replyMarkup = null) {
   }
 }
 
-// Owner has two accounts: the old admin account in OWNER_CHAT_ID and
-// the business account (@Anani1213) Anu replies on. Control moved onto
-// the business account itself (confirmed live 24 Dec 2026), and he
-// ordered old-account copies stopped the same night: notifications go
-// to the business account only, falling back to the env admin account
-// only if the business id is somehow unknown. Buttons/commands are
-// still accepted from either account.
+// Control lives on the business account (@Anani1213) only (confirmed
+// live 24 Dec 2026; old admin account copies and control both stopped
+// that night by owner order). Notifications go to the business
+// account only - no old-account fallback.
 async function notifyAdmins(html, replyMarkup = null, extraTarget = '') {
   let businessOwnerId = '';
   try {
@@ -639,7 +642,8 @@ async function notifyAdmins(html, replyMarkup = null, extraTarget = '') {
     logErr('notifyAdmins state', e);
   }
   const primary = String(extraTarget || '') || businessOwnerId;
-  const targets = primary ? [primary] : [OWNER_ID].filter(Boolean);
+  const targets = primary ? [primary] : [];
+  if (!targets.length) console.error('[Anu] notifyAdmins: business owner id unknown, notification dropped');
   for (const target of targets) {
     await sendAdmin(target, html, replyMarkup);
   }
@@ -938,7 +942,7 @@ async function activateEmergencyIfDue(stateInput = null) {
   if (!state.emergencyMode && silenceMs < EMERGENCY_AFTER_MS) {
     // Warn the owner at 5 days (once a day) so a recording failure can
     // be caught before the 7-day trigger tells people he is missing.
-    if (silenceMs >= EMERGENCY_WARN_AFTER_MS && OWNER_ID && now - (Number(state.emergencyWarnedAt) || 0) >= 24 * 60 * 60 * 1000) {
+    if (silenceMs >= EMERGENCY_WARN_AFTER_MS && now - (Number(state.emergencyWarnedAt) || 0) >= 24 * 60 * 60 * 1000) {
       try {
         await notifyAdmins('⚠️ <b>Emergency warning</b>\n5 ቀን ሆኗል ከሰዎች ጋር ስትጽፍ Anu አልመዘገበም። በ2 ቀን ውስጥ emergency ይነሳል። ካለህ ለሰው መልእክት ጻፍ፣ ወይም ከታች ያለውን button ጫን። /emergency ብቻ አይቆጥርም።', { inline_keyboard: [[{ text: '✅ አለሁ', callback_data: 'cmd_alive' }]] });
         await fsPatch('bot_settings/global', { emergencyWarnedAt: now });
@@ -2796,11 +2800,20 @@ async function handleCallback(ctx, cq) {
     logErr('answerCallbackQuery', e);
   }
   const fromId = String((cq.from && cq.from.id) || '');
-  if (!isOwnerFrom(cq.from, await getBotState())) {
+  const chatId = (cq.message && cq.message.chat && cq.message.chat.id) || cq.from.id;
+  const callbackState = await getBotState();
+  if (isOldAdminFrom(cq.from, callbackState)) {
+    try {
+      await sendText(chatId, OLD_ADMIN_MOVED_TEXT, { replyMarkup: { remove_keyboard: true } });
+    } catch (e) {
+      logErr('old admin callback notice', e);
+    }
+    return;
+  }
+  if (!isOwnerFrom(cq.from, callbackState)) {
     dbg('callback from non-owner ignored');
     return;
   }
-  const chatId = (cq.message && cq.message.chat && cq.message.chat.id) || cq.from.id;
   const map = {
     cmd_pause: '/pause',
     cmd_resume: '/resume',
@@ -2922,7 +2935,18 @@ async function handleRegularMessage(ctx, update, message, edited) {
   if (message.from && message.from.is_bot) return;
   const fromId = message.from ? String(message.from.id) : '';
 
-  if (isOwnerFrom(message.from, await getBotState())) {
+  const regularState = await getBotState();
+  if (isOldAdminFrom(message.from, regularState)) {
+    if (!edited) {
+      try {
+        await sendText(message.chat.id, OLD_ADMIN_MOVED_TEXT, { replyMarkup: { remove_keyboard: true } });
+      } catch (e) {
+        logErr('old admin notice', e);
+      }
+    }
+    return;
+  }
+  if (isOwnerFrom(message.from, regularState)) {
     if (edited) return;
     await handleOwnerMessage(ctx, message);
     return;
@@ -3037,7 +3061,7 @@ export default async function handler(req, res) {
           lastOwnerBizFromIsOwner: Boolean(st.lastOwnerBizFromIsOwner),
           lastOwnerBizSenderBot: Boolean(st.lastOwnerBizSenderBot),
           lastOwnerBizFromIsBot: Boolean(st.lastOwnerBizFromIsBot),
-          version: '2026-12-24-owner-id-fix3'
+          version: '2026-12-24-owner-id-fix4'
         });
       }
       return res.status(200).json({ ok: true });
