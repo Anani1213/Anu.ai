@@ -649,6 +649,17 @@ async function notifyAdmins(html, replyMarkup = null, extraTarget = '') {
   }
 }
 
+// Every reply Anu itself sends to people starts with this prefix
+// (owner order 24 Dec 2026), so readers can tell Anu's words from
+// Ananya's own manual messages, which never get the prefix. Added
+// by code at send time only - stored memory/style stay unprefixed,
+// and any prefix the AI generated itself is normalized away first.
+const ANU_PREFIX = 'anu: ';
+function withAnuPrefix(text) {
+  const body = String(text || '').replace(/^(anu(?:\s*bot)?\s*:\s*)+/i, '').trimStart();
+  return body ? ANU_PREFIX + body : ANU_PREFIX.trim();
+}
+
 // Send to a customer: try business connection first, then direct chat.
 async function sendToCustomer(chatId, text, bizConnId, replyTo = null) {
   const body = text;
@@ -2037,7 +2048,7 @@ async function customerFlow(ctx, { chatId, bizConnId, message, updateId, edited 
       let sent = false;
       if (shouldSend) {
         try {
-          await sendText(chatId, reply, { bizConnId });
+          await sendText(chatId, withAnuPrefix(reply), { bizConnId });
           sent = true;
         } catch (e) {
           logErr('emergency reply', e);
@@ -2078,7 +2089,7 @@ async function customerFlow(ctx, { chatId, bizConnId, message, updateId, edited 
         ? (WELCOME_REPLY[lang] || WELCOME_REPLY.english)(firstName)
         : (CUSTOMER_HELP_REPLY[lang] || CUSTOMER_HELP_REPLY.english);
       try {
-        await sendText(chatId, welcome, { bizConnId });
+        await sendText(chatId, withAnuPrefix(welcome), { bizConnId });
         const now = Date.now();
         const isNewToday = chatDoc.ok && (!chatDoc.updatedAt || addisDate(chatDoc.updatedAt) !== todayStr());
         await Promise.allSettled([
@@ -2109,7 +2120,7 @@ async function customerFlow(ctx, { chatId, bizConnId, message, updateId, edited 
       console.log('[Anu] rate limited:', chatKey);
       if (rl.notify) {
         try {
-          await sendText(chatId, RATE_LIMIT_REPLY[lang] || RATE_LIMIT_REPLY.english, { bizConnId });
+          await sendText(chatId, withAnuPrefix(RATE_LIMIT_REPLY[lang] || RATE_LIMIT_REPLY.english), { bizConnId });
         } catch (e) {
           logErr('rate limit notice', e);
         }
@@ -2221,7 +2232,7 @@ async function customerFlow(ctx, { chatId, bizConnId, message, updateId, edited 
     await typeAndWait(ctx, chatId, bizConnId, reply);
     let sent = false;
     try {
-      await sendText(chatId, reply, { bizConnId });
+      await sendText(chatId, withAnuPrefix(reply), { bizConnId });
       sent = true;
       replied = true;
     } catch (e) {
@@ -3061,7 +3072,7 @@ export default async function handler(req, res) {
           lastOwnerBizFromIsOwner: Boolean(st.lastOwnerBizFromIsOwner),
           lastOwnerBizSenderBot: Boolean(st.lastOwnerBizSenderBot),
           lastOwnerBizFromIsBot: Boolean(st.lastOwnerBizFromIsBot),
-          version: '2026-12-24-owner-id-fix4'
+          version: '2026-12-24-anu-prefix1'
         });
       }
       return res.status(200).json({ ok: true });
