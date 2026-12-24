@@ -812,6 +812,11 @@ async function getBotState(opts = {}) {
       lastBizSenderBot: doc.lastBizSenderBot === true,
       lastBizEdited: doc.lastBizEdited === true,
       lastBizHasText: doc.lastBizHasText === true,
+      lastBizFromNameIsOwner: doc.lastBizFromNameIsOwner === true,
+      lastBizFromUsernameIsOwner: doc.lastBizFromUsernameIsOwner === true,
+      lastBizChatType: typeof doc.lastBizChatType === 'string' ? doc.lastBizChatType : '',
+      lastBizFromIdTail: typeof doc.lastBizFromIdTail === 'string' ? doc.lastBizFromIdTail : '',
+      lastBizChatIdTail: typeof doc.lastBizChatIdTail === 'string' ? doc.lastBizChatIdTail : '',
       lastOwnerBizAt: Number(doc.lastOwnerBizAt) || 0,
       lastOwnerBizFromIsOwner: doc.lastOwnerBizFromIsOwner === true,
       lastOwnerBizSenderBot: doc.lastOwnerBizSenderBot === true,
@@ -897,7 +902,7 @@ async function activateEmergencyIfDue(stateInput = null) {
     // be caught before the 7-day trigger tells people he is missing.
     if (silenceMs >= EMERGENCY_WARN_AFTER_MS && OWNER_ID && now - (Number(state.emergencyWarnedAt) || 0) >= 24 * 60 * 60 * 1000) {
       try {
-        await sendAdmin(OWNER_ID, '⚠️ <b>Emergency warning</b>\n5 ቀን ሆኗል ከሰዎች ጋር ስትጽፍ Anu አልመዘገበም። በ2 ቀን ውስጥ emergency ይነሳል። ካለህ ለሰው መልእክት ጻፍ — timer የሚመለሰው በዚያ ብቻ ነው፣ /emergency አይቆጥርም።');
+        await sendAdmin(OWNER_ID, '⚠️ <b>Emergency warning</b>\n5 ቀን ሆኗል ከሰዎች ጋር ስትጽፍ Anu አልመዘገበም። በ2 ቀን ውስጥ emergency ይነሳል። ካለህ ለሰው መልእክት ጻፍ፣ ወይም ከታች ያለውን button ጫን። /emergency ብቻ አይቆጥርም።', { inline_keyboard: [[{ text: '✅ አለሁ', callback_data: 'cmd_alive' }]] });
         await fsPatch('bot_settings/global', { emergencyWarnedAt: now });
         botStateCache = { state: { ...state, emergencyWarnedAt: now }, at: Date.now() };
       } catch (e) {
@@ -954,11 +959,11 @@ async function activateEmergencyIfDue(stateInput = null) {
 // measures silence with people, nothing else. The owner's own message
 // is proof by itself, so the reset write happens even when Firestore
 // reads are failing (quota) and the current state is unknown.
-async function touchOwnerSeen() {
+async function touchOwnerSeen(source = 'people-chat') {
   try {
     const state = await getBotState({ fresh: true });
     const now = Date.now();
-    console.log('[Anu] owner message to a person seen - emergency timer reset');
+    console.log(`[Anu] owner activity (${source}) - emergency timer reset`);
     if (state.stateKnown && !state.emergencyMode && state.ownerLastSeenAt && now - state.ownerLastSeenAt < 10 * 60 * 1000) return;
     const data = {
       ownerLastSeenAt: now,
@@ -2775,6 +2780,11 @@ async function handleCallback(ctx, cq) {
     cmd_webhook: '/webhook',
     cmd_help: '/help'
   };
+  if (String(cq.data || '') === 'cmd_alive') {
+    await touchOwnerSeen('admin-alive-button');
+    await sendAdmin(chatId, '✅ ተመዝግቧል — emergency timer ተመልሷል። ለሰዎች መጻፍህ ሲመዘገብ ያም timerን ይመልሳል።', ownerKeyboard());
+    return;
+  }
   const command = map[String(cq.data || '')];
   if (!command) return;
   await runAdminCommand(ctx, chatId, command, { withKeyboard: true });
@@ -2813,6 +2823,11 @@ async function handleBusinessMessage(ctx, update, message, edited) {
       lastBizFromIsBot: Boolean(message.from && message.from.is_bot),
       lastBizEdited: Boolean(edited),
       lastBizHasText: Boolean(String(message.text || message.caption || '').trim()),
+      lastBizFromNameIsOwner: Boolean(message.from && String(message.from.first_name || '').trim().toLowerCase() === OWNER_NAME.toLowerCase()),
+      lastBizFromUsernameIsOwner: Boolean(message.from && String(message.from.username || '').toLowerCase() === 'anani1213'),
+      lastBizChatType: String((message.chat && message.chat.type) || ''),
+      lastBizFromIdTail: String((message.from && message.from.id) || '').slice(-2),
+      lastBizChatIdTail: String(message.chat.id || '').slice(-2),
       ...(fromIsOwner || message.sender_business_bot || (message.from && message.from.is_bot)
         ? {
             lastOwnerBizAt: Date.now(),
@@ -2967,11 +2982,16 @@ export default async function handler(req, res) {
           lastBizSenderBot: Boolean(st.lastBizSenderBot),
           lastBizEdited: Boolean(st.lastBizEdited),
           lastBizHasText: Boolean(st.lastBizHasText),
+          lastBizFromNameIsOwner: Boolean(st.lastBizFromNameIsOwner),
+          lastBizFromUsernameIsOwner: Boolean(st.lastBizFromUsernameIsOwner),
+          lastBizChatType: st.lastBizChatType || '',
+          lastBizFromIdTail: st.lastBizFromIdTail || '',
+          lastBizChatIdTail: st.lastBizChatIdTail || '',
           lastOwnerBizAt: st.lastOwnerBizAt || 0,
           lastOwnerBizFromIsOwner: Boolean(st.lastOwnerBizFromIsOwner),
           lastOwnerBizSenderBot: Boolean(st.lastOwnerBizSenderBot),
           lastOwnerBizFromIsBot: Boolean(st.lastOwnerBizFromIsBot),
-          version: '2026-12-23-emergency-diag2'
+          version: '2026-12-24-emergency-diag3'
         });
       }
       return res.status(200).json({ ok: true });
