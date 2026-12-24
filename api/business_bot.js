@@ -624,6 +624,23 @@ async function sendAdmin(chatId, html, replyMarkup = null) {
   }
 }
 
+// Owner has two accounts by design: the admin account in OWNER_CHAT_ID
+// and the business account (@Anani1213) Anu replies on. He is moving
+// control onto the business account itself, so notifications go to
+// both until the move is confirmed; either account's buttons work.
+async function notifyAdmins(html, replyMarkup = null, extraTarget = '') {
+  let businessOwnerId = '';
+  try {
+    businessOwnerId = String((await getBotState()).businessOwnerId || '');
+  } catch (e) {
+    logErr('notifyAdmins state', e);
+  }
+  const targets = [...new Set([OWNER_ID, businessOwnerId, String(extraTarget || '')].filter(Boolean))];
+  for (const target of targets) {
+    await sendAdmin(target, html, replyMarkup);
+  }
+}
+
 // Send to a customer: try business connection first, then direct chat.
 async function sendToCustomer(chatId, text, bizConnId, replyTo = null) {
   const body = text;
@@ -919,7 +936,7 @@ async function activateEmergencyIfDue(stateInput = null) {
     // be caught before the 7-day trigger tells people he is missing.
     if (silenceMs >= EMERGENCY_WARN_AFTER_MS && OWNER_ID && now - (Number(state.emergencyWarnedAt) || 0) >= 24 * 60 * 60 * 1000) {
       try {
-        await sendAdmin(OWNER_ID, '⚠️ <b>Emergency warning</b>\n5 ቀን ሆኗል ከሰዎች ጋር ስትጽፍ Anu አልመዘገበም። በ2 ቀን ውስጥ emergency ይነሳል። ካለህ ለሰው መልእክት ጻፍ፣ ወይም ከታች ያለውን button ጫን። /emergency ብቻ አይቆጥርም።', { inline_keyboard: [[{ text: '✅ አለሁ', callback_data: 'cmd_alive' }]] });
+        await notifyAdmins('⚠️ <b>Emergency warning</b>\n5 ቀን ሆኗል ከሰዎች ጋር ስትጽፍ Anu አልመዘገበም። በ2 ቀን ውስጥ emergency ይነሳል። ካለህ ለሰው መልእክት ጻፍ፣ ወይም ከታች ያለውን button ጫን። /emergency ብቻ አይቆጥርም።', { inline_keyboard: [[{ text: '✅ አለሁ', callback_data: 'cmd_alive' }]] });
         await fsPatch('bot_settings/global', { emergencyWarnedAt: now });
         botStateCache = { state: { ...state, emergencyWarnedAt: now }, at: Date.now() };
       } catch (e) {
@@ -1844,10 +1861,6 @@ function weakReason(reply, userText, lastAssistant) {
 
 // ───────────────────────────── OWNER NOTIFICATION ─────────────────────────
 async function notifyOwner(chatId, bizConnId, firstName, originalText, reply) {
-  if (!OWNER_ID) {
-    console.error('[Anu] OWNER_CHAT_ID missing: cannot notify owner');
-    return;
-  }
   const html =
     `📩 <b>Message</b> from <b>${esc(clip(firstName, 60))}</b> (DM)\n` +
     `🆔 <b>Chat:</b> <code>${esc(chatId)}</code>\n\n` +
@@ -1857,20 +1870,18 @@ async function notifyOwner(chatId, bizConnId, firstName, originalText, reply) {
     `↩️ <b>Reply to this message</b>\n` +
     `📎 Or: <code>/send ${esc(chatId)} &lt;message&gt;</code>\n\n` +
     `<code>REF:${esc(chatId)}:${esc(bizConnId || 'direct')}</code>`;
-  await sendText(OWNER_ID, html, { html: true });
+  await notifyAdmins(html);
 }
 
 // Alert the owner when every AI provider failed for a customer (throttled to
 // one alert per 10 minutes per instance, so a provider outage does not spam).
 let lastAiFailAlertAt = 0;
 async function notifyAiFailure(chatId, firstName, userText) {
-  if (!OWNER_ID) return;
   const now = Date.now();
   if (now - lastAiFailAlertAt < 10 * 60 * 1000) return;
   lastAiFailAlertAt = now;
   const providers = ['Gemini', 'Groq', ...(CEREBRAS_KEY ? ['Cerebras'] : [])].join(', ');
-  await sendAdmin(
-    OWNER_ID,
+  await notifyAdmins(
     `⚠️ <b>AI failure</b> — ${esc(providers)} all failed.\n` +
     `🆔 Chat: <code>${esc(chatId)}</code>\n` +
     `👤 ${esc(clip(firstName, 60))}\n` +
@@ -2822,12 +2833,12 @@ async function handleBusinessConnection(ctx, bc) {
       logErr('business owner id save', e);
     }
   }
-  if (!OWNER_ID) return;
-  await sendAdmin(
-    OWNER_ID,
+  await notifyAdmins(
     enabled
       ? `✅ <b>Business connection enabled</b>${name ? ` — ${esc(name)}` : ''}\nAnu can now reply on your behalf.`
-      : `⚠️ <b>Business connection disabled</b>${name ? ` — ${esc(name)}` : ''}\nAnu can no longer reply on your behalf. Reconnect it in Telegram Settings → Telegram Business → Chatbots.`
+      : `⚠️ <b>Business connection disabled</b>${name ? ` — ${esc(name)}` : ''}\nAnu can no longer reply on your behalf. Reconnect it in Telegram Settings → Telegram Business → Chatbots.`,
+    null,
+    bc && bc.user && bc.user.id ? String(bc.user.id) : ''
   );
 }
 
@@ -3022,7 +3033,7 @@ export default async function handler(req, res) {
           lastOwnerBizFromIsOwner: Boolean(st.lastOwnerBizFromIsOwner),
           lastOwnerBizSenderBot: Boolean(st.lastOwnerBizSenderBot),
           lastOwnerBizFromIsBot: Boolean(st.lastOwnerBizFromIsBot),
-          version: '2026-12-24-owner-id-fix1'
+          version: '2026-12-24-owner-id-fix2'
         });
       }
       return res.status(200).json({ ok: true });
