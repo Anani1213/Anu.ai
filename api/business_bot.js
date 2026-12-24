@@ -41,6 +41,22 @@ export const config = { maxDuration: 60 };
 const BOT_TOKEN = process.env.BUSINESS_BOT_TOKEN || '';
 const OWNER_ID = String(process.env.OWNER_CHAT_ID || '').trim();
 const OWNER_NAME = (process.env.OWNER_NAME || 'Ananya').trim() || 'Ananya';
+// The business account that connected Anu is @Anani1213. Diag on
+// 24 Dec 2026 proved his outgoing business messages DO arrive, but
+// from an id that does not match OWNER_CHAT_ID env, so owner checks
+// by env id alone missed them and the emergency timer never reset.
+// Owner identity is therefore: env id OR the stored business-account
+// id (learned from business_connection / username match) OR the
+// unique Telegram username.
+const OWNER_USERNAME = String(process.env.OWNER_USERNAME || 'anani1213').trim().toLowerCase().replace(/^@/, '');
+function isOwnerFrom(from, state) {
+  if (!from) return false;
+  const id = String(from.id || '');
+  if (OWNER_ID && id === OWNER_ID) return true;
+  if (state && state.businessOwnerId && id === String(state.businessOwnerId)) return true;
+  if (OWNER_USERNAME && String(from.username || '').toLowerCase() === OWNER_USERNAME) return true;
+  return false;
+}
 const GROQ_KEY = process.env.GROQ_API_KEY || '';
 // Gemini key pool (30 Nov 2026): GEMINI_API_KEYS is a comma-separated list —
 // one key per Google Cloud project, each with its own free quota, so N keys
@@ -778,7 +794,7 @@ let botStateCache = null; // { state, at }
 const BOT_STATE_CACHE_MS = 20000;
 
 async function getBotState(opts = {}) {
-  const fallback = { paused: false, mode: 'auto', pausedAt: 0, pausedSince: 0, pauseReason: '', changedBy: '', changedAt: 0, ownerLastSeenAt: 0, emergencyMode: false, emergencyActivatedAt: 0, emergencyPreviousPaused: true, emergencyProfileSet: false, emergencyWarnedAt: 0, stateKnown: false };
+  const fallback = { paused: false, mode: 'auto', pausedAt: 0, pausedSince: 0, pauseReason: '', changedBy: '', changedAt: 0, ownerLastSeenAt: 0, emergencyMode: false, emergencyActivatedAt: 0, emergencyPreviousPaused: true, emergencyProfileSet: false, emergencyWarnedAt: 0, stateKnown: false, businessOwnerId: '' };
   if (FORCE_PAUSED) {
     return { ...fallback, paused: true, mode: 'paused', changedBy: 'kill-switch' };
   }
@@ -806,6 +822,7 @@ async function getBotState(opts = {}) {
       emergencyPreviousPaused: doc.emergencyPreviousPaused !== false,
       emergencyProfileSet: doc.emergencyProfileSet === true,
       emergencyWarnedAt: Number(doc.emergencyWarnedAt) || 0,
+      businessOwnerId: doc.businessOwnerId ? String(doc.businessOwnerId) : '',
       lastBizAt: Number(doc.lastBizAt) || 0,
       lastBizFromIsOwner: doc.lastBizFromIsOwner === true,
       lastBizFromIsChat: doc.lastBizFromIsChat === true,
@@ -2764,7 +2781,7 @@ async function handleCallback(ctx, cq) {
     logErr('answerCallbackQuery', e);
   }
   const fromId = String((cq.from && cq.from.id) || '');
-  if (!OWNER_ID || fromId !== OWNER_ID) {
+  if (!isOwnerFrom(cq.from, await getBotState())) {
     dbg('callback from non-owner ignored');
     return;
   }
@@ -2798,6 +2815,13 @@ async function handleBusinessConnection(ctx, bc) {
   const name = (bc && bc.user && bc.user.first_name) || '';
   const connId = (bc && bc.id) || '';
   console.log(`[Anu] business_connection ${enabled ? 'enabled' : 'disabled'} id=${connId}`);
+  if (bc && bc.user && bc.user.id) {
+    try {
+      await fsPatch('bot_settings/global', { businessOwnerId: String(bc.user.id) });
+    } catch (e) {
+      logErr('business owner id save', e);
+    }
+  }
   if (!OWNER_ID) return;
   await sendAdmin(
     OWNER_ID,
@@ -2810,7 +2834,12 @@ async function handleBusinessConnection(ctx, bc) {
 // ───────────────────────────── ROUTING ────────────────────────────────────
 async function handleBusinessMessage(ctx, update, message, edited) {
   if (!message || !message.chat || message.chat.id === undefined || message.chat.id === null) return;
-  const fromIsOwner = Boolean(OWNER_ID && message.from && String(message.from.id) === OWNER_ID);
+  const ownerState = await getBotState();
+  const fromIsOwner = isOwnerFrom(message.from, ownerState);
+  const learnBusinessOwnerId = Boolean(
+    fromIsOwner && message.from && String(message.from.username || '').toLowerCase() === OWNER_USERNAME &&
+    String(ownerState.businessOwnerId || '') !== String(message.from.id)
+  );
   // Diag for every business update (booleans + time only, no text, no
   // ids): tells apart "Telegram never delivered the owner's outgoing
   // message" from "it arrived but not marked as the owner".
@@ -2828,6 +2857,7 @@ async function handleBusinessMessage(ctx, update, message, edited) {
       lastBizChatType: String((message.chat && message.chat.type) || ''),
       lastBizFromIdTail: String((message.from && message.from.id) || '').slice(-2),
       lastBizChatIdTail: String(message.chat.id || '').slice(-2),
+      ...(learnBusinessOwnerId ? { businessOwnerId: String(message.from.id) } : {}),
       ...(fromIsOwner || message.sender_business_bot || (message.from && message.from.is_bot)
         ? {
             lastOwnerBizAt: Date.now(),
@@ -2850,7 +2880,7 @@ async function handleBusinessMessage(ctx, update, message, edited) {
   // auto-reply — but Anu must ALWAYS watch what he writes and learn from
   // it, in STOP mode too: record the message in that chat's memory and
   // update his style profile. Recording never depends on START/STOP.
-  if (OWNER_ID && message.from && String(message.from.id) === OWNER_ID) {
+  if (fromIsOwner) {
     await touchOwnerSeen();
     const ownText = String(message.text || message.caption || '').trim();
     if (ownText && !edited) {
@@ -2877,7 +2907,7 @@ async function handleRegularMessage(ctx, update, message, edited) {
   if (message.from && message.from.is_bot) return;
   const fromId = message.from ? String(message.from.id) : '';
 
-  if (OWNER_ID && fromId === OWNER_ID) {
+  if (isOwnerFrom(message.from, await getBotState())) {
     if (edited) return;
     await handleOwnerMessage(ctx, message);
     return;
@@ -2987,11 +3017,12 @@ export default async function handler(req, res) {
           lastBizChatType: st.lastBizChatType || '',
           lastBizFromIdTail: st.lastBizFromIdTail || '',
           lastBizChatIdTail: st.lastBizChatIdTail || '',
+          businessOwnerIdTail: String(st.businessOwnerId || '').slice(-2),
           lastOwnerBizAt: st.lastOwnerBizAt || 0,
           lastOwnerBizFromIsOwner: Boolean(st.lastOwnerBizFromIsOwner),
           lastOwnerBizSenderBot: Boolean(st.lastOwnerBizSenderBot),
           lastOwnerBizFromIsBot: Boolean(st.lastOwnerBizFromIsBot),
-          version: '2026-12-24-emergency-diag3'
+          version: '2026-12-24-owner-id-fix1'
         });
       }
       return res.status(200).json({ ok: true });
