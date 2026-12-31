@@ -121,7 +121,7 @@ import { existsSync } from 'node:fs';
 import { gunzipSync, deflateSync } from 'node:zlib';
 
 export const config = { maxDuration: 60 };
-const BACKEND_VERSION = '3.12.38'; // v3.12.38 raw-order parsing (SOUL/MEMORY/facts/photo context never hijacks deterministic routing), login-then-continue (checkpointed goal+pending steps resume automatically after vault-login/card; login_done_continue drives next step; LOGIN_VERIFIED needs two signals), general action execution (lane/browser busy queue+backoff then worker step-action click/fill fallback), explicit in-order credentials transient-only/redacted, scheduled permissions in deterministic branches, schedule-sync union-merge, reserved chatId denylist, gmailConfigured async stored-token, briefing/export partial:true on storage failure. Embedded frontend stays 5.16.11 (UI show-first hold). // v3.12.37 Digital Amhara login: lane skipped for DA login/course orders (lane ate turn budget, poll expired while worker job still running, backend falsely said sign-in form not found under a visible form); login branch reports still-signing-in honestly, form-not-found only on explicit worker verdict // v3.12.36 browser-action routing: open_browser action instructions (click/fill/type/submit/post/edit/finish + Amharic) execute via browser-use lane first, honest hint on lane failure + worker fallback; Railway default provider (CloudBrowser trial ended, explicit auto/cloudbrowser honoured) + CB action misses fail honestly; lane fallback on click/field/option/action misses; course server-overrides Digital-Amhara-only; browser_step type/select/scroll + alias normalization // v3.12.35 embedded OTA 5.16.11 working dots persist + worker login redirect fix // v3.12.34 browser-agent lanes: browser-use worker sidecar + Skyvern fallback after login/form failures only (DOOM_AGENT_LANES=auto|off, worker POST /run/agent with exec token + one Gemini pool key, cert/captcha/download guards, 55s step budget), Manus adapter env-gated prepare-only (MANUS_API_KEY, no signup/card), Genspark manual-overflow brief (no public API, GENSPARK_API_KEY reserved), connector + health agentLanes, owner agent-lane-check diagnostic // v3.12.31 embedded OTA 5.16.9 overnight frontend audit (offline fingerprint unlock, deep-link retry, voice failsafe, unknown-view guard, selection/outbox/toast/switch fixes) // v3.12.30 overnight audit: Gemini per-model circuit breaker (3.8/3.6 live 503 no longer walked first on every call) + per-attempt budget split, search-grounding 503 failover + key/time caps, CloudBrowser failure breaker (trial expiry -> Railway without paying CB latency every step) + 40s CB step budget inside Vercel 60s, vault site-alias symmetric match, parallel model-check // v3.12.29 embedded OTA 5.16.8 header blur removed (Muse top fade) // v3.12.28 free upgrades: Gemini model ladder (3.8/3.6 Flash -> 3.5 Flash-Lite, per-model quota failover), Groq agent qwen3.8-27b fallback, OpenRouter free router first, Steel/Hyperbrowser/Kernel CDP browser adapters env-gated (Railway default), owner model-check // v3.12.27 embedded OTA 5.16.6 Select All contained to one message // v3.12.26 embedded OTA 5.16.5 professional UI (selection lock, card grid buttons) // v3.12.25 OTA boot fix: embedded 5.16.4 (window.stop killed DOMContentLoaded in applied bundles) // v3.12.24 slow-site: CB navigate retry+partial-load check, browser-status retryable/provider honest status, embedded OTA 5.16.1 card auto-retry // v3.12.23 backend audit fixes (CB stale-session eviction, vault sec-account exactness, scheduled-permission coverage + scheduled emailSend, email recipient-bound confirmation + header-injection guard, push deep-link for login/email/code outcomes + empty data values dropped, OTA manifest cache coherence + embedded chunk count, schedule-tick merge-not-overwrite, lease claim verify). Embedded frontend bundle is 5.16 (minApkCode 27: older/unknown APKs are offered the full 5.16 APK, never the 5.16 frontend OTA, which would claim versionCode 27 and suppress the APK update). // v3.12.22 notification deep-link: stable msg ids, push data chatId/msgId, briefing/job post into chat before push, embedded OTA 5.15.1 // v3.12.21 final 5.15: push icon/color/channel explicit, embedded frontend 5.15, APK 5.15/25 manifest // v3.12.20 CB get_page_content pageData{title,url,bodyText} normalized // v3.12.19 CB connect_to_browser needs caller-invented sessionId + browserAddress (docs) // v3.12.18 CB open: keepOpen 300 + recoverSession, unique-label retry on 406 duplicate label // v3.12.17 CB diagnostics: summary/status values in fallback reason // v3.12.16 CB MCP envelope unwrap {success,summary,status,data} — sessionId lives in .data // v3.12.15 CB open_browser response-shape diagnostics in fallback reason // v3.12.14 owner-only browser-check diagnostic (provider + fallback reason, harmless read) // v3.12.13 cloudbrowser in CONNECTOR_DEFS + health field, provider/fallback reason in job log, CB result normalized to snapshot shape // v3.12.12 CloudBrowser MCP provider (auto fallback Railway) // // v3.12.11 embedded OTA 5.14.3 boot recovery (delegation-first taps, guarded render, stray-overlay clear, 8s recovery card) // v3.12.10 embedded OTA 5.14.2 lock-cover failsafe (tap/timeout gate, embedded figure avatar, guarded boot) // // v3.12.9 OTA quota-proof: embedded 5.14.1 bundle + current manifest defaults, zero Firestore reads for manifest/bundle // v3.12.8 VAULT FIX: multi-account vault (site__sha256(email) docs, legacy migrate), index+5min cache quota resilience (storage_quota 503, stale list), verify-before-save vault-login, account threaded through coursework/login/open_browser/start_long_job/resolveJobLogin/check+list_logins; jobs bound to account+vaultId for 3 parallel accounts // v3.12.7 STALL FIX: browserWorkerStep returns worker body (missing return made every browser_step no_result, silent infinite drive loop, heartbeat masked by lease saves) + no-progress tick escalation + login-block pauses with exact reason // // v3.12.6 worker-error fast recovery (8s first backoff, step_in_progress=busy not ladder, novel-progress-only ladder reset, error detail in job log) + verify-before-done enforced in code (complete_long_step needs evidence, finish_long_job needs every plan step evidenced, started/done claim guard) // v3.12.5 waiting_input skip/continue resume (assessment pause must not trap whole audit) // v3.12.4 coursework/long-browser orders -> durable long job (never ephemeral open_browser); coordinator excludes coursework + memory items // v3.12.3 lockout: trim COUNCIL_KEY env + given key (pasted newline locked owner out) // v3.12.2 lockout recovery: public OTA manifest/bundle read + key-check // v3.12.0 brain routing/eval, python delegation, Ge'ez PDF, memory synthesis, connector status, push completeness
+const BACKEND_VERSION = '3.12.39'; // v3.12.39 live-verification: click/navigation executed requires effect evidence (final URL matching the target/tab or a snapshot showing the clicked state; a lane ok without evidence falls back to the deterministic worker step-action click-text, verified by final URL, else honest click_effect_unverified failure — never executed:true on a lane/worker claim alone) + credential values redacted from all returned answer/result/snapshot text (transient login password and explicit demo/page passwords alike). Embedded frontend stays 5.16.11 (UI show-first hold). // v3.12.38 raw-order parsing (SOUL/MEMORY/facts/photo context never hijacks deterministic routing), login-then-continue (checkpointed goal+pending steps resume automatically after vault-login/card; login_done_continue drives next step; LOGIN_VERIFIED needs two signals), general action execution (lane/browser busy queue+backoff then worker step-action click/fill fallback), explicit in-order credentials transient-only/redacted, scheduled permissions in deterministic branches, schedule-sync union-merge, reserved chatId denylist, gmailConfigured async stored-token, briefing/export partial:true on storage failure. Embedded frontend stays 5.16.11 (UI show-first hold). // v3.12.37 Digital Amhara login: lane skipped for DA login/course orders (lane ate turn budget, poll expired while worker job still running, backend falsely said sign-in form not found under a visible form); login branch reports still-signing-in honestly, form-not-found only on explicit worker verdict // v3.12.36 browser-action routing: open_browser action instructions (click/fill/type/submit/post/edit/finish + Amharic) execute via browser-use lane first, honest hint on lane failure + worker fallback; Railway default provider (CloudBrowser trial ended, explicit auto/cloudbrowser honoured) + CB action misses fail honestly; lane fallback on click/field/option/action misses; course server-overrides Digital-Amhara-only; browser_step type/select/scroll + alias normalization // v3.12.35 embedded OTA 5.16.11 working dots persist + worker login redirect fix // v3.12.34 browser-agent lanes: browser-use worker sidecar + Skyvern fallback after login/form failures only (DOOM_AGENT_LANES=auto|off, worker POST /run/agent with exec token + one Gemini pool key, cert/captcha/download guards, 55s step budget), Manus adapter env-gated prepare-only (MANUS_API_KEY, no signup/card), Genspark manual-overflow brief (no public API, GENSPARK_API_KEY reserved), connector + health agentLanes, owner agent-lane-check diagnostic // v3.12.31 embedded OTA 5.16.9 overnight frontend audit (offline fingerprint unlock, deep-link retry, voice failsafe, unknown-view guard, selection/outbox/toast/switch fixes) // v3.12.30 overnight audit: Gemini per-model circuit breaker (3.8/3.6 live 503 no longer walked first on every call) + per-attempt budget split, search-grounding 503 failover + key/time caps, CloudBrowser failure breaker (trial expiry -> Railway without paying CB latency every step) + 40s CB step budget inside Vercel 60s, vault site-alias symmetric match, parallel model-check // v3.12.29 embedded OTA 5.16.8 header blur removed (Muse top fade) // v3.12.28 free upgrades: Gemini model ladder (3.8/3.6 Flash -> 3.5 Flash-Lite, per-model quota failover), Groq agent qwen3.8-27b fallback, OpenRouter free router first, Steel/Hyperbrowser/Kernel CDP browser adapters env-gated (Railway default), owner model-check // v3.12.27 embedded OTA 5.16.6 Select All contained to one message // v3.12.26 embedded OTA 5.16.5 professional UI (selection lock, card grid buttons) // v3.12.25 OTA boot fix: embedded 5.16.4 (window.stop killed DOMContentLoaded in applied bundles) // v3.12.24 slow-site: CB navigate retry+partial-load check, browser-status retryable/provider honest status, embedded OTA 5.16.1 card auto-retry // v3.12.23 backend audit fixes (CB stale-session eviction, vault sec-account exactness, scheduled-permission coverage + scheduled emailSend, email recipient-bound confirmation + header-injection guard, push deep-link for login/email/code outcomes + empty data values dropped, OTA manifest cache coherence + embedded chunk count, schedule-tick merge-not-overwrite, lease claim verify). Embedded frontend bundle is 5.16 (minApkCode 27: older/unknown APKs are offered the full 5.16 APK, never the 5.16 frontend OTA, which would claim versionCode 27 and suppress the APK update). // v3.12.22 notification deep-link: stable msg ids, push data chatId/msgId, briefing/job post into chat before push, embedded OTA 5.15.1 // v3.12.21 final 5.15: push icon/color/channel explicit, embedded frontend 5.15, APK 5.15/25 manifest // v3.12.20 CB get_page_content pageData{title,url,bodyText} normalized // v3.12.19 CB connect_to_browser needs caller-invented sessionId + browserAddress (docs) // v3.12.18 CB open: keepOpen 300 + recoverSession, unique-label retry on 406 duplicate label // v3.12.17 CB diagnostics: summary/status values in fallback reason // v3.12.16 CB MCP envelope unwrap {success,summary,status,data} — sessionId lives in .data // v3.12.15 CB open_browser response-shape diagnostics in fallback reason // v3.12.14 owner-only browser-check diagnostic (provider + fallback reason, harmless read) // v3.12.13 cloudbrowser in CONNECTOR_DEFS + health field, provider/fallback reason in job log, CB result normalized to snapshot shape // v3.12.12 CloudBrowser MCP provider (auto fallback Railway) // // v3.12.11 embedded OTA 5.14.3 boot recovery (delegation-first taps, guarded render, stray-overlay clear, 8s recovery card) // v3.12.10 embedded OTA 5.14.2 lock-cover failsafe (tap/timeout gate, embedded figure avatar, guarded boot) // // v3.12.9 OTA quota-proof: embedded 5.14.1 bundle + current manifest defaults, zero Firestore reads for manifest/bundle // v3.12.8 VAULT FIX: multi-account vault (site__sha256(email) docs, legacy migrate), index+5min cache quota resilience (storage_quota 503, stale list), verify-before-save vault-login, account threaded through coursework/login/open_browser/start_long_job/resolveJobLogin/check+list_logins; jobs bound to account+vaultId for 3 parallel accounts // v3.12.7 STALL FIX: browserWorkerStep returns worker body (missing return made every browser_step no_result, silent infinite drive loop, heartbeat masked by lease saves) + no-progress tick escalation + login-block pauses with exact reason // // v3.12.6 worker-error fast recovery (8s first backoff, step_in_progress=busy not ladder, novel-progress-only ladder reset, error detail in job log) + verify-before-done enforced in code (complete_long_step needs evidence, finish_long_job needs every plan step evidenced, started/done claim guard) // v3.12.5 waiting_input skip/continue resume (assessment pause must not trap whole audit) // v3.12.4 coursework/long-browser orders -> durable long job (never ephemeral open_browser); coordinator excludes coursework + memory items // v3.12.3 lockout: trim COUNCIL_KEY env + given key (pasted newline locked owner out) // v3.12.2 lockout recovery: public OTA manifest/bundle read + key-check // v3.12.0 brain routing/eval, python delegation, Ge'ez PDF, memory synthesis, connector status, push completeness
 
 /* ── Env ── */
 const GROQ_KEY = (process.env.GROQ_API_KEY || '').trim();
@@ -301,12 +301,104 @@ function parseExplicitCredentials(message) {
   if (!email || /^(password|passcode)$/i.test(email)) return null;
   return { email, password: pw[1] };
 }
+/* v3.12.39: credential VALUES are redacted from every returned
+   text (answer/result/snapshot/notes), not just from the order.
+   A login-demo page prints its demo password in the page text and
+   the answer echoed it verbatim — explicit label+value pairs
+   (password/passcode/pin/api-key/token/secret/code, quoted or
+   bare), URL userinfo, Bearer tokens, and any transient login
+   password value are all hidden. Ordinary prose is preserved:
+   "password field / is required / reset" keeps its words via the
+   stopword guard. Usernames/emails are not credential values and
+   stay readable. */
+const CREDENTIAL_VALUE_STOPWORDS = new Set(['field', 'fields', 'reset', 'change',
+  'changed', 'required', 'incorrect', 'invalid', 'wrong', 'empty', 'hidden',
+  'manager', 'policy', 'length', 'must', 'should', 'will', 'would', 'the', 'a',
+  'an', 'to', 'it', 'this', 'that', 'your', 'my', 'you', 'code', 'missing',
+  'not', 'no', 'none', 'null', 'undefined', 'expired', 'mismatch', 'match',
+  'matches', 'again', 'new', 'old', 'current', 'forgot', 'forgotten', 'login',
+  'sign', 'page', 'form', 'box', 'input', 'visible', 'invisible', 'strength',
+  'strong', 'weak', 'safe', 'secure', 'protected', 'saved', 'stored', 'never',
+  'always', 'only', 'and', 'or', 'for', 'with', 'without', 'use', 'using',
+  'enter', 'type', 'click', 'button', 'link', 'tab', 'check', 'show', 'hide']);
+function redactCredentialValues(text, extraSecrets) {
+  let s = String(text === null || text === undefined ? '' : text);
+  if (!s) return s;
+  const extras = Array.isArray(extraSecrets) ? extraSecrets : [extraSecrets];
+  for (const secret of extras) {
+    const v = String(secret || '');
+    if (v.length >= 3) s = s.split(v).join('[password hidden]');
+  }
+  s = s.replace(/(\bhttps?:\/\/[^\s\/:@]+:)([^\s\/@]+)(@)/gi,
+    '$1[password hidden]$3');
+  s = s.replace(/\b(Bearer)\s+[A-Za-z0-9._~+\/-]{8,}/g, '$1 [redacted]');
+  const label = '(password|passcode|passwd|pwd|pin(?: code)?|' +
+    'verification code|one[- ]time code|otp|api[-_ ]?key|' +
+    'access[-_ ]?token|auth[-_ ]?token|secret[-_ ]?key|client[-_ ]?secret)';
+  const keep = (m, value) => {
+    const clean = String(value || '').replace(/[.!?)]+$/, '');
+    return !clean || clean.length < 3 || /^\[.*\]$/.test(clean) ||
+      CREDENTIAL_VALUE_STOPWORDS.has(clean.toLowerCase());
+  };
+  // Quoted value: password "hunter2" / password is 'hunter2'.
+  s = s.replace(new RegExp('\\b' + label +
+      '\\b["\']?\\s*(?:is|:|=|—|–|-)?\\s*["\'`]([^"\'`\\s]{3,128})["\'`]', 'gi'),
+    (m, l, v) => keep(m, v) ? m : l + ' [password hidden]');
+  // Bare value: password hunter2 / Password: hunter2 / password is hunter2.
+  s = s.replace(new RegExp('\\b' + label +
+      '\\b(["\']?\\s*(?:is|:|=)\\s*|\\s+)["\']?([^\\s"\',;<>]{3,128})["\']?', 'gi'),
+    (m, l, sep, v) => {
+      if (keep(m, v)) return m;
+      const clean = v.replace(/[.!?)]+$/, '');
+      return l + ' [password hidden]' + v.slice(clean.length);
+    });
+  return s;
+}
 function redactOrderCredentials(message) {
-  let t = String(message || '');
+  const t = String(message || '');
   const creds = parseExplicitCredentials(t);
-  if (creds && creds.password) t = t.split(creds.password).join('[password hidden]');
-  return t.replace(/\b(password|passcode|passwd|pwd)\s*(?:is|:|=)?\s*["']?[^\s"',;]{3,128}["']?/gi,
-    '$1 [password hidden]');
+  return redactCredentialValues(t, creds && creds.password);
+}
+/* Redact credential values from a browser/lane/worker result's
+   text fields in place (snapshot shallow-copied). Screenshot/frame
+   payloads are untouched. Returns the same object for chaining. */
+function redactBrowserResultText(out, extraSecrets) {
+  if (!out || typeof out !== 'object') return out;
+  for (const k of ['text', 'result', 'title', 'error', 'detail', 'hint',
+      'waitingInput', 'summary']) {
+    if (typeof out[k] === 'string') out[k] = redactCredentialValues(out[k], extraSecrets);
+  }
+  for (const k of ['notes', 'steps']) {
+    if (Array.isArray(out[k])) {
+      out[k] = out[k].map(n => typeof n === 'string'
+        ? redactCredentialValues(n, extraSecrets)
+        : (n && typeof n.text === 'string'
+          ? { ...n, text: redactCredentialValues(n.text, extraSecrets) } : n));
+    }
+  }
+  if (Array.isArray(out.actionResults)) {
+    out.actionResults = out.actionResults.map(a => (a && typeof a.error === 'string')
+      ? { ...a, error: redactCredentialValues(a.error, extraSecrets) } : a);
+  }
+  const snap = out.snapshot;
+  if (snap && typeof snap === 'object') {
+    const copy = { ...snap };
+    if (typeof copy.text === 'string') copy.text = redactCredentialValues(copy.text, extraSecrets);
+    if (typeof copy.title === 'string') copy.title = redactCredentialValues(copy.title, extraSecrets);
+    for (const k of ['links', 'buttons', 'tabs']) {
+      if (Array.isArray(copy[k])) {
+        copy[k] = copy[k].map(item => {
+          if (!item || typeof item !== 'object') return item;
+          const it = { ...item };
+          if (typeof it.text === 'string') it.text = redactCredentialValues(it.text, extraSecrets);
+          if (typeof it.label === 'string') it.label = redactCredentialValues(it.label, extraSecrets);
+          return it;
+        });
+      }
+    }
+    out.snapshot = copy;
+  }
+  return out;
 }
 /* Deterministic instruction -> worker step actions (the fallback
    when the agent lane is busy/fails): click/tap/press X,
@@ -368,6 +460,149 @@ function busyCodeOf(src) {
       .test(String(src.error || src.message || ''))) return 'browser_busy';
   return '';
 }
+/* ── v3.12.39 click/navigation effect evidence (pure) ──────────
+   Live defect: "open github.com/Anani1213 and click Repositories"
+   returned executed:true while the final URL stayed
+   https://github.com/Anani1213 (no ?tab=repositories) — the lane
+   CLAIMED the click, nothing proved it happened. A lane/worker
+   ok, a "Clicked X" note, and the target label merely appearing
+   in page text (every profile page shows the Repositories tab)
+   are claims, not evidence. executed:true for a click/navigation
+   order now requires EFFECT evidence:
+     (a) the final URL matches the target/tab (path/query/hash,
+         e.g. tab=repositories, /settings) — including already
+         being on that tab, the desired state; or
+     (b) the snapshot shows the clicked state (structured
+         selected/active/current/checked/expanded on the target,
+         "Repositories … selected" text, or a toggle/success
+         state word like Starred/Following/Saved); or
+     (c) a worker actionResult carrying a verified effect
+         (effect/verified flag or urlBefore != urlAfter).
+   Submit/save-style clicks also count a URL change (the form
+   navigated). Fill/type/select/scroll-only orders are not
+   click/navigation and keep their existing behaviour. */
+function normUrlForEvidence(u) {
+  const raw = String(u || '').trim();
+  if (!raw) return '';
+  try {
+    const x = new URL(raw);
+    x.hash = '';
+    return x.toString().replace(/\/$/, '').toLowerCase();
+  } catch (_e) {
+    return raw.replace(/\/$/, '').toLowerCase();
+  }
+}
+const CLICK_TARGET_SYNONYMS = {
+  'sign in': ['login', 'signin', 'sign-in', 'auth'],
+  'log in': ['login', 'signin', 'sign-in', 'auth'],
+  'login': ['login', 'signin', 'sign-in', 'auth'],
+  'sign up': ['signup', 'sign-up', 'register', 'join'],
+  'repositories': ['repositories'],
+  'repos': ['repositories', 'repos'],
+  'profile': ['profile'],
+  'settings': ['settings'],
+  'stars': ['stars'], 'followers': ['followers'], 'following': ['following']
+};
+function urlMatchesClickTarget(finalUrl, target) {
+  const t = String(target || '').trim().toLowerCase();
+  if (!t || !finalUrl) return false;
+  let pathQuery = '';
+  try {
+    const x = new URL(finalUrl);
+    pathQuery = decodeURIComponent(x.pathname + x.search + x.hash).toLowerCase();
+    if (t === 'home') return x.pathname === '/' || x.pathname === '';
+  } catch (_e) {
+    pathQuery = String(finalUrl).toLowerCase();
+  }
+  const stop = new Set(['the', 'tab', 'button', 'link', 'page', 'my', 'your', 'all', 'a', 'an']);
+  const tokens = (CLICK_TARGET_SYNONYMS[t] ||
+    t.split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !stop.has(w)));
+  return tokens.some(tok => {
+    const esc = tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp('(^|[^a-z0-9])' + esc + '([^a-z0-9]|$)').test(pathQuery);
+  });
+}
+function clickTargetsOf(actions) {
+  return normalizeBrowserActions(Array.isArray(actions) ? actions : [])
+    .filter(a => a && ['click-text', 'choose', 'submit'].includes(a.type))
+    .map(a => a.type === 'submit' ? 'submit' : String(a.text || '').trim())
+    .filter(Boolean);
+}
+function actionEffectEvidence(input) {
+  const o = input || {};
+  const result = (o.result && typeof o.result === 'object') ? o.result : {};
+  const snap = (result.snapshot && typeof result.snapshot === 'object') ? result.snapshot : {};
+  const finalUrl = String(result.url || snap.url || '');
+  const startUrl = String(o.startUrl || '');
+  const actions = Array.isArray(o.actions) ? o.actions : [];
+  let targets = clickTargetsOf(actions);
+  let required = targets.length > 0;
+  if (!actions.length) {
+    // No explicit actions: derive from the instruction itself.
+    const instruction = String(o.instruction || '');
+    targets = clickTargetsOf(parseStepActionsFromInstruction(instruction));
+    const navTab = instruction.match(
+      /\b(?:open|show|view|go to|navigate to|switch to)\s+(?:the\s+)?([A-Za-z][A-Za-z0-9 &_-]{0,40}?)\s+tab\b/i);
+    if (!targets.length && navTab) targets = [navTab[1].trim()];
+    required = targets.length > 0 ||
+      /\b(click|tap|press)\b/i.test(instruction) || /ንካ/.test(instruction);
+  }
+  const target = targets.length ? targets[targets.length - 1] : '';
+  const base = { required, target, finalUrl, startUrl };
+  if (!required) return { ...base, evidenced: true, reason: 'not_click_navigation' };
+  const urlChanged = Boolean(finalUrl) &&
+    normUrlForEvidence(finalUrl) !== normUrlForEvidence(startUrl);
+  if (target && urlMatchesClickTarget(finalUrl, target))
+    return { ...base, evidenced: true, reason: 'final_url_matches_target' };
+  // Structured snapshot state on the target itself.
+  if (target) {
+    const tl = target.toLowerCase();
+    for (const k of ['links', 'buttons', 'tabs', 'items']) {
+      const arr = Array.isArray(snap[k]) ? snap[k] : [];
+      const hit = arr.find(item => item && typeof item === 'object' &&
+        String(item.text || item.label || item.title || '').trim().toLowerCase() === tl &&
+        [item.selected, item.active, item.current, item.ariaSelected,
+         item.ariaCurrent, item.checked, item.expanded]
+          .some(v => v === true || v === 'true'));
+      if (hit) return { ...base, evidenced: true, reason: 'snapshot_clicked_state' };
+    }
+  }
+  const text = String(snap.text || result.text || result.result || '');
+  if (target && text) {
+    const esc = target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const state = '(selected|active|current tab|aria-selected|checked|expanded)';
+    if (new RegExp(esc + '[^\\n]{0,40}\\b' + state + '\\b', 'i').test(text) ||
+        new RegExp('\\b' + state + '\\b[^\\n]{0,40}' + esc, 'i').test(text))
+      return { ...base, evidenced: true, reason: 'snapshot_clicked_state' };
+  }
+  // Toggle / completion state words for the clicked control.
+  const tl = target.toLowerCase();
+  const stateWords = [];
+  if (/star/.test(tl)) stateWords.push('starred');
+  if (/follow/.test(tl)) stateWords.push('following');
+  if (/like/.test(tl)) stateWords.push('liked');
+  if (/subscribe/.test(tl)) stateWords.push('subscribed');
+  if (/join/.test(tl)) stateWords.push('joined');
+  if (/^(submit|save|send|post|create|finish|complete|publish|update)$/.test(tl) ||
+      /\b(save|submit|send|post|publish)\b/.test(tl))
+    stateWords.push('saved', 'submitted', 'sent', 'posted', 'created',
+      'published', 'success', 'thank you', 'log out', 'logout',
+      'dashboard', 'my courses');
+  if (text && stateWords.some(w =>
+      new RegExp('\\b' + w.replace(/ /g, '\\s+') + '\\b', 'i').test(text)))
+    return { ...base, evidenced: true, reason: 'snapshot_clicked_state' };
+  // Worker-verified effect (a bare ok:true is only a claim).
+  const ars = Array.isArray(result.actionResults) ? result.actionResults : [];
+  if (ars.some(a => a && a.ok !== false && !a.error &&
+      (a.effect === true || a.verified === true ||
+       (a.urlBefore && a.urlAfter &&
+        normUrlForEvidence(a.urlBefore) !== normUrlForEvidence(a.urlAfter)))))
+    return { ...base, evidenced: true, reason: 'worker_verified_effect' };
+  if (urlChanged && (!target || tl === 'submit'))
+    return { ...base, evidenced: true, reason: 'url_changed' };
+  return { ...base, evidenced: false, reason: 'no_click_effect_evidence' };
+}
+
 /* LOGIN_VERIFIED needs TWO independent signals where feasible:
    (1) worker verdict step/token ('Signed in', LOGIN_VERIFIED,
    login_done_continue), (2) page evidence past the login wall
@@ -919,7 +1154,9 @@ function redact(input) {
     ...Object.values(KEY_POOLS).flatMap(p => p.entries.map(e => e.key))]) {
     if (secret && secret.length > 6) s = s.split(secret).join('[redacted]');
   }
-  return s;
+  // v3.12.39: explicit credential values in any text (demo/page
+  // passwords included) never ride into logs or returned text.
+  return redactCredentialValues(s);
 }
 
 const errorLogRing = []; // {at, tag, message} redacted, newest last
@@ -2390,7 +2627,7 @@ async function browserWorkerStatus(jobId, since) {
     if (!r) return { status: 'failed', result: '⚠️ Browser worker unreachable' };
     if (r.status === 404) return { status: 'ended', resumable: true, result: 'Browser session is saved — tap Open browser to continue where it left off.' }; // v5.15: never 'job not found expired'
     if (!r.ok || !r.body) return { status: 'failed', result: '⚠️ Browser worker unreachable' };
-    return r.body;
+    return redactBrowserResultText(r.body); // v3.12.39 credential values out of result/steps
   } catch (_e) {
     return { status: 'failed', result: '⚠️ Browser worker unreachable' };
   }
@@ -3668,7 +3905,14 @@ async function agentToolCall(name, args, ctx) {
       // fall back to worker step-actions (click-text/fill/...) so
       // e.g. "click Repositories" still executes. Honest failure
       // only after both paths are exhausted.
+      // v3.12.39: deterministic step actions are parsed up front so
+      // a lane "ok" can be checked for click EFFECT evidence and,
+      // without it, the exact click-text fallback is already known.
+      const stepActions = parseStepActionsFromInstruction(safeInstruction);
+      const evidenceActions = clickTargetsOf(stepActions).length ? stepActions : [];
+      const transientPw = login && login.password;
       let lane = null;
+      let laneUnverified = null; // lane ok, click effect NOT evidenced
       for (let attempt = 0; attempt < 3; attempt++) {
         const laneTimeoutMs = laneBudgetMs();
         if (laneTimeoutMs < 6000) { lane = lane || { code: 'lane_no_time' }; break; }
@@ -3680,15 +3924,26 @@ async function agentToolCall(name, args, ctx) {
           error: clip(redact((e && e.message) || 'lane error'), 200) }));
         if (lane && lane.ok && !lane.needsUser && !lane.captcha) {
           if (lane.screenshot) ctx.openBrowserScreenshot = lane.screenshot;
-          const laneText = lane.text || (lane.snapshot && lane.snapshot.text) || '';
-          const lv = loginVerifiedSignals(lane);
-          return { jobId: null, url: lane.url || url, status: 'done', executed: true,
-            provider: 'browser-use', site: loginSite,
-            account: (login && login.email) || account || '',
-            steps: Array.isArray(lane.notes) ? lane.notes : [],
-            loginVerified: lv.verified, loginDoneContinue: lv.loginDoneContinue,
-            result: clip(stripSearchChrome(laneText), 1500),
-            hint: 'The browser action was EXECUTED by the browser-use lane. Report what it did/found in 1-3 short lines; claim done only for what the result/steps show.' };
+          redactBrowserResultText(lane, transientPw);
+          const ev = actionEffectEvidence({ instruction: safeInstruction,
+            actions: evidenceActions, startUrl: url, result: lane });
+          if (ev.evidenced) {
+            const laneText = lane.text || (lane.snapshot && lane.snapshot.text) || '';
+            const lv = loginVerifiedSignals(lane);
+            return { jobId: null, url: lane.url || url, status: 'done', executed: true,
+              provider: 'browser-use', site: loginSite,
+              account: (login && login.email) || account || '',
+              steps: Array.isArray(lane.notes) ? lane.notes : [],
+              loginVerified: lv.verified, loginDoneContinue: lv.loginDoneContinue,
+              effectEvidence: ev,
+              result: clip(stripSearchChrome(redactCredentialValues(laneText, transientPw)), 1500),
+              hint: 'The browser action was EXECUTED by the browser-use lane and its effect is evidenced (' + ev.reason + ', final URL ' + (lane.url || url) + '). Report what it did/found in 1-3 short lines; claim done only for what the result/steps show.' };
+          }
+          // Lane claimed success with no click effect (final URL
+          // still the start page, no clicked state) — never
+          // executed:true on that claim. Deterministic fallback.
+          laneUnverified = { lane, evidence: ev };
+          break;
         }
         if (!busyCodeOf(lane)) break;
         const backoff = [1500, 3000, 5000][attempt] || 5000;
@@ -3696,31 +3951,51 @@ async function agentToolCall(name, args, ctx) {
         prog('opening_browser');
         await sleepMs(backoff);
       }
-      laneFailure = lane || { code: 'lane_failed' };
+      laneFailure = laneUnverified
+        ? { code: 'click_effect_unverified' }
+        : (lane || { code: 'lane_failed' });
       // Worker step-action fallback (deterministic click/fill/...).
-      const stepActions = parseStepActionsFromInstruction(safeInstruction);
+      // Start from where the lane actually left the page when it
+      // claimed success, so click-text runs on that page.
+      const laneFinalUrl = laneUnverified && laneUnverified.lane.url;
+      const stepStartUrl = (laneFinalUrl && /^https?:\/\//i.test(laneFinalUrl) &&
+        !isPrivateUrl(laneFinalUrl)) ? laneFinalUrl : url;
+      let stepUnverified = null;
       if (stepActions.length && !(laneFailure && (laneFailure.captcha || laneFailure.needsUser))) {
         for (let attempt = 0; attempt < 3; attempt++) {
           try {
-            const stepped = await browserWorkerStep(url, {
+            const stepped = await browserWorkerStep(stepStartUrl, {
               loginSite, account: account || (login && login.email) || null,
               login, task: safeInstruction, actions: stepActions,
               shot: false, busyRetry: false
             });
+            redactBrowserResultText(stepped, transientPw);
             const actionErrs = (Array.isArray(stepped && stepped.actionResults)
               ? stepped.actionResults : []).filter(a => a && a.error);
             if (stepped && stepped.ok !== false && !stepped.error && !actionErrs.length) {
+              const ev = actionEffectEvidence({ instruction: safeInstruction,
+                actions: evidenceActions, startUrl: stepStartUrl, result: stepped });
               const stepText = String(stepped.text ||
                 (stepped.snapshot && stepped.snapshot.text) || '');
               const lv = loginVerifiedSignals(stepped);
-              return { jobId: null, url: stepped.url || url, status: 'done',
-                executed: true, provider: 'worker-step', site: loginSite,
-                account: (login && login.email) || account || '',
-                steps: Array.isArray(stepped.notes) ? stepped.notes : [],
-                loginVerified: lv.verified, loginDoneContinue: lv.loginDoneContinue,
-                laneFailureCode: String(laneFailure.code || 'lane_failed'),
-                result: clip(stripSearchChrome(stepText), 1500),
-                hint: 'The browser action was EXECUTED by the worker step-action fallback after the agent lane failed/was busy. Report what it did/found; claim done only for what the result shows.' };
+              if (ev.evidenced) {
+                return { jobId: null, url: stepped.url || stepStartUrl, status: 'done',
+                  executed: true, provider: 'worker-step', site: loginSite,
+                  account: (login && login.email) || account || '',
+                  steps: Array.isArray(stepped.notes) ? stepped.notes : [],
+                  loginVerified: lv.verified, loginDoneContinue: lv.loginDoneContinue,
+                  effectEvidence: ev,
+                  laneFailureCode: String(laneFailure.code || 'lane_failed'),
+                  result: clip(stripSearchChrome(redactCredentialValues(stepText, transientPw)), 1500),
+                  hint: 'The browser action was EXECUTED by the worker step-action fallback after the agent lane failed/was busy/unverified, and its effect is evidenced (' + ev.reason + ', final URL ' + (stepped.url || stepStartUrl) + '). Report what it did/found; claim done only for what the result shows.' };
+              }
+              // Worker click claimed ok but the final URL/state
+              // shows no effect — honest failure below, no retry
+              // of a click that may toggle.
+              stepUnverified = { stepped, evidence: ev, loginVerified: lv.verified,
+                loginDoneContinue: lv.loginDoneContinue };
+              laneFailure = { code: 'click_effect_unverified' };
+              break;
             }
             laneFailure = { code: String((stepped && (stepped.code || stepped.error)) ||
               (actionErrs[0] && actionErrs[0].error) || 'step_action_failed') };
@@ -3734,6 +4009,31 @@ async function agentToolCall(name, args, ctx) {
           if (ctx.deadline && Date.now() + backoff > ctx.deadline - 6000) break;
           await sleepMs(backoff);
         }
+      }
+      if (laneUnverified || stepUnverified) {
+        // Honest failure: a click/navigation was claimed but its
+        // effect could not be verified on either path. Do NOT
+        // fall through to the worker /run open/read path, whose
+        // done status could be misread as the click succeeding.
+        const unverified = stepUnverified || laneUnverified;
+        const src = stepUnverified ? stepUnverified.stepped : laneUnverified.lane;
+        const ev = unverified.evidence;
+        const finalUrl = (src && src.url) || ev.finalUrl || url;
+        const srcText = String((src && (src.text ||
+          (src.snapshot && src.snapshot.text))) || '');
+        const lv = loginVerifiedSignals(src || {});
+        return { jobId: null, url: finalUrl, status: 'failed',
+          executed: false, error: 'click_effect_unverified',
+          laneFailureCode: 'click_effect_unverified',
+          provider: stepUnverified ? 'worker-step' : 'browser-use',
+          site: loginSite, account: (login && login.email) || account || '',
+          steps: Array.isArray(src && src.notes) ? src.notes : [],
+          loginVerified: lv.verified, loginDoneContinue: lv.loginDoneContinue,
+          effectEvidence: ev,
+          result: clip(stripSearchChrome(redactCredentialValues(srcText, transientPw)), 1500),
+          hint: 'The click' + (ev.target ? ' on "' + ev.target + '"' : '') +
+            ' could NOT be verified: the final URL is ' + finalUrl +
+            ' and the page shows no clicked state for the target. Do NOT claim it was done; report honestly that the page was reached but the click effect was not verified.' };
       }
     }
     const laneHint = laneFailure ? {
@@ -3811,7 +4111,7 @@ async function agentToolCall(name, args, ctx) {
       if (!ctx.codeSinceMs) ctx.codeSinceMs = Date.now() - 15000;
     }
     const lvOpen = loginVerifiedSignals({ steps, result: last.result || '', url: last.url || url });
-    return { jobId, url: last.url || url, status: last.status || 'running', site: loginSite, account: (login && login.email) || account || '', steps, result: clip(stripSearchChrome(last.result || ''), 1500), screenshotSeq: last.screenshotSeq || 0, frame: lastFrame,
+    return { jobId, url: last.url || url, status: last.status || 'running', site: loginSite, account: (login && login.email) || account || '', steps: steps.map(x => redactCredentialValues(String(x || ''), login && login.password)), result: clip(stripSearchChrome(redactCredentialValues(last.result || '', login && login.password)), 1500), screenshotSeq: last.screenshotSeq || 0, frame: lastFrame,
       loginVerified: lvOpen.verified, loginDoneContinue: lvOpen.loginDoneContinue, ...laneHint };
   }
 
@@ -5926,14 +6226,26 @@ async function runAgent(message, history, resumeCodeJob, allowLogin, requestId, 
         }
       }
     }
+    // v3.12.39: credential values never leave in returned text —
+    // the transient explicit password from the order and any
+    // explicit demo/page password the model or browser echoed.
+    const transientCreds = parseExplicitCredentials(
+      (collector && collector.rawOrder) || message);
+    const transientPw = transientCreds && transientCreds.password;
     if (out && typeof out.answer === 'string') {
-      out.answer = sanitizeAnswer(out.answer);
+      out.answer = redactCredentialValues(sanitizeAnswer(out.answer), transientPw);
       if (looksRawBrowserError(out.answer)) out.answer = humanBrowserError(out.answer);
       if (!out.answer && !out.needsLogin && !out.needsApproval && !out.needsEmailApproval && !out.codePending) {
         out.answer = 'I could not finish that — no result came back. Please try again.';
       }
     }
-    if (out && typeof out.result === 'string') out.result = sanitizeAnswer(out.result);
+    if (out && typeof out.result === 'string')
+      out.result = redactCredentialValues(sanitizeAnswer(out.result), transientPw);
+    if (out && Array.isArray(out.steps))
+      out.steps = out.steps.map(x => typeof x === 'string'
+        ? redactCredentialValues(x, transientPw)
+        : (x && typeof x.text === 'string'
+          ? { ...x, text: redactCredentialValues(x.text, transientPw) } : x));
     // v3.12.38 login-then-continue checkpoint/resume (see helpers).
     try {
       const goal = redactOrderCredentials(rawOrderText(
@@ -5966,8 +6278,8 @@ async function runAgent(message, history, resumeCodeJob, allowLogin, requestId, 
       }
     } catch (e) { logErr('login-continuation', e); }
     if (out && out.longJob) {
-      if (typeof out.longJob.summary === 'string') out.longJob.summary = sanitizeAnswer(out.longJob.summary);
-      if (typeof out.longJob.waitingInput === 'string') out.longJob.waitingInput = sanitizeAnswer(out.longJob.waitingInput);
+      if (typeof out.longJob.summary === 'string') out.longJob.summary = redactCredentialValues(sanitizeAnswer(out.longJob.summary), transientPw);
+      if (typeof out.longJob.waitingInput === 'string') out.longJob.waitingInput = redactCredentialValues(sanitizeAnswer(out.longJob.waitingInput), transientPw);
     }
     return out;
   } finally {
@@ -6313,10 +6625,23 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
         return { answer: needsApprovalAnswer(aSite || aUrl, rawOrder), toolCalls, browserJob, needsLogin: null,
           needsApproval: actx.needsApproval || aresult.needsApproval };
       if (aresult && aresult.executed) {
-        const txt = clip(String(aresult.result || ''), 900);
+        const txt = clip(redactCredentialValues(String(aresult.result || ''),
+          transientLogin && transientLogin.password), 900);
         return { answer: (am ? 'ሠርቻለሁ ወንድሜ ✅ ' : 'Done ✅ ') + (aresult.url || aUrl) +
           (txt ? '\n' + txt : ''), toolCalls, browserJob, needsLogin: null,
           executed: true, loginDoneContinue: Boolean(aresult.loginDoneContinue) };
+      }
+      if (aresult && aresult.error === 'click_effect_unverified') {
+        // v3.12.39 honest failure with the final URL as proof.
+        const tgt = aresult.effectEvidence && aresult.effectEvidence.target;
+        return { answer: am
+          ? 'ገጹን ከፍቻለሁ ግን ' + (tgt ? '"' + tgt + '" ' : '') +
+            'መንካቱ አልተረጋገጠም — የመጨረሻው URL ' + (aresult.url || aUrl) + ' ነው። እንደገና ሞክር።'
+          : 'I reached the page but could not verify the click' +
+            (tgt ? ' on "' + tgt + '"' : '') + ' — the final URL is still ' +
+            (aresult.url || aUrl) + ', so I will not claim it was done. Try again.',
+          toolCalls, browserJob, needsLogin: null, executed: false,
+          loginDoneContinue: Boolean(aresult.loginDoneContinue) };
       }
       return { answer: am
         ? 'ገጹን ከፍቻለሁ ግን ትእዛዙን መፈጸም አልተሳካም — እንደገና ሞክር ወይም በዝርዝር ንገረኝ።'
@@ -6361,6 +6686,19 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
       return { answer: needsLoginAnswer(site, rawOrder), toolCalls, browserJob,
         needsLogin: { site: normSite(site), ...(account ? { account } : {}) } };
     }
+    if (lresult && lresult.error === 'click_effect_unverified') {
+      // v3.12.39: login/page may have been reached, but the ordered
+      // click shows no effect — say exactly that, never Done.
+      const tgt = lresult.effectEvidence && lresult.effectEvidence.target;
+      return { answer: am
+        ? 'ገጹን ከፍቻለሁ ግን ' + (tgt ? '"' + tgt + '" ' : '') +
+          'መንካቱ አልተረጋገጠም — የመጨረሻው URL ' + (lresult.url || url) + ' ነው። እንደገና ሞክር።'
+        : 'I reached the page but could not verify the click' +
+          (tgt ? ' on "' + tgt + '"' : '') + ' — the final URL is still ' +
+          (lresult.url || url) + ', so I will not claim it was done. Try again.',
+        toolCalls, browserJob, needsLogin: null, executed: false,
+        loginVerified: Boolean(lresult.loginVerified) };
+    }
     if (!lresult || lresult.error) {
       if (lresult && lresult.error === 'browser_busy') {
         return { answer: am ? 'Browser ሌላ ስራ ላይ ነው — ትንሽ ቆይተህ ሞክር።' : 'The browser is busy — try again in a moment.', toolCalls, browserJob, needsLogin: null };
@@ -6371,7 +6709,8 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
     // (login supplied to it) — the pending action already ran.
     if (lresult && lresult.executed) {
       return { answer: (am ? 'ሠርቻለሁ ወንድሜ ✅ ' : 'Done ✅ ') +
-          clip(String(lresult.result || lresult.url || url), 900),
+          clip(redactCredentialValues(String(lresult.result || lresult.url || url),
+            transientLogin && transientLogin.password), 900),
         toolCalls, browserJob, needsLogin: null, executed: true,
         loginVerified: Boolean(lresult.loginVerified),
         loginDoneContinue: Boolean(lresult.loginDoneContinue) };
@@ -6993,7 +7332,7 @@ function normalizeAgentLaneResult(laneId, url, httpOk, status, body, fallbackRea
     out.code = String(body.code || ('lane_http_' + status));
     out.error = clip(redact(String(body.error || body.message || ('agent lane failed: HTTP ' + status))), 300);
   }
-  return out;
+  return redactBrowserResultText(out); // v3.12.39 demo/page passwords out of lane text
 }
 async function browserAgentLane(lane, url, opts = {}) {
   const laneId = String(lane || '').trim().toLowerCase().replace(/_/g, '-');
@@ -7147,7 +7486,19 @@ async function tryAgentLaneFallback(url, opts, code, reasons, startedAt, src) {
       timeoutMs: Math.min(50000, remaining - 1500), fallbackReason
     }).catch(e => ({ ok: false, provider: laneId, code: 'lane_error',
       error: clip(redact((e && e.message) || 'lane error'), 200) }));
-    if (out && out.ok) return out;
+    if (out && out.ok) {
+      // v3.12.39: a lane ok is not click proof — without effect
+      // evidence (final URL matching the target/tab or a clicked
+      // snapshot state) the step is NOT done; try the next lane,
+      // else the original railway failure surfaces honestly.
+      const ev = actionEffectEvidence({ instruction: opts.task || '',
+        actions: Array.isArray(opts.actions) ? opts.actions : [],
+        startUrl: url, result: out });
+      if (ev.evidenced) { out.effectEvidence = ev; return out; }
+      reasons.push(laneId + ' lane ok but click effect unverified (final URL ' +
+        (out.url || url) + ')');
+      continue;
+    }
     reasons.push(clip(redact(laneId + ' lane failed: ' +
       ((out && (out.code || out.error)) || 'error')), 300));
     if (out && (out.captcha || out.needsUser)) break;
@@ -7164,6 +7515,27 @@ async function browserWorkerStep(url, opts) {
   const mode = DOOM_BROWSER_PROVIDER;
   const hasDownload = (opts.actions || []).some(a => a && a.type === 'download');
   const reasons = [];
+  // v3.12.39: every step result leaving here has credential values
+  // redacted (incl. the transient login password) and, for click
+  // actions, an effectEvidence verdict the caller/model must heed
+  // — an unverified click is annotated, never silently "done".
+  const finishStep = (out) => {
+    if (out && typeof out === 'object') {
+      redactBrowserResultText(out, opts.login && opts.login.password);
+      const ev = actionEffectEvidence({ instruction: opts.task || '',
+        actions: Array.isArray(opts.actions) ? opts.actions : [],
+        startUrl: url, result: out });
+      if (ev.required) {
+        out.effectEvidence = ev;
+        if (!ev.evidenced && out.ok !== false && !out.error && !out.hint)
+          out.hint = 'click_effect_unverified: the click' +
+            (ev.target ? ' on "' + ev.target + '"' : '') +
+            ' shows no effect evidence (final URL ' + (out.url || url) +
+            ', no clicked state). Do NOT claim it was done or complete the step on this alone.';
+      }
+    }
+    return out;
+  };
   // Downloads stay on Railway (worker captures files locally).
   if (!hasDownload && mode !== 'railway') {
     const order = [];
@@ -7188,11 +7560,11 @@ async function browserWorkerStep(url, opts) {
           const laneCode = agentLaneFailureCode(out);
           if (laneCode) {
             const laneOut = await tryAgentLaneFallback(url, opts, laneCode, reasons, startedAt, out);
-            if (laneOut) return laneOut;
+            if (laneOut) return finishStep(laneOut);
             out.fallbackReason = reasons.join('; ');
           }
         }
-        return out;
+        return finishStep(out);
       } catch (e) {
         if (id === 'cloudbrowser') {
           cbMarkFailure(e);
@@ -7224,7 +7596,7 @@ async function browserWorkerStep(url, opts) {
     const laneCode = hasDownload ? '' : agentLaneFailureCode(e);
     if (laneCode) {
       const laneOut = await tryAgentLaneFallback(url, opts, laneCode, reasons, startedAt, e);
-      if (laneOut) return laneOut;
+      if (laneOut) return finishStep(laneOut);
       e.message = clip(String(e.message || 'browser worker failed') +
         '; agent lanes: ' + reasons.join('; '), 500);
     }
@@ -7243,11 +7615,11 @@ async function browserWorkerStep(url, opts) {
     const laneCode = agentLaneFailureCode(r);
     if (laneCode) {
       const laneOut = await tryAgentLaneFallback(url, opts, laneCode, reasons, startedAt, r);
-      if (laneOut) return laneOut;
+      if (laneOut) return finishStep(laneOut);
       r.fallbackReason = [r.fallbackReason, ...reasons].filter(Boolean).join('; ');
     }
   }
-  return r;
+  return finishStep(r);
 }
 
 /* ── v3.11.0 ENDURANCE — work beyond 5 hours until done ──────────
@@ -14795,6 +15167,7 @@ export const __vault = {
 /* Test/eval exports (pure helpers; no secrets, no live state). */
 export const __brain = { routeTask, trimHistoryMessages, splitOrder, coordinatorEligible, parseCourseworkOrder, courseworkPlan,
   rawOrderText, parseExplicitCredentials, redactOrderCredentials,
+  redactCredentialValues, actionEffectEvidence, clickTargetsOf,
   parseStepActionsFromInstruction, loginVerifiedSignals, isBusyCode,
   isReservedChatId, goalBeyondLogin, continuationPendingSteps };
 export const __backend312 = {
@@ -14815,6 +15188,8 @@ export const __backend312 = {
   saveMemoryFact, loadMemoryFacts, loadSchedules, runCouncil,
   agentToolCall, defaultSubtaskRunner, mergeCoordinatorResults,
   rawOrderText, parseExplicitCredentials, redactOrderCredentials,
+  redactCredentialValues, redactBrowserResultText, actionEffectEvidence,
+  clickTargetsOf, urlMatchesClickTarget,
   parseStepActionsFromInstruction, loginVerifiedSignals, isBusyCode,
   busyCodeOf, isReservedChatId, goalBeyondLogin,
   continuationPendingSteps, checkpointLoginContinuation,
