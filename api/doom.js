@@ -121,7 +121,7 @@ import { existsSync } from 'node:fs';
 import { gunzipSync, deflateSync } from 'node:zlib';
 
 export const config = { maxDuration: 60 };
-const BACKEND_VERSION = '3.12.36'; // v3.12.36 browser-action routing: open_browser action instructions (click/fill/type/submit/post/edit/finish + Amharic) execute via browser-use lane first, honest hint on lane failure + worker fallback; Railway default provider (CloudBrowser trial ended, explicit auto/cloudbrowser honoured) + CB action misses fail honestly; lane fallback on click/field/option/action misses; course server-overrides Digital-Amhara-only; browser_step type/select/scroll + alias normalization // v3.12.35 embedded OTA 5.16.11 working dots persist + worker login redirect fix // v3.12.34 browser-agent lanes: browser-use worker sidecar + Skyvern fallback after login/form failures only (DOOM_AGENT_LANES=auto|off, worker POST /run/agent with exec token + one Gemini pool key, cert/captcha/download guards, 55s step budget), Manus adapter env-gated prepare-only (MANUS_API_KEY, no signup/card), Genspark manual-overflow brief (no public API, GENSPARK_API_KEY reserved), connector + health agentLanes, owner agent-lane-check diagnostic // v3.12.31 embedded OTA 5.16.9 overnight frontend audit (offline fingerprint unlock, deep-link retry, voice failsafe, unknown-view guard, selection/outbox/toast/switch fixes) // v3.12.30 overnight audit: Gemini per-model circuit breaker (3.8/3.6 live 503 no longer walked first on every call) + per-attempt budget split, search-grounding 503 failover + key/time caps, CloudBrowser failure breaker (trial expiry -> Railway without paying CB latency every step) + 40s CB step budget inside Vercel 60s, vault site-alias symmetric match, parallel model-check // v3.12.29 embedded OTA 5.16.8 header blur removed (Muse top fade) // v3.12.28 free upgrades: Gemini model ladder (3.8/3.6 Flash -> 3.5 Flash-Lite, per-model quota failover), Groq agent qwen3.8-27b fallback, OpenRouter free router first, Steel/Hyperbrowser/Kernel CDP browser adapters env-gated (Railway default), owner model-check // v3.12.27 embedded OTA 5.16.6 Select All contained to one message // v3.12.26 embedded OTA 5.16.5 professional UI (selection lock, card grid buttons) // v3.12.25 OTA boot fix: embedded 5.16.4 (window.stop killed DOMContentLoaded in applied bundles) // v3.12.24 slow-site: CB navigate retry+partial-load check, browser-status retryable/provider honest status, embedded OTA 5.16.1 card auto-retry // v3.12.23 backend audit fixes (CB stale-session eviction, vault sec-account exactness, scheduled-permission coverage + scheduled emailSend, email recipient-bound confirmation + header-injection guard, push deep-link for login/email/code outcomes + empty data values dropped, OTA manifest cache coherence + embedded chunk count, schedule-tick merge-not-overwrite, lease claim verify). Embedded frontend bundle is 5.16 (minApkCode 27: older/unknown APKs are offered the full 5.16 APK, never the 5.16 frontend OTA, which would claim versionCode 27 and suppress the APK update). // v3.12.22 notification deep-link: stable msg ids, push data chatId/msgId, briefing/job post into chat before push, embedded OTA 5.15.1 // v3.12.21 final 5.15: push icon/color/channel explicit, embedded frontend 5.15, APK 5.15/25 manifest // v3.12.20 CB get_page_content pageData{title,url,bodyText} normalized // v3.12.19 CB connect_to_browser needs caller-invented sessionId + browserAddress (docs) // v3.12.18 CB open: keepOpen 300 + recoverSession, unique-label retry on 406 duplicate label // v3.12.17 CB diagnostics: summary/status values in fallback reason // v3.12.16 CB MCP envelope unwrap {success,summary,status,data} — sessionId lives in .data // v3.12.15 CB open_browser response-shape diagnostics in fallback reason // v3.12.14 owner-only browser-check diagnostic (provider + fallback reason, harmless read) // v3.12.13 cloudbrowser in CONNECTOR_DEFS + health field, provider/fallback reason in job log, CB result normalized to snapshot shape // v3.12.12 CloudBrowser MCP provider (auto fallback Railway) // // v3.12.11 embedded OTA 5.14.3 boot recovery (delegation-first taps, guarded render, stray-overlay clear, 8s recovery card) // v3.12.10 embedded OTA 5.14.2 lock-cover failsafe (tap/timeout gate, embedded figure avatar, guarded boot) // // v3.12.9 OTA quota-proof: embedded 5.14.1 bundle + current manifest defaults, zero Firestore reads for manifest/bundle // v3.12.8 VAULT FIX: multi-account vault (site__sha256(email) docs, legacy migrate), index+5min cache quota resilience (storage_quota 503, stale list), verify-before-save vault-login, account threaded through coursework/login/open_browser/start_long_job/resolveJobLogin/check+list_logins; jobs bound to account+vaultId for 3 parallel accounts // v3.12.7 STALL FIX: browserWorkerStep returns worker body (missing return made every browser_step no_result, silent infinite drive loop, heartbeat masked by lease saves) + no-progress tick escalation + login-block pauses with exact reason // // v3.12.6 worker-error fast recovery (8s first backoff, step_in_progress=busy not ladder, novel-progress-only ladder reset, error detail in job log) + verify-before-done enforced in code (complete_long_step needs evidence, finish_long_job needs every plan step evidenced, started/done claim guard) // v3.12.5 waiting_input skip/continue resume (assessment pause must not trap whole audit) // v3.12.4 coursework/long-browser orders -> durable long job (never ephemeral open_browser); coordinator excludes coursework + memory items // v3.12.3 lockout: trim COUNCIL_KEY env + given key (pasted newline locked owner out) // v3.12.2 lockout recovery: public OTA manifest/bundle read + key-check // v3.12.0 brain routing/eval, python delegation, Ge'ez PDF, memory synthesis, connector status, push completeness
+const BACKEND_VERSION = '3.12.38'; // v3.12.38 raw-order parsing (SOUL/MEMORY/facts/photo context never hijacks deterministic routing), login-then-continue (checkpointed goal+pending steps resume automatically after vault-login/card; login_done_continue drives next step; LOGIN_VERIFIED needs two signals), general action execution (lane/browser busy queue+backoff then worker step-action click/fill fallback), explicit in-order credentials transient-only/redacted, scheduled permissions in deterministic branches, schedule-sync union-merge, reserved chatId denylist, gmailConfigured async stored-token, briefing/export partial:true on storage failure. Embedded frontend stays 5.16.11 (UI show-first hold). // v3.12.37 Digital Amhara login: lane skipped for DA login/course orders (lane ate turn budget, poll expired while worker job still running, backend falsely said sign-in form not found under a visible form); login branch reports still-signing-in honestly, form-not-found only on explicit worker verdict // v3.12.36 browser-action routing: open_browser action instructions (click/fill/type/submit/post/edit/finish + Amharic) execute via browser-use lane first, honest hint on lane failure + worker fallback; Railway default provider (CloudBrowser trial ended, explicit auto/cloudbrowser honoured) + CB action misses fail honestly; lane fallback on click/field/option/action misses; course server-overrides Digital-Amhara-only; browser_step type/select/scroll + alias normalization // v3.12.35 embedded OTA 5.16.11 working dots persist + worker login redirect fix // v3.12.34 browser-agent lanes: browser-use worker sidecar + Skyvern fallback after login/form failures only (DOOM_AGENT_LANES=auto|off, worker POST /run/agent with exec token + one Gemini pool key, cert/captcha/download guards, 55s step budget), Manus adapter env-gated prepare-only (MANUS_API_KEY, no signup/card), Genspark manual-overflow brief (no public API, GENSPARK_API_KEY reserved), connector + health agentLanes, owner agent-lane-check diagnostic // v3.12.31 embedded OTA 5.16.9 overnight frontend audit (offline fingerprint unlock, deep-link retry, voice failsafe, unknown-view guard, selection/outbox/toast/switch fixes) // v3.12.30 overnight audit: Gemini per-model circuit breaker (3.8/3.6 live 503 no longer walked first on every call) + per-attempt budget split, search-grounding 503 failover + key/time caps, CloudBrowser failure breaker (trial expiry -> Railway without paying CB latency every step) + 40s CB step budget inside Vercel 60s, vault site-alias symmetric match, parallel model-check // v3.12.29 embedded OTA 5.16.8 header blur removed (Muse top fade) // v3.12.28 free upgrades: Gemini model ladder (3.8/3.6 Flash -> 3.5 Flash-Lite, per-model quota failover), Groq agent qwen3.8-27b fallback, OpenRouter free router first, Steel/Hyperbrowser/Kernel CDP browser adapters env-gated (Railway default), owner model-check // v3.12.27 embedded OTA 5.16.6 Select All contained to one message // v3.12.26 embedded OTA 5.16.5 professional UI (selection lock, card grid buttons) // v3.12.25 OTA boot fix: embedded 5.16.4 (window.stop killed DOMContentLoaded in applied bundles) // v3.12.24 slow-site: CB navigate retry+partial-load check, browser-status retryable/provider honest status, embedded OTA 5.16.1 card auto-retry // v3.12.23 backend audit fixes (CB stale-session eviction, vault sec-account exactness, scheduled-permission coverage + scheduled emailSend, email recipient-bound confirmation + header-injection guard, push deep-link for login/email/code outcomes + empty data values dropped, OTA manifest cache coherence + embedded chunk count, schedule-tick merge-not-overwrite, lease claim verify). Embedded frontend bundle is 5.16 (minApkCode 27: older/unknown APKs are offered the full 5.16 APK, never the 5.16 frontend OTA, which would claim versionCode 27 and suppress the APK update). // v3.12.22 notification deep-link: stable msg ids, push data chatId/msgId, briefing/job post into chat before push, embedded OTA 5.15.1 // v3.12.21 final 5.15: push icon/color/channel explicit, embedded frontend 5.15, APK 5.15/25 manifest // v3.12.20 CB get_page_content pageData{title,url,bodyText} normalized // v3.12.19 CB connect_to_browser needs caller-invented sessionId + browserAddress (docs) // v3.12.18 CB open: keepOpen 300 + recoverSession, unique-label retry on 406 duplicate label // v3.12.17 CB diagnostics: summary/status values in fallback reason // v3.12.16 CB MCP envelope unwrap {success,summary,status,data} — sessionId lives in .data // v3.12.15 CB open_browser response-shape diagnostics in fallback reason // v3.12.14 owner-only browser-check diagnostic (provider + fallback reason, harmless read) // v3.12.13 cloudbrowser in CONNECTOR_DEFS + health field, provider/fallback reason in job log, CB result normalized to snapshot shape // v3.12.12 CloudBrowser MCP provider (auto fallback Railway) // // v3.12.11 embedded OTA 5.14.3 boot recovery (delegation-first taps, guarded render, stray-overlay clear, 8s recovery card) // v3.12.10 embedded OTA 5.14.2 lock-cover failsafe (tap/timeout gate, embedded figure avatar, guarded boot) // // v3.12.9 OTA quota-proof: embedded 5.14.1 bundle + current manifest defaults, zero Firestore reads for manifest/bundle // v3.12.8 VAULT FIX: multi-account vault (site__sha256(email) docs, legacy migrate), index+5min cache quota resilience (storage_quota 503, stale list), verify-before-save vault-login, account threaded through coursework/login/open_browser/start_long_job/resolveJobLogin/check+list_logins; jobs bound to account+vaultId for 3 parallel accounts // v3.12.7 STALL FIX: browserWorkerStep returns worker body (missing return made every browser_step no_result, silent infinite drive loop, heartbeat masked by lease saves) + no-progress tick escalation + login-block pauses with exact reason // // v3.12.6 worker-error fast recovery (8s first backoff, step_in_progress=busy not ladder, novel-progress-only ladder reset, error detail in job log) + verify-before-done enforced in code (complete_long_step needs evidence, finish_long_job needs every plan step evidenced, started/done claim guard) // v3.12.5 waiting_input skip/continue resume (assessment pause must not trap whole audit) // v3.12.4 coursework/long-browser orders -> durable long job (never ephemeral open_browser); coordinator excludes coursework + memory items // v3.12.3 lockout: trim COUNCIL_KEY env + given key (pasted newline locked owner out) // v3.12.2 lockout recovery: public OTA manifest/bundle read + key-check // v3.12.0 brain routing/eval, python delegation, Ge'ez PDF, memory synthesis, connector status, push completeness
 
 /* ── Env ── */
 const GROQ_KEY = (process.env.GROQ_API_KEY || '').trim();
@@ -211,7 +211,7 @@ function isPrivateUrl(url) {
    Never lane a certification/final assessment or a captcha /
    verification-code instruction (human-owned, existing guards). */
 function isBrowserActionInstruction(instruction) {
-  const s = String(instruction || '').trim();
+  const s = rawOrderText(instruction);
   if (!s) return false;
   if (/certification assessment|final assessment/i.test(s)) return false;
   if (/captcha|verification code|one[- ]time code|\botp\b/i.test(s)) return false;
@@ -267,6 +267,145 @@ function normalizeBrowserActions(actions) {
     a.type = type;
     return a;
   });
+}
+
+/* ── v3.12.38 raw-order + action/login helpers (pure) ──────────
+   Context (SOUL/MEMORY/facts/photo transcription) is for the
+   MODEL only. Deterministic routing parses the RAW user order:
+   a memory fact mentioning Gemini/login/schedule must never
+   hijack routing, and the wrapper must never break anchored
+   parsers (remember/schedule). extractOriginalOrder (below,
+   hoisted) already strips the [User message] wrapper. */
+function rawOrderText(message) {
+  let t = extractOriginalOrder(String(message || ''));
+  // Photo transcription rides AFTER the order in direct mode and
+  // can contain login/Gemini/schedule words — never routing input.
+  t = t.split(/\n\[Attached photo/i)[0].trim();
+  // Scheduled-run instruction wrapper (permission note) likewise.
+  t = t.replace(/^\[(?:Scheduled task|Watch task)[^\]]*\]\s*/i, '')
+       .replace(/^\[Permissions for this scheduled task:[^\]]*\]\s*/i, '').trim();
+  return t.slice(0, 4000);
+}
+/* Explicit credentials inside an order ("log in user x password y
+   and click Repositories"): usable TRANSIENTLY for this turn
+   only — never stored, logged, recorded in chat/job/lane task.
+   Returns {email, password} or null; ambiguous text returns null
+   and the login card path (with checkpointed resume) is kept. */
+function parseExplicitCredentials(message) {
+  const m = rawOrderText(message);
+  const pw = m.match(/\b(?:password|passcode|passwd|pwd)\s*(?:is|:|=)?\s*["']?([^\s"',;]{3,128})["']?/i);
+  if (!pw) return null;
+  const em = m.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i);
+  const user = m.match(/\b(?:username|user name|user|login id|account)\s*(?:is|:|=)?\s*["']?([A-Za-z0-9._%+-]{2,80})["']?/i);
+  const email = em ? em[0] : (user ? user[1] : '');
+  if (!email || /^(password|passcode)$/i.test(email)) return null;
+  return { email, password: pw[1] };
+}
+function redactOrderCredentials(message) {
+  let t = String(message || '');
+  const creds = parseExplicitCredentials(t);
+  if (creds && creds.password) t = t.split(creds.password).join('[password hidden]');
+  return t.replace(/\b(password|passcode|passwd|pwd)\s*(?:is|:|=)?\s*["']?[^\s"',;]{3,128}["']?/gi,
+    '$1 [password hidden]');
+}
+/* Deterministic instruction -> worker step actions (the fallback
+   when the agent lane is busy/fails): click/tap/press X,
+   fill Y with Z, type "Z" into Y, select/choose, submit, scroll.
+   Quoted targets win; unquoted targets stop at , ; and/then. */
+function parseStepActionsFromInstruction(instruction) {
+  const s0 = redactOrderCredentials(rawOrderText(instruction));
+  if (!s0 || /certification assessment|final assessment|captcha|verification code/i.test(s0)) return [];
+  const found = [];
+  const clean = (x) => String(x || '').trim()
+    .replace(/^(?:the|a|an|on|button|link|tab)\s+/i, '')
+    .replace(/\s+(?:button|link|tab)$/i, '')
+    .replace(/[.!]+$/, '').trim().slice(0, 120);
+  const push = (idx, action) => { if (action) found.push({ idx, action }); };
+  let m;
+  const fillRe = /\bfill\s+(?:in\s+)?(?:the\s+)?["']?([^"',;]{1,60}?)["']?\s+with\s+["']([^"']{1,300})["']|\bfill\s+(?:in\s+)?(?:the\s+)?["']?([^"',;]{1,60}?)["']?\s+with\s+([^\s,;]{1,120})/gi;
+  while ((m = fillRe.exec(s0))) {
+    const label = clean(m[1] || m[3]), value = String(m[2] || m[4] || '').trim();
+    if (label && value) push(m.index, { type: 'fill', label, value });
+  }
+  const typeRe = /\btype\s+["']([^"']{1,300})["']\s+(?:in|into|on)\s+(?:the\s+)?["']?([^"',;.]{1,60}?)["']?(?=\s*(?:,|;|\band\b|\bthen\b|$))/gi;
+  while ((m = typeRe.exec(s0))) {
+    const label = clean(m[2]);
+    if (label) push(m.index, { type: 'type', label, value: m[1], text: m[1] });
+  }
+  const clickRe = /\b(?:click|tap|press)\s+(?:on\s+)?(?:the\s+)?["']([^"']{1,80})["']|\b(?:click|tap|press)\s+(?:on\s+)?(?:the\s+)?([A-Za-z0-9][^",;.]{0,60}?)(?=\s*(?:,|;|\band\b|\bthen\b|$))/gi;
+  while ((m = clickRe.exec(s0))) {
+    const text = clean(m[1] || m[2]);
+    if (text && !/^(submit|save|send)$/i.test(text)) push(m.index, { type: 'click-text', text });
+    else if (text) push(m.index, { type: 'click-text', text });
+  }
+  const selRe = /\b(?:select|choose|pick)\s+["']([^"']{1,80})["'](?:\s+(?:in|from)\s+(?:the\s+)?["']?([^"',;.]{1,60}?)["']?(?=\s*(?:,|;|\band\b|\bthen\b|$)))?/gi;
+  while ((m = selRe.exec(s0))) {
+    push(m.index, m[2] ? { type: 'select', label: clean(m[2]), text: m[1] }
+                        : { type: 'choose', text: m[1] });
+  }
+  if (/\bsubmit\b/i.test(s0)) push(s0.search(/\bsubmit\b/i), { type: 'submit' });
+  const scrollM = s0.match(/\bscroll\s+(down|up)\b/i);
+  if (scrollM) push(scrollM.index, { type: 'scroll', direction: scrollM[1].toLowerCase() });
+  found.sort((a, b) => a.idx - b.idx);
+  const actions = [];
+  for (const f of found) {
+    const prev = actions[actions.length - 1];
+    if (prev && JSON.stringify(prev) === JSON.stringify(f.action)) continue;
+    actions.push(f.action);
+  }
+  return actions.slice(0, 8);
+}
+function isBusyCode(code) {
+  return ['browser_busy', 'agent_busy', 'step_in_progress', 'lane_busy',
+    'worker_busy', 'busy'].includes(String(code || '').trim().toLowerCase());
+}
+function busyCodeOf(src) {
+  if (!src || typeof src !== 'object') return '';
+  const code = String(src.code || src.errorCode || src.error || '').trim().toLowerCase();
+  if (isBusyCode(code)) return code;
+  if (Number(src.status) === 429 || Number(src.httpStatus) === 429) return 'browser_busy';
+  if (/browser_busy|agent_busy|step_in_progress|browser busy|agent busy/i
+      .test(String(src.error || src.message || ''))) return 'browser_busy';
+  return '';
+}
+/* LOGIN_VERIFIED needs TWO independent signals where feasible:
+   (1) worker verdict step/token ('Signed in', LOGIN_VERIFIED,
+   login_done_continue), (2) page evidence past the login wall
+   (off-login URL and/or logout/dashboard/courses/profile text,
+   with no code/login prompt). One signal alone is not proof. */
+function loginVerifiedSignals(src) {
+  const o = src || {};
+  const steps = (Array.isArray(o.steps) ? o.steps : [])
+    .map(x => String((x && x.text) || x || ''));
+  const notes = (Array.isArray(o.notes) ? o.notes : [])
+    .map(x => String((x && x.text) || x || ''));
+  const text = [o.result || '', o.text || '',
+    (o.snapshot && o.snapshot.text) || '', steps.join('\n'), notes.join('\n')].join('\n');
+  const url = String(o.url || (o.snapshot && o.snapshot.url) || '');
+  const verdict = steps.some(x => x.trim() === 'Signed in') ||
+    /LOGIN_VERIFIED|login_done_continue/i.test(text) ||
+    o.loginVerified === true || o.loginDoneContinue === true;
+  const onLoginPage = /\/(login|signin|sign-in|auth)(\/|$|\?|#)/i.test(url) ||
+    /login\/index\.php/i.test(url);
+  const asking = /verification code|enter (the |your )?(verification )?code|6-digit|log ?in to continue/i.test(text);
+  const pageEvidence = !asking && !onLoginPage &&
+    (/log ?out|my courses|dashboard|profile|welcome|repositories/i.test(text) ||
+     (Boolean(url) && /^https?:\/\//i.test(url)));
+  const signals = (verdict ? 1 : 0) + (pageEvidence ? 1 : 0);
+  return { signals, verdict, pageEvidence,
+    loginDoneContinue: /login_done_continue/i.test(text) || o.loginDoneContinue === true,
+    verified: signals >= 2 };
+}
+/* Reserved doom_chats doc ids: server state, never user chats.
+   Denied on every chat action (get/meta/delete/search/export/
+   record/history) so a chatId can never read or corrupt them
+   (google-oauth-owner holds the encrypted refresh token). */
+const RESERVED_CHAT_IDS = new Set(['memory-owner', 'schedules-owner',
+  'push-owner', 'app-manifest-owner', 'google-oauth-owner',
+  'coordinator-owner']);
+function isReservedChatId(id) {
+  const x = String(id || '').trim();
+  return RESERVED_CHAT_IDS.has(x) || x.startsWith('app-bundle-');
 }
 /* Course server-overrides (next-activity goto / course-page read)
    are Digital Amhara course machinery only — a GitHub/LinkedIn
@@ -1464,7 +1603,7 @@ function classifyLoginResult(input) {
       (/firestore/i.test(text) && /429|quota/i.test(text))) {
     return { outcome: 'storage_quota', reason: 'storage_quota', message: STORAGE_QUOTA_MESSAGE };
   }
-  if (Number(o.httpStatus) === 429 || o.errorCode === 'browser_busy' || o.errorCode === 'step_in_progress' ||
+  if (Number(o.httpStatus) === 429 || isBusyCode(o.errorCode) ||
       /browser busy|step_in_progress/i.test(text)) {
     return { outcome: 'busy', reason: 'busy', message: 'The browser is busy with another account right now — the login was not saved; try again in a minute.' };
   }
@@ -1484,10 +1623,14 @@ function classifyLoginResult(input) {
   if (rejected || (onLoginPage && /password|log ?in|sign ?in/i.test(text))) {
     return { outcome: 'wrong_password', reason: 'wrong_password', message: 'The site rejected this email/password — check the password and try again. Nothing was saved.' };
   }
-  const signedStep = steps.some(s => s.trim() === 'Signed in');
-  const pastLogin = !onLoginPage && /log ?out|my courses|dashboard|profile|welcome/i.test(text);
-  if ((signedStep || pastLogin) && !/verification code|log ?in to continue/i.test(text)) {
-    return { outcome: 'signed_in', reason: 'signed_in', message: 'Signed in — login verified and saved.' };
+  // v3.12.38: LOGIN_VERIFIED requires two signals where feasible
+  // (worker verdict + page evidence past the login wall). A lone
+  // 'Signed in' step on/near the login page is not proof.
+  const lv = loginVerifiedSignals({ steps, result: text, url, status });
+  if (lv.verified && !/verification code|log ?in to continue/i.test(text)) {
+    return { outcome: 'signed_in', reason: 'signed_in', signals: lv.signals,
+      loginDoneContinue: lv.loginDoneContinue,
+      message: 'Signed in — login verified and saved.' };
   }
   return { outcome: 'unknown', reason: 'unknown', message: 'The sign-in could not be verified — the login was not saved. Try again.' };
 }
@@ -1829,6 +1972,16 @@ async function exchangeGoogleAuthCode(code, state) {
 function gmailConfigured() {
   return Boolean(GMAIL_CLIENT_ID && GMAIL_CLIENT_SECRET &&
     (GMAIL_REFRESH_TOKEN || (globalThis.__doomGoogleToken && globalThis.__doomGoogleToken.token)));
+}
+/* v3.12.38: the sync check above only sees the env token or a
+   warm-instance cache — on a cold instance a STORED refresh
+   token (paste-free connect) read as "Gmail not configured".
+   Async callers must use this: it loads the stored token first. */
+async function gmailConfiguredAsync() {
+  if (!(GMAIL_CLIENT_ID && GMAIL_CLIENT_SECRET)) return false;
+  if (GMAIL_REFRESH_TOKEN) return true;
+  const stored = await loadStoredGoogleRefreshToken().catch(() => '');
+  return Boolean(stored);
 }
 async function gmailAccessToken() {
   const cached = globalThis.__doomGoogleAccess;
@@ -2363,12 +2516,14 @@ async function resumeCodeLogin(jobId, site, deadline, am) {
   if (!st || st.status === 'done' || st.status === 'failed') {
     const steps = short(st && st.steps);
     const resultText = stripSearchChrome((st && typeof st.result === 'string') ? st.result : '');
-    const signedIn = steps.some(s => String(s || '').trim() === 'Signed in');
+    const lvCode = loginVerifiedSignals({ steps, result: resultText, url: st && st.url });
+    const signedIn = lvCode.verified;
     if (st && st.status === 'done' && signedIn && !resultText.startsWith('⚠️')) {
       const stillAsking = /verification code|enter (the |your )?code|6-digit|log ?in to continue/i.test(resultText)
         || /\/login|\/signin|\/auth/i.test(String(st.url || ''));
       if (!stillAsking) {
         return { status: 'done', steps, result: resultText, browserJob: { jobId, url: st.url || '' }, codePending: null,
+          loginVerified: true, loginDoneContinue: true,
           answer: am ? `ገብተሃል — ${site} ተከፍቷል።` : `Logged in — ${site} is open.` };
       }
       return { status: 'done', steps, result: resultText, browserJob: { jobId, url: st.url || '' }, codePending: null,
@@ -2409,7 +2564,8 @@ async function resumeCodeLogin(jobId, site, deadline, am) {
   // Settled after the code — same honesty checks as the login branch.
   const steps = final.steps || [];
   const resultText = final.result || '';
-  const signedIn = steps.some(s => String(s || '').trim() === 'Signed in');
+  const lvFinal = loginVerifiedSignals({ steps, result: resultText, url: final.url });
+  const signedIn = lvFinal.verified;
   if (resultText.startsWith('⚠️')) {
     return { status: final.status, steps, result: resultText, browserJob: { jobId, url: final.url || '' }, codePending: null,
       answer: loginFailAnswer(resultText, site, am ? 'ገባ' : 'log in') };
@@ -2425,6 +2581,7 @@ async function resumeCodeLogin(jobId, site, deadline, am) {
       answer: am ? `Login አልተጠናቀቀም — ${site} ገና sign-in እየጠየቀ ነው።` : `Login didn't complete — ${site} is still asking for sign-in.` };
   }
   return { status: final.status, steps, result: resultText, browserJob: { jobId, url: final.url || '' }, codePending: null,
+    loginVerified: true, loginDoneContinue: true,
     answer: am ? `ገብተሃል — ${site} ተከፍቷል።` : `Logged in — ${site} is open.` };
 }
 
@@ -3402,7 +3559,9 @@ async function agentToolCall(name, args, ctx) {
       check_login: 'browser', list_logins: 'browser', request_login: 'browser',
       search: 'search', read_gmail: 'gmailRead', wait_gmail_code: 'gmailRead',
       calendar_list: 'gmailRead', drive_search: 'gmailRead', get_briefing: 'gmailRead',
-      send_email: 'emailSend',
+      send_email: 'emailSend', save_memory: 'files',
+      complete_long_step: 'browser', finish_long_job: 'browser',
+      job_status: 'browser',
       make_file: 'files', run_code: 'code' }[name];
     if (permFor && ctx.permissions[permFor] === false) {
       return { error: 'permission_denied', permission: permFor,
@@ -3431,6 +3590,15 @@ async function agentToolCall(name, args, ctx) {
         return { error: 'needs_approval', site: loginSite, account: ctx.needsApproval.account, needsApproval: ctx.needsApproval, hint: 'This login is set to Ask first. Stop here — the dashboard asks the user.' };
       }
       login = gated.login;
+      if (!login && ctx.transientLogin && ctx.transientLogin.email &&
+          ctx.transientLogin.password &&
+          (!account || accountMatchesEmail(ctx.transientLogin.email, account) ||
+           String(ctx.transientLogin.email).toLowerCase() === String(account).toLowerCase())) {
+        // v3.12.38: explicit credentials in the order — transient
+        // use only, never stored or logged.
+        login = { email: ctx.transientLogin.email,
+          password: ctx.transientLogin.password, source: 'explicit' };
+      }
       if (!login) {
         // Deterministic: the dashboard shows an inline login card in the
         // chat — the model never needs to (and must not) send him to the
@@ -3473,6 +3641,13 @@ async function agentToolCall(name, args, ctx) {
         login = null;
       }
     }
+    if (!login && ctx.transientLogin && ctx.transientLogin.email && ctx.transientLogin.password) {
+      login = { email: ctx.transientLogin.email,
+        password: ctx.transientLogin.password, source: 'explicit' };
+      if (!loginSite) {
+        try { loginSite = siteFromHost(new URL(url).hostname); } catch (_e) {}
+      }
+    }
     // v3.12.36: ACTION instructions execute via the browser-use
     // lane FIRST — the worker /run path below only opens/logs in/
     // searches/reads and never clicked/typed/filled, so ordered
@@ -3481,30 +3656,84 @@ async function agentToolCall(name, args, ctx) {
     // detector + lane guards) keep the existing worker path. On
     // lane failure fall back to that path WITH an honest hint.
     let laneFailure = null;
-    if (isBrowserActionInstruction(instruction)) {
+    const daLoginOrder = normSite(loginSite || '') === 'digitalamhara' ||
+      (/digital\s*amhara|digitalamhara/i.test(instruction) && /log ?in|sign ?in|ገባ|ግባ|course|ኮርስ/i.test(instruction));
+    if (isBrowserActionInstruction(instruction) && !daLoginOrder) {
       prog(loginSite ? 'signing_in' : 'opening_browser');
-      const laneTimeoutMs = ctx.deadline
+      const safeInstruction = redactOrderCredentials(instruction);
+      const laneBudgetMs = () => ctx.deadline
         ? Math.max(0, Math.min(50000, ctx.deadline - Date.now() - 4000)) : 50000;
-      if (laneTimeoutMs >= 6000) {
-        const lane = await browserAgentLane('browser-use', url, {
-          task: instruction, login, loginSite,
+      // v3.12.38: lane browser_busy/agent_busy is a QUEUE, not a
+      // failure — retry with backoff inside the turn budget, then
+      // fall back to worker step-actions (click-text/fill/...) so
+      // e.g. "click Repositories" still executes. Honest failure
+      // only after both paths are exhausted.
+      let lane = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const laneTimeoutMs = laneBudgetMs();
+        if (laneTimeoutMs < 6000) { lane = lane || { code: 'lane_no_time' }; break; }
+        lane = await browserAgentLane('browser-use', url, {
+          task: safeInstruction, login, loginSite,
           account: account || (login && login.email) || null,
           timeoutMs: laneTimeoutMs, maxSteps: laneTimeoutMs < 20000 ? 6 : 12
-        }).catch(e => ({ ok: false, code: 'lane_error',
+        }).catch(e => ({ ok: false, code: busyCodeOf(e) || 'lane_error',
           error: clip(redact((e && e.message) || 'lane error'), 200) }));
         if (lane && lane.ok && !lane.needsUser && !lane.captcha) {
           if (lane.screenshot) ctx.openBrowserScreenshot = lane.screenshot;
           const laneText = lane.text || (lane.snapshot && lane.snapshot.text) || '';
+          const lv = loginVerifiedSignals(lane);
           return { jobId: null, url: lane.url || url, status: 'done', executed: true,
             provider: 'browser-use', site: loginSite,
             account: (login && login.email) || account || '',
             steps: Array.isArray(lane.notes) ? lane.notes : [],
+            loginVerified: lv.verified, loginDoneContinue: lv.loginDoneContinue,
             result: clip(stripSearchChrome(laneText), 1500),
             hint: 'The browser action was EXECUTED by the browser-use lane. Report what it did/found in 1-3 short lines; claim done only for what the result/steps show.' };
         }
-        laneFailure = lane || { code: 'lane_failed' };
-      } else {
-        laneFailure = { code: 'lane_no_time' };
+        if (!busyCodeOf(lane)) break;
+        const backoff = [1500, 3000, 5000][attempt] || 5000;
+        if (ctx.deadline && Date.now() + backoff > ctx.deadline - 8000) break;
+        prog('opening_browser');
+        await sleepMs(backoff);
+      }
+      laneFailure = lane || { code: 'lane_failed' };
+      // Worker step-action fallback (deterministic click/fill/...).
+      const stepActions = parseStepActionsFromInstruction(safeInstruction);
+      if (stepActions.length && !(laneFailure && (laneFailure.captcha || laneFailure.needsUser))) {
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            const stepped = await browserWorkerStep(url, {
+              loginSite, account: account || (login && login.email) || null,
+              login, task: safeInstruction, actions: stepActions,
+              shot: false, busyRetry: false
+            });
+            const actionErrs = (Array.isArray(stepped && stepped.actionResults)
+              ? stepped.actionResults : []).filter(a => a && a.error);
+            if (stepped && stepped.ok !== false && !stepped.error && !actionErrs.length) {
+              const stepText = String(stepped.text ||
+                (stepped.snapshot && stepped.snapshot.text) || '');
+              const lv = loginVerifiedSignals(stepped);
+              return { jobId: null, url: stepped.url || url, status: 'done',
+                executed: true, provider: 'worker-step', site: loginSite,
+                account: (login && login.email) || account || '',
+                steps: Array.isArray(stepped.notes) ? stepped.notes : [],
+                loginVerified: lv.verified, loginDoneContinue: lv.loginDoneContinue,
+                laneFailureCode: String(laneFailure.code || 'lane_failed'),
+                result: clip(stripSearchChrome(stepText), 1500),
+                hint: 'The browser action was EXECUTED by the worker step-action fallback after the agent lane failed/was busy. Report what it did/found; claim done only for what the result shows.' };
+            }
+            laneFailure = { code: String((stepped && (stepped.code || stepped.error)) ||
+              (actionErrs[0] && actionErrs[0].error) || 'step_action_failed') };
+            if (!busyCodeOf(stepped) && !busyCodeOf(laneFailure)) break;
+          } catch (e) {
+            laneFailure = { code: busyCodeOf(e) || String((e && e.code) || 'step_action_failed'),
+              error: clip(redact((e && e.message) || 'step action failed'), 200) };
+            if (!busyCodeOf(e)) break;
+          }
+          const backoff = [1500, 3000, 5000][attempt] || 5000;
+          if (ctx.deadline && Date.now() + backoff > ctx.deadline - 6000) break;
+          await sleepMs(backoff);
+        }
       }
     }
     const laneHint = laneFailure ? {
@@ -3581,7 +3810,9 @@ async function agentToolCall(name, args, ctx) {
       // can belong to this login; an older code is already expired.
       if (!ctx.codeSinceMs) ctx.codeSinceMs = Date.now() - 15000;
     }
-    return { jobId, url, status: last.status || 'running', site: loginSite, account: (login && login.email) || account || '', steps, result: clip(stripSearchChrome(last.result || ''), 1500), screenshotSeq: last.screenshotSeq || 0, frame: lastFrame, ...laneHint };
+    const lvOpen = loginVerifiedSignals({ steps, result: last.result || '', url: last.url || url });
+    return { jobId, url: last.url || url, status: last.status || 'running', site: loginSite, account: (login && login.email) || account || '', steps, result: clip(stripSearchChrome(last.result || ''), 1500), screenshotSeq: last.screenshotSeq || 0, frame: lastFrame,
+      loginVerified: lvOpen.verified, loginDoneContinue: lvOpen.loginDoneContinue, ...laneHint };
   }
 
   if (name === 'request_login') {
@@ -3636,7 +3867,7 @@ async function agentToolCall(name, args, ctx) {
     const site = String((args && args.site) || '').trim();
     if (!site) return { error: 'site_required' };
     prog('waiting_code'); // v3.3
-    if (!gmailConfigured()) return { error: 'gmail_not_configured' };
+    if (!(await gmailConfiguredAsync())) return { error: 'gmail_not_configured' };
     return await pollGmailCode(site, ctx.deadline, 30000, ctx.codeSinceMs || null);
   }
 
@@ -3660,7 +3891,7 @@ async function agentToolCall(name, args, ctx) {
 
   if (name === 'read_gmail') {
     prog('reading_gmail'); // v3.3
-    if (!gmailConfigured()) return { error: 'gmail_not_configured' };
+    if (!(await gmailConfiguredAsync())) return { error: 'gmail_not_configured' };
     const kind = String((args && args.kind) || 'unread');
     try {
       if (kind === 'code') return await gmailReadCode(String((args && args.site) || ''));
@@ -3691,7 +3922,7 @@ async function agentToolCall(name, args, ctx) {
       ctx.needsEmailApproval = { to, subject, body: text };
       return { error: 'needs_email_approval', needsEmailApproval: ctx.needsEmailApproval, hint: 'The dashboard approval card shows To, Subject and Message. Stop here; it sends only if he taps Allow.' };
     }
-    if (!gmailConfigured()) return { error: 'gmail_not_configured' };
+    if (!(await gmailConfiguredAsync())) return { error: 'gmail_not_configured' };
     prog('sending_email'); // v3.3
     try {
       const sent = await gmailSend(to, subject, text);
@@ -4320,11 +4551,23 @@ async function agentToolCall(name, args, ctx) {
     }
     await maybeRollingSummary(job, ctx.deadline).catch(() => {});
     await saveLongJob(job, 'browser step ' + job.stepCount + ' at ' + (job.url || ''));
+    // v3.12.38: login_done_continue from the worker means drive the
+    // NEXT step immediately — the job stays running, never done.
+    const lvStep = loginVerifiedSignals(out);
+    if (lvStep.loginDoneContinue || lvStep.verified) {
+      job.loginVerified = lvStep.verified;
+      job.loginDoneContinue = lvStep.loginDoneContinue;
+      jobLog(job, 'LOGIN_VERIFIED signals=' + lvStep.signals +
+        (lvStep.loginDoneContinue ? ' login_done_continue — continuing to next step' : ''));
+      await saveLongJob(job).catch(() => {});
+    }
     // NOTE: out.screenshot is deliberately NOT returned — the model
     // cannot see images, and a base64 screenshot would flood its
     // context. Screenshots are for the dashboard; the long-job card
     // shows progress + files instead (v1).
-    return { jobId: job.id, ok: out.ok !== false, url: out.url, text: pageText, snapshot: out.snapshot || null, downloads: out.downloads || [], notes: out.notes || [], actionResults: out.actionResults || [] };
+    return { jobId: job.id, ok: out.ok !== false, url: out.url, text: pageText, snapshot: out.snapshot || null, downloads: out.downloads || [], notes: out.notes || [], actionResults: out.actionResults || [],
+      loginVerified: lvStep.verified, loginDoneContinue: lvStep.loginDoneContinue,
+      ...(lvStep.loginDoneContinue ? { hint: 'login_done_continue: login is done — immediately drive the next pending step now. Do NOT stop, do NOT report the job done.' } : {}) };
   }
 
   if (name === 'complete_long_step') {
@@ -4830,7 +5073,7 @@ function pickGeminiEntry(estTokens, exclude) {
 /* Pull the question out of "say to gemini what is a computer" —
    same stripping the browser worker used (extractGeminiQuestion). */
 function extractGeminiQuestion(message) {
-  let q = String(message || '');
+  let q = rawOrderText(message);
   q = q.replace(/^(say|ask|tell)\s+(to\s+)?(gemini|it|him|her)\s+/i, '');
   q = q.replace(/\b(gemini|gemini ai)\b/gi, '');
   q = q.replace(/^(to\s+)?gemini\s+/i, '');
@@ -5179,7 +5422,7 @@ function parseAccountFromOrder(message) {
   return '';
 }
 function parseLoginTarget(message, history) {
-  const m = String(message || '');
+  const m = rawOrderText(message);
   const account = parseAccountFromOrder(m);
   if (!/log ?in|sign ?in|ገባ|ይግቡ/i.test(m)) return null;
   const urlRe = /https?:\/\/[^\s"'<>]+|\b(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s"'<>]*)?/gi;
@@ -5221,7 +5464,7 @@ function parseLoginTarget(message, history) {
    login branch and create a durable long job with a plan; the
    background driver advances it until done/paused. */
 function parseCourseworkOrder(message, history) {
-  const m = String(message || '');
+  const m = rawOrderText(message);
   const coursework = /\b(courses?|modules?|quiz|quizzes|self[- ]?checks?|certificates?|coursework|lessons?|assessments?)\b|ኮርስ|ሞጁል|ጥያቄ|ሰርተፍኬት|ትምህርት/i.test(m);
   const action = /\b(audit|complete|finish|do|check|review|verify|continue|work through|go through)\b|ስራ|ሰራ|ጨርስ|ተመልከት|ተመልክ|ፈትሽ|አረጋግጥ|ቀጥል/i.test(m);
   const longBrowser = /\b(until (it is |it's )?finished|keep (working|going) until|long job|background job)\b|እስኪጨርስ/i.test(m);
@@ -5435,7 +5678,7 @@ async function getAgentResult(requestId) {
    email/schedule action orders keep the sequential tool loop
    (parallel long JOBS already run independently, lease per job). */
 function splitOrder(message) {
-  const raw = String(message || '').trim();
+  const raw = rawOrderText(message);
   const explicit = /\b(in parallel|parallel(ly)?|at the same time|simultaneously|multi-?agent|sub-?agents?)\b|በትይዩ|በአንድ\s*ጊዜ/i.test(raw);
   const cleaned = raw
     .replace(/\b(in parallel|parallel(ly)?|at the same time|simultaneously)\b[:,]?/gi, '')
@@ -5469,6 +5712,7 @@ function splitOrder(message) {
   return { parallel: true, explicit, subtasks };
 }
 function coordinatorEligible(message, plan) {
+  message = rawOrderText(message);
   if (!plan || !plan.parallel || plan.subtasks.length < 2) return false;
   const m = String(message || '');
   // Action orders stay sequential (dependencies, logins, sends).
@@ -5690,6 +5934,37 @@ async function runAgent(message, history, resumeCodeJob, allowLogin, requestId, 
       }
     }
     if (out && typeof out.result === 'string') out.result = sanitizeAnswer(out.result);
+    // v3.12.38 login-then-continue checkpoint/resume (see helpers).
+    try {
+      const goal = redactOrderCredentials(rawOrderText(
+        (collector && collector.rawOrder) || message));
+      const stop = out && (out.needsLogin || out.needsApproval);
+      if (stop && stop.site && goalBeyondLogin(goal)) {
+        const rec = await checkpointLoginContinuation({
+          chatId: chatId || null, site: stop.site,
+          account: stop.account || '', goal,
+          jobId: (out.longJob && out.longJob.jobId) ||
+            (collector && collector.longJob && collector.longJob.id) || null });
+        if (rec) out.loginContinuation = { checkpointed: true,
+          site: rec.site, pendingSteps: rec.pendingSteps };
+      } else if (out && (out.loginDoneContinue || (collector && collector.loginDoneContinue)) && !out.longJob &&
+                 !out.executed) {
+        const site = (out.needsLogin && out.needsLogin.site) ||
+          (parseLoginTarget(goal, history) || {}).site ||
+          (parseCourseworkOrder(goal, history) || {}).site || '';
+        if (site) {
+          const cont = await resumeLoginContinuation(
+            { site, chatId: chatId || null, goal: goalBeyondLogin(goal) ? goal : '' });
+          if (cont) {
+            out.longJob = cont.longJob;
+            out.loginContinuation = cont;
+            out.background = true;
+            out.answer = 'Logged in — continuing your original task now: ' +
+              clip(cont.goal || goal, 160);
+          }
+        }
+      }
+    } catch (e) { logErr('login-continuation', e); }
     if (out && out.longJob) {
       if (typeof out.longJob.summary === 'string') out.longJob.summary = sanitizeAnswer(out.longJob.summary);
       if (typeof out.longJob.waitingInput === 'string') out.longJob.waitingInput = sanitizeAnswer(out.longJob.waitingInput);
@@ -5712,6 +5987,22 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
   // there before its const declaration — a TDZ throw on code resume).
   const prog = (p) => { if (requestId) setAgentProgress(requestId, p); };
   const loginAccount = (collector && collector.loginAccount) || null;
+  // v3.12.38: deterministic routing parses the RAW order only —
+  // SOUL/MEMORY/facts/photo context (in `message`, for the model)
+  // must not break or hijack remember/schedule/login/coursework/
+  // gemini/splitOrder routing. Explicit in-order credentials are
+  // transient-only and redacted from every stored/logged copy.
+  const rawOrder = redactOrderCredentials(rawOrderText(
+    (collector && collector.rawOrder) || message));
+  const transientLogin = (collector && collector.transientLogin) ||
+    parseExplicitCredentials((collector && collector.rawOrder) || message);
+  if (collector) { collector.rawOrder = rawOrder; collector.transientLogin = transientLogin; }
+  const schedPerms = (collector && collector.permissions) || null;
+  const permOff = (perm) => Boolean(schedPerms && schedPerms[perm] === false);
+  const permDenied = (perm) => ({
+    answer: `Scheduled task permission denied: this task may not use ${perm}. I did not run it.`,
+    toolCalls: [], browserJob: null, needsLogin: null,
+    permissionDenied: perm });
   const turnSources = (collector && (collector.sources = collector.sources || [])) || [];
   const turnFiles = (collector && (collector.files = collector.files || [])) || [];
   // RESUME a paused code login: the dashboard re-invokes the agent
@@ -5875,9 +6166,10 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
   // model never gets to claim "closed" on words alone (live
   // 12 Dec: Doom said ብሮውሰሩ ተዘግቷል without closing anything).
   // v3.9.2 DETERMINISTIC save-memory/idea/goal: execute + verify.
-  const saveMatch = !resumeJob && String(message || '').trim().match(/^(?:remember(?: this)?(?: idea| goal)?|save (?:this )?(?:memory|idea|goal)|አስታውስ|ማስታወሻ\s*ያዝ)\s*[:\-]?\s+(.+)$/i);
+  const saveMatch = !resumeJob && rawOrder.match(/^(?:remember(?: this)?(?: idea| goal)?|save (?:this )?(?:memory|idea|goal)|አስታውስ|ማስታወሻ\s*ያዝ)\s*[:\-]?\s+(.+)$/i);
   if (saveMatch) {
-    const topic = /idea/i.test(message) ? 'idea' : /goal/i.test(message) ? 'goal' : 'general';
+    if (permOff('files')) return permDenied('files');
+    const topic = /idea/i.test(rawOrder) ? 'idea' : /goal/i.test(rawOrder) ? 'goal' : 'general';
     let out;
     try { out = await saveMemoryFact(saveMatch[1], topic); }
     catch (e) {
@@ -5885,18 +6177,20 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
         : 'Could not save that — storage error, please try again.',
         toolCalls: ['save_memory'], browserJob: null, needsLogin: null };
     }
-    const am = /[\u1200-\u137F]/.test(message);
+    const am = /[\u1200-\u137F]/.test(rawOrder);
     return { answer: out.ok ? (am ? 'ተቀምጧል — ተረጋግጧል።' : 'Saved — verified.') : 'Could not save that — please try again.', toolCalls: ['save_memory'], browserJob: null, needsLogin: null, savedMemory: out };
   }
-  if (!resumeJob && isCloseBrowserOrder(message)) {
-    const { answer, out } = await closeOrderResult(message);
+  if (!resumeJob && isCloseBrowserOrder(rawOrder)) {
+    if (permOff('browser')) return permDenied('browser');
+    const { answer, out } = await closeOrderResult(rawOrder);
     return { answer, toolCalls: ['close_browser'], browserJob: null, needsLogin: null, closedBrowser: out };
   }
-  if (!resumeJob && /gemini|ጄሚኒ|ጄሚናይ/i.test(message)) {
+  if (!resumeJob && /gemini|ጄሚኒ|ጄሚናይ/i.test(rawOrder)) {
     // Login-only command ("Gemini login አርግ"): no browser anymore.
     // The API needs no login; a saved login only means the vault has
     // one for other uses.
-    if (/log ?in|sign ?in/i.test(message)) {
+    if (/log ?in|sign ?in/i.test(rawOrder)) {
+      if (permOff('browser')) return permDenied('browser');
       prog('checking_login'); // v3.3
       const geminiLogin = await getLogin('gemini').catch(e => {
         if (isFirestoreQuotaError(e)) return 'storage_quota';
@@ -5908,22 +6202,22 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
       toolCalls.push('check_login');
       if (!geminiLogin) {
         toolCalls.push('request_login');
-        return { answer: needsLoginAnswer('gemini', message), toolCalls, browserJob: null, needsLogin: { site: 'gemini' } };
+        return { answer: needsLoginAnswer('gemini', rawOrder), toolCalls, browserJob: null, needsLogin: { site: 'gemini' } };
       }
       // The Gemini API needs no login — a saved login only means the
       // vault has one for other uses. Never claim a sign-in happened
       // when none did (honesty rule).
-      return { answer: /[\u1200-\u137F]/.test(message) ? 'Login አያስፈልግም — ለGemini ማንኛውንም ነገር ጠይቀኝ።' : 'No login needed — ask me anything for Gemini.', toolCalls, browserJob: null, needsLogin: null };
+      return { answer: /[\u1200-\u137F]/.test(rawOrder) ? 'Login አያስፈልግም — ለGemini ማንኛውንም ነገር ጠይቀኝ።' : 'No login needed — ask me anything for Gemini.', toolCalls, browserJob: null, needsLogin: null };
     }
     // Ask Gemini — direct API call, no login, no browser.
-    const question = extractGeminiQuestion(message);
+    const question = extractGeminiQuestion(rawOrder);
     if (!question) {
-      return { answer: /[\u1200-\u137F]/.test(message) ? 'Gemini ምን ልጠይቅ?' : 'What should I ask Gemini?', toolCalls, browserJob: null, needsLogin: null };
+      return { answer: /[\u1200-\u137F]/.test(rawOrder) ? 'Gemini ምን ልጠይቅ?' : 'What should I ask Gemini?', toolCalls, browserJob: null, needsLogin: null };
     }
     prog('thinking'); // v3.3: asking Gemini directly
     const reply = await askGeminiApi(question);
     if (!reply) {
-      return { answer: geminiBusyAnswer(message), toolCalls, browserJob: null, needsLogin: null };
+      return { answer: geminiBusyAnswer(rawOrder), toolCalls, browserJob: null, needsLogin: null };
     }
     return { answer: shortGeminiReply(reply), toolCalls, browserJob: null, needsLogin: null };
   }
@@ -5940,9 +6234,10 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
   // job in code — never ephemeral open_browser, never a premature
   // "started/done" claim without a jobId in job-list.
   if (!resumeJob && !directMode) {
-    const cw = parseCourseworkOrder(message, hist);
+    const cw = parseCourseworkOrder(rawOrder, hist);
     if (cw) {
-      const am = /[ሀ-፿]/.test(message);
+      if (permOff('browser')) return permDenied('browser');
+      const am = /[ሀ-፿]/.test(rawOrder);
       prog('checking_login');
       if (!cw.account) cw.account = selectedAccountForSite(loginAccount, cw.site);
       let gated;
@@ -5955,14 +6250,17 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
       }
       toolCalls.push('check_login');
       if (gated.needsApproval) {
-        return { answer: needsApprovalAnswer(cw.site, message), toolCalls, browserJob: null, needsLogin: null,
+        return { answer: needsApprovalAnswer(cw.site, rawOrder), toolCalls, browserJob: null, needsLogin: null,
           needsApproval: { site: normSite(cw.site), account: cw.account || (gated.pendingAccount && gated.pendingAccount.email) || '' } };
       }
       if (!gated.login) {
+        // Explicit in-order credentials are never stored in a
+        // durable job: keep the card; the checkpointed goal
+        // resumes automatically after vault-login (v3.12.38).
         // Account named but not saved: card adds THAT account;
         // other accounts and their running jobs are untouched.
         toolCalls.push('request_login');
-        return { answer: needsLoginAnswer(cw.site, message), toolCalls, browserJob: null,
+        return { answer: needsLoginAnswer(cw.site, rawOrder), toolCalls, browserJob: null,
           needsLogin: { site: normSite(cw.site), ...(cw.account ? { account: cw.account } : {}) } };
       }
       const account = gated.login.email || cw.account || '';
@@ -5971,7 +6269,7 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
         title: (cw.site === 'digitalamhara' ? 'Digital Amhara — full audit all 3 courses' : 'Coursework audit — ' + cw.site) +
           (account ? ' — ' + account : ''),
         site: cw.site, account, accountLabel: account, vaultId: gated.login.id || null, url: cw.url, plan,
-        chatId: chatId || null, originalOrder: message
+        chatId: chatId || null, originalOrder: rawOrder
       });
       toolCalls.push('start_long_job');
       if (collector) collector.longJob = job;
@@ -5990,45 +6288,49 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
   // ንካ/ሙላ/...) executes in code BEFORE the model loop — the model
   // call ate the turn budget, so the lane timed out and only the
   // page opened (live proof 20 Dec). Full 52s budget to the lane.
-  if (!resumeJob && !directMode && isBrowserActionInstruction(message) &&
-      !/log ?in|sign ?in|ገባ|ግባ/i.test(message)) {
-    const urlM = String(message).match(/https?:\/\/[^\s"')]+/i);
+  if (!resumeJob && !directMode && isBrowserActionInstruction(rawOrder) &&
+      !/log ?in|sign ?in|ገባ|ግባ/i.test(rawOrder)) {
+    if (permOff('browser')) return permDenied('browser');
+    const urlM = String(rawOrder).match(/https?:\/\/[^\s"')]+/i);
     let aUrl = urlM ? urlM[0].replace(/[.,;]+$/, '') : '';
     let aSite = null;
-    if (!aUrl && /github/i.test(message)) { aUrl = 'https://github.com/'; aSite = 'github'; }
-    else if (!aUrl && /linkedin/i.test(message)) { aUrl = 'https://www.linkedin.com/'; aSite = 'linkedin'; }
-    else if (!aUrl && /digital\s*amhara|digitalamhara/i.test(message)) { aUrl = 'https://digitalamhara.et/dl/'; aSite = 'digitalamhara'; }
+    if (!aUrl && /github/i.test(rawOrder)) { aUrl = 'https://github.com/'; aSite = 'github'; }
+    else if (!aUrl && /linkedin/i.test(rawOrder)) { aUrl = 'https://www.linkedin.com/'; aSite = 'linkedin'; }
+    else if (!aUrl && /digital\s*amhara|digitalamhara/i.test(rawOrder)) { aUrl = 'https://digitalamhara.et/dl/'; aSite = 'digitalamhara'; }
     if (aUrl && !isPrivateUrl(aUrl)) {
-      const am = /[\u1200-\u137F]/.test(message);
-      const actx = { history: hist, deadline, browserJob: null, allowLogin, loginAccount, progress: prog, order: message, chatId: chatId || null };
+      const am = /[\u1200-\u137F]/.test(rawOrder);
+      const actx = { history: hist, deadline, browserJob: null, allowLogin, loginAccount, progress: prog, order: rawOrder, chatId: chatId || null, transientLogin, permissions: schedPerms };
       toolCalls.push('open_browser');
       prog('opening_browser');
       const aresult = await agentToolCall('open_browser',
-        { instruction: message, url: aUrl, ...(aSite ? { loginSite: aSite } : {}) }, actx)
+        { instruction: rawOrder, url: aUrl, ...(aSite ? { loginSite: aSite } : {}) }, actx)
         .catch(e => ({ error: 'browser_failed', detail: clip(e.message || 'browser error', 160) }));
       if (actx.browserJob) browserJob = actx.browserJob;
       if (actx.needsLogin || (aresult && aresult.needsLogin))
-        return { answer: needsLoginAnswer(aSite || aUrl, message), toolCalls, browserJob,
+        return { answer: needsLoginAnswer(aSite || aUrl, rawOrder), toolCalls, browserJob,
           needsLogin: actx.needsLogin || aresult.needsLogin };
       if (actx.needsApproval || (aresult && aresult.needsApproval))
-        return { answer: needsApprovalAnswer(aSite || aUrl, message), toolCalls, browserJob, needsLogin: null,
+        return { answer: needsApprovalAnswer(aSite || aUrl, rawOrder), toolCalls, browserJob, needsLogin: null,
           needsApproval: actx.needsApproval || aresult.needsApproval };
       if (aresult && aresult.executed) {
         const txt = clip(String(aresult.result || ''), 900);
         return { answer: (am ? 'ሠርቻለሁ ወንድሜ ✅ ' : 'Done ✅ ') + (aresult.url || aUrl) +
-          (txt ? '\n' + txt : ''), toolCalls, browserJob, needsLogin: null };
+          (txt ? '\n' + txt : ''), toolCalls, browserJob, needsLogin: null,
+          executed: true, loginDoneContinue: Boolean(aresult.loginDoneContinue) };
       }
       return { answer: am
         ? 'ገጹን ከፍቻለሁ ግን ትእዛዙን መፈጸም አልተሳካም — እንደገና ሞክር ወይም በዝርዝር ንገረኝ።'
         : 'I opened the page but could not execute that action — try again or tell me the exact click/fill.',
-        toolCalls, browserJob, needsLogin: null };
+        toolCalls, browserJob, needsLogin: null,
+        loginDoneContinue: Boolean(aresult && aresult.loginDoneContinue) };
     }
   }
-  const loginTarget = resumeJob ? null : parseLoginTarget(message, hist);
+  const loginTarget = resumeJob ? null : parseLoginTarget(rawOrder, hist);
   if (loginTarget) {
+    if (permOff('browser')) return permDenied('browser');
     const { site, url } = loginTarget;
     const account = loginTarget.account || selectedAccountForSite(loginAccount, site);
-    const am = /[\u1200-\u137F]/.test(message);
+    const am = /[\u1200-\u137F]/.test(rawOrder);
     prog('checking_login'); // v3.3
     let gatedLogin;
     try { gatedLogin = await getLoginGated(site, allowLogin, account || null); }
@@ -6038,29 +6340,41 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
     }
     toolCalls.push('check_login');
     if (gatedLogin.needsApproval) {
-      return { answer: needsApprovalAnswer(site, message), toolCalls, browserJob: null, needsLogin: null,
+      return { answer: needsApprovalAnswer(site, rawOrder), toolCalls, browserJob: null, needsLogin: null,
         needsApproval: { site: normSite(site), account: account || (gatedLogin.pendingAccount && gatedLogin.pendingAccount.email) || '' } };
     }
-    const savedLogin = gatedLogin.login;
+    const savedLogin = gatedLogin.login ||
+      (transientLogin && transientLogin.email && transientLogin.password
+        ? { email: transientLogin.email, password: transientLogin.password, source: 'explicit' }
+        : null);
     if (!savedLogin) {
       toolCalls.push('request_login');
-      return { answer: needsLoginAnswer(site, message), toolCalls, browserJob: null,
+      return { answer: needsLoginAnswer(site, rawOrder), toolCalls, browserJob: null,
         needsLogin: { site: normSite(site), ...(account ? { account } : {}) } };
     }
-    const lctx = { history: hist, deadline, browserJob: null, allowLogin, loginAccount, progress: prog, order: message };
+    const lctx = { history: hist, deadline, browserJob: null, allowLogin, loginAccount, progress: prog, order: rawOrder, chatId: chatId || null, transientLogin, permissions: schedPerms };
     toolCalls.push('open_browser');
     prog('signing_in'); // v3.3
-    let lresult = await agentToolCall('open_browser', { instruction: message, url, loginSite: site, account: savedLogin.email || account }, lctx);
+    let lresult = await agentToolCall('open_browser', { instruction: rawOrder, url, loginSite: site, account: savedLogin.email || account }, lctx);
     if (lctx.browserJob) browserJob = lctx.browserJob;
     if (lctx.needsLogin || (lresult && lresult.needsLogin)) {
-      return { answer: needsLoginAnswer(site, message), toolCalls, browserJob,
+      return { answer: needsLoginAnswer(site, rawOrder), toolCalls, browserJob,
         needsLogin: { site: normSite(site), ...(account ? { account } : {}) } };
     }
     if (!lresult || lresult.error) {
       if (lresult && lresult.error === 'browser_busy') {
         return { answer: am ? 'Browser ሌላ ስራ ላይ ነው — ትንሽ ቆይተህ ሞክር።' : 'The browser is busy — try again in a moment.', toolCalls, browserJob, needsLogin: null };
       }
-      return { answer: agentFailAnswer(message), toolCalls, browserJob, needsLogin: null };
+      return { answer: agentFailAnswer(rawOrder), toolCalls, browserJob, needsLogin: null };
+    }
+    // v3.12.38: login+action order executed by lane/step fallback
+    // (login supplied to it) — the pending action already ran.
+    if (lresult && lresult.executed) {
+      return { answer: (am ? 'ሠርቻለሁ ወንድሜ ✅ ' : 'Done ✅ ') +
+          clip(String(lresult.result || lresult.url || url), 900),
+        toolCalls, browserJob, needsLogin: null, executed: true,
+        loginVerified: Boolean(lresult.loginVerified),
+        loginDoneContinue: Boolean(lresult.loginDoneContinue) };
     }
     // GENERIC code login: the worker paused on a verification-code
     // screen (any site, not just Vercel). Fetch the code from Gmail,
@@ -6098,10 +6412,12 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
     // happened. The worker steps "Signed in" on success (Google and
     // generic tryLogin alike); anything else means no sign-in.
     const steps = Array.isArray(lresult.steps) ? lresult.steps : [];
-    const signedIn = steps.some(s => String(s || '').trim() === 'Signed in');
+    // v3.12.38: LOGIN_VERIFIED = two signals (verdict + page).
+    const lvLogin = loginVerifiedSignals(lresult);
+    const signedIn = lvLogin.verified;
     const resultText = typeof lresult.result === 'string' ? lresult.result : '';
     if (resultText.startsWith('⚠️')) {
-      return { answer: loginFailAnswer(resultText, site, message), toolCalls, browserJob, needsLogin: null };
+      return { answer: loginFailAnswer(resultText, site, rawOrder), toolCalls, browserJob, needsLogin: null };
     }
     if (!signedIn) {
       // A code was waited for but the sign-in never completed — the
@@ -6109,7 +6425,13 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
       if (steps.some(s => String(s || '').includes('Waiting for verification code'))) {
         return { answer: am ? `Login አልተሳካም — ${site} code አልተቀበለም። እንደገና ሞክር።` : `Login failed — ${site} did not accept the code. Try again.`, toolCalls, browserJob, needsLogin: null };
       }
-      return { answer: am ? `Login አልተሳካም — ${site} ላይ sign-in form አልተገኘም።` : `Login didn't work — no sign-in form found on ${site}.`, toolCalls, browserJob, needsLogin: null };
+      if (lresult.status === 'running') {
+        return { answer: am ? `Login እየሞከርኩ ነው ወንድሜ — ${site} ገጹን ከፍቻለሁ፣ browser card ላይ ተመልከተው።` : `Still signing in — ${site} is open, watch the browser card.`, toolCalls, browserJob, needsLogin: null };
+      }
+      if (/sign-in form not found|no sign-in form/i.test(resultText + ' ' + steps.join(' '))) {
+        return { answer: am ? `Login አልተሳካም — ${site} ላይ sign-in form አልተገኘም።` : `Login didn't work — no sign-in form found on ${site}.`, toolCalls, browserJob, needsLogin: null };
+      }
+      return { answer: am ? `Login አልተጠናቀቀም ወንድሜ — ${site} ላይ እንደገና ሞክር።` : `Login didn't complete on ${site} — try again.`, toolCalls, browserJob, needsLogin: null };
     }
     // Code-login verification: a "Signed in" step after a code is
     // not enough on its own — the result must show the site past its
@@ -6123,10 +6445,29 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
       }
     }
     if (resultText) lastBrowserResult = resultText;
+    // v3.12.38 login-then-continue: a verified login (or worker
+    // login_done_continue) with pending work beyond the login
+    // immediately drives the next step as a durable job — never
+    // stop/report done at the login.
+    if ((lvLogin.loginDoneContinue || signedIn) && goalBeyondLogin(rawOrder)) {
+      await checkpointLoginContinuation({ chatId: chatId || null, site,
+        account: savedLogin.email || account || '', goal: rawOrder });
+      const cont = await resumeLoginContinuation({ site,
+        account: savedLogin.email || account || '',
+        chatId: chatId || null, goal: rawOrder });
+      if (cont) {
+        if (collector) collector.longJob = { id: cont.jobId };
+        return { answer: am
+            ? `ገብተሃል — ቀጣዩን ስራ እቀጥላለሁ: ${clip(rawOrder, 160)}`
+            : `Logged in — continuing your original task now: ${clip(rawOrder, 160)}`,
+          toolCalls, browserJob, needsLogin: null, longJob: cont.longJob,
+          background: true, loginDoneContinue: true, loginContinuation: cont };
+      }
+    }
     // Signed in — one final no-tools summary of what the browser
     // found after login (1–3 short lines), like a normal tool round.
     const lCallId = 'call_login_' + Date.now().toString(36);
-    messages.push({ role: 'assistant', content: '', tool_calls: [{ id: lCallId, type: 'function', function: { name: 'open_browser', arguments: JSON.stringify({ instruction: message, url, loginSite: site, account: savedLogin.email || account }) } }] });
+    messages.push({ role: 'assistant', content: '', tool_calls: [{ id: lCallId, type: 'function', function: { name: 'open_browser', arguments: JSON.stringify({ instruction: rawOrder, url, loginSite: site, account: savedLogin.email || account }) } }] });
     messages.push({ role: 'tool', tool_call_id: lCallId, content: JSON.stringify(lresult) });
     prog('writing_reply'); // v3.3: summarising what the browser found
     const lfinal = await callAgentWithFallback(messages, null, 10000, deadline);
@@ -6140,8 +6481,9 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
   // 6:30 check X", "every 2 hours ...", Amharic equivalents):
   // register server-side in code, confirm with the real next run.
   if (!resumeJob) {
-    const schedOrder = parseScheduleOrder(message);
+    const schedOrder = parseScheduleOrder(rawOrder);
     if (schedOrder) {
+      if (schedPerms) return permDenied('schedule');
       const made = createScheduleItem({ ...schedOrder, chatId: chatId || null });
       if (made.ok) {
         prog('thinking');
@@ -6156,7 +6498,7 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
         }
         await ensureScheduleDrive().catch(() => {});
         const pub = schedulePublic(made.item, true);
-        const am = /[ሀ-፿]/.test(message);
+        const am = /[ሀ-፿]/.test(rawOrder);
         return {
           answer: am
             ? `ተቀምጧል ወንድሜ — "${pub.title}" (${pub.recurrence})፣ ቀጣይ: ${pub.nextRunLabel}።`
@@ -6173,15 +6515,15 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
   // merged + verified against the original order. Action orders
   // and long-job resumes keep the sequential loop below.
   if (!resumeJob) {
-    const plan = splitOrder(message);
-    if (coordinatorEligible(message, plan)) {
+    const plan = splitOrder(rawOrder);
+    if (!permOff('search') && coordinatorEligible(rawOrder, plan)) {
       prog('thinking');
       const coordId = 'coord_' + Date.now().toString(36);
-      const out = await runCoordinator(message, plan.subtasks, {
+      const out = await runCoordinator(rawOrder, plan.subtasks, {
         deadline,
         sources: turnSources,
         onUpdate: (publicStates) => {
-          saveCoordinatorCheckpoint(publicStates, { id: coordId, order: clip(message, 300), chatId: chatId || null });
+          saveCoordinatorCheckpoint(publicStates, { id: coordId, order: clip(rawOrder, 300), chatId: chatId || null });
           if (collector) collector.subAgents = publicStates;
         }
       }).catch(e => { logErr('coordinator', e); return null; });
@@ -6202,12 +6544,12 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
   // then VERIFIES it before answering. Action orders (browser /
   // login / email / schedule / file / code) skip this — they act.
   {
-    const route = routeTask(message);
-    const actionOrder = /open|browser|log ?in|sign ?in|email|send|schedule|remind|download|upload|make (a |the )?file|create (a |the )?(pdf|file)|run (this )?code|ክፈት|ገባ|ላክ|ዝጋ|ፋይል\s*(ፍጠር|ስራ)/i.test(message);
+    const route = routeTask(rawOrder);
+    const actionOrder = /open|browser|log ?in|sign ?in|email|send|schedule|remind|download|upload|make (a |the )?file|create (a |the )?(pdf|file)|run (this )?code|ክፈት|ገባ|ላክ|ዝጋ|ፋይል\s*(ፍጠር|ስራ)/i.test(rawOrder);
     if (!resumeJob && route.councilDraft && !actionOrder && Date.now() < start + 8000) {
       prog('thinking');
       try {
-        const draft = await runCouncil(message, hist, { deadline: deadline - 16000 });
+        const draft = await runCouncil(rawOrder, hist, { deadline: deadline - 16000 });
         const draftText = clip(sanitizeAnswer(String(draft.finalAnswer || '')), 3500);
         if (draftText && !/^⚠️/.test(draftText)) {
           toolCalls.push('ask_council');
@@ -6267,7 +6609,7 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
       await Promise.all(safeIdx.map(async (i) => {
         const tc = calls[i];
         let a = {}; try { a = JSON.parse((tc.function && tc.function.arguments) || '{}'); } catch (_e) {}
-        const c = { history: hist, deadline, browserJob, allowLogin, loginAccount, progress: prog, longJob: resumeJob, direct: !!directMode, directLogin: directLogin || null, chatId: chatId || null, sources: turnSources, files: turnFiles, order: message, permissions: (collector && collector.permissions) || null };
+        const c = { history: hist, deadline, browserJob, allowLogin, loginAccount, progress: prog, longJob: resumeJob, direct: !!directMode, directLogin: directLogin || null, chatId: chatId || null, sources: turnSources, files: turnFiles, order: rawOrder, transientLogin, permissions: schedPerms };
         try { precomputed.set(i, await agentToolCall(tc.function.name, a, c)); }
         catch (e) { precomputed.set(i, { error: 'tool_failed', detail: clip(e.message || 'tool error', 160) }); }
       }));
@@ -6279,7 +6621,7 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
       try { fnArgs = JSON.parse((tc.function && tc.function.arguments) || '{}'); } catch (_e) {}
       const toolName = (tc.function && tc.function.name) || '';
       toolCalls.push(toolName);
-      const ctx = { history: hist, deadline, browserJob, allowLogin, loginAccount, progress: prog, longJob: resumeJob, direct: !!directMode, directLogin: directLogin || null, chatId: chatId || null, sources: turnSources, files: turnFiles, order: message, permissions: (collector && collector.permissions) || null };
+      const ctx = { history: hist, deadline, browserJob, allowLogin, loginAccount, progress: prog, longJob: resumeJob, direct: !!directMode, directLogin: directLogin || null, chatId: chatId || null, sources: turnSources, files: turnFiles, order: rawOrder, transientLogin, permissions: schedPerms };
       // A complete/finish batched AFTER browser_step in the same
       // round cannot use that step's snapshot as evidence (the model
       // wrote it before seeing the page) — defer it to the next turn.
@@ -6312,6 +6654,10 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
       }
       if (result && Array.isArray(result.steps) && result.steps.some(s => String(s || '').trim() === 'Signed in')) {
         browserSignedIn = true;
+      }
+      if (result && (result.loginVerified || result.loginDoneContinue)) {
+        browserSignedIn = true;
+        if (collector && result.loginDoneContinue) collector.loginDoneContinue = true;
       }
       if (result && !result.error && result.jobId &&
           (toolName === 'start_long_job' || toolName === 'open_browser')) jobClaimProof.started = true;
@@ -6571,7 +6917,8 @@ function agentLanesHealth() {
    Fill VALUES are deliberately excluded — they can be passwords
    or quiz answers and must never ride into a lane prompt/log. */
 function agentLaneRawTask(opts) {
-  if (opts && typeof opts.task === 'string' && opts.task.trim()) return clip(opts.task.trim(), 2000);
+  if (opts && typeof opts.task === 'string' && opts.task.trim())
+    return clip(redactOrderCredentials(opts.task.trim()), 2000);
   const acts = (opts && Array.isArray(opts.actions)) ? opts.actions : [];
   const parts = acts.filter(a => a && a.type).map(a => {
     const label = a.text || a.label || a.url || a.key || '';
@@ -6858,7 +7205,19 @@ async function browserWorkerStep(url, opts) {
   }
   let r;
   try {
-    r = await railwayBrowserStep(url, opts);
+    // v3.12.38: browser_busy/agent_busy queues with backoff inside
+    // the step budget instead of failing the step at once.
+    for (let attempt = 0; ; attempt++) {
+      try { r = await railwayBrowserStep(url, opts); break; }
+      catch (e) {
+        const busy = busyCodeOf(e) || (e && e.status === 429 ? 'browser_busy' : '');
+        const elapsed = Date.now() - startedAt;
+        if (!busy || opts.busyRetry === false || attempt >= 2 ||
+            elapsed > AGENT_LANE_STEP_BUDGET_MS - 12000) throw e;
+        reasons.push(busy + ' — queued, retry ' + (attempt + 1));
+        await sleepMs([2000, 4000][attempt] || 4000);
+      }
+    }
   } catch (e) {
     // v3.12.34: railway threw a login/form failure — agent lanes
     // get one try each before the original error propagates.
@@ -7268,7 +7627,7 @@ async function createLongJob(data) {
     vaultId: data.vaultId ? String(data.vaultId).slice(0, 120) : null,
     url: String(data.url || '').trim().slice(0, 500),
     status: 'running',
-    plan: (Array.isArray(data.plan) ? data.plan : []).map(s => String(s).slice(0, 160)).slice(0, 200),
+    plan: (Array.isArray(data.plan) ? data.plan : []).map(s => redactOrderCredentials(String(s)).slice(0, 160)).slice(0, 200),
     currentStep: 0,
     totalSteps: (Array.isArray(data.plan) ? data.plan.length : 0),
     log: [],
@@ -7276,7 +7635,7 @@ async function createLongJob(data) {
     summary: '',
     waitingInput: '',
     // v3.11.0 endurance fields (checkpoint stamped below).
-    originalOrder: extractOriginalOrder(data.originalOrder || data.order || data.title || ''),
+    originalOrder: redactOrderCredentials(extractOriginalOrder(data.originalOrder || data.order || data.title || '')),
     startedAt: Date.now(),
     lastHeartbeatAt: Date.now(),
     elapsedMs: 0,
@@ -7566,8 +7925,8 @@ const DOOM_CHAT_MAX_CHARS = 2000;
 // mirror entry — never the answer, never the client's copy).
 async function recordChatTurn(chatId, title, userMessage, assistantAnswer) {
   const id = String(chatId || '').trim().slice(0, 80);
-  if (!id) return null;
-  const u = clip(String(userMessage || ''), DOOM_CHAT_MAX_CHARS);
+  if (!id || isReservedChatId(id)) return null; // v3.12.38 denylist
+  const u = clip(redactOrderCredentials(String(userMessage || '')), DOOM_CHAT_MAX_CHARS);
   const a = clip(sanitizeAnswer(String(assistantAnswer || '')), DOOM_CHAT_MAX_CHARS);
   if (!u && !a) return null;
   try {
@@ -7595,7 +7954,7 @@ async function recordChatTurn(chatId, title, userMessage, assistantAnswer) {
 // that makes the server the source of truth after the rule lands).
 async function loadChatHistory(chatId) {
   const id = String(chatId || '').trim().slice(0, 80);
-  if (!id) return [];
+  if (!id || isReservedChatId(id)) return []; // v3.12.38 denylist
   try {
     const doc = await fsGet(`doom_chats/${encodeURIComponent(id)}`);
     if (!doc || !Array.isArray(doc.messages)) return [];
@@ -7604,6 +7963,175 @@ async function loadChatHistory(chatId) {
       content: clip(String(m.content || ''), 1500)
     }));
   } catch (_e) { return []; }
+}
+
+
+/* ── v3.12.38 LOGIN-THEN-CONTINUE ──────────────────────────────
+   A login card / Ask-first approval must never swallow the
+   original task. When a turn stops on needsLogin/needsApproval,
+   the goal + pending steps are checkpointed (chat doc field
+   pendingLogin + in-memory map; job doc when a job exists).
+   After vault-login/vault-save success — or a worker
+   login_done_continue — the original task AUTOMATICALLY resumes
+   as a durable long job driven in the background; the login
+   itself is never reported as the finished task. */
+function goalBeyondLogin(goal) {
+  const g = redactOrderCredentials(rawOrderText(goal));
+  if (!g) return '';
+  if (parseCourseworkOrder(g, [])) return g;
+  const parts = g.split(/\s*(?:,|;|\band then\b|\bthen\b|\band\b)\s*/i)
+    .map(x => x.trim()).filter(Boolean);
+  const rest = parts.filter(part =>
+    !/^(please\s+)?(log ?in|sign ?in|open|go to|visit)\b/i.test(part) ||
+    isBrowserActionInstruction(part.replace(/^(please\s+)?(log ?in|sign ?in)\b[^,;]*/i, '')));
+  const joined = rest.join(', ').trim();
+  if (joined && (isBrowserActionInstruction(g) || joined.length >= 12)) return g;
+  return '';
+}
+function continuationPendingSteps(goal, site) {
+  const g = redactOrderCredentials(rawOrderText(goal));
+  const cw = parseCourseworkOrder(g, []);
+  if (cw) return courseworkPlan(cw.site || site);
+  const acts = parseStepActionsFromInstruction(g);
+  if (acts.length) {
+    return acts.map(a => a.type === 'click-text' ? 'Click ' + a.text
+      : a.type === 'fill' ? 'Fill ' + a.label
+      : a.type === 'type' ? 'Type into ' + a.label
+      : a.type === 'select' ? 'Select ' + a.text + ' in ' + a.label
+      : a.type === 'choose' ? 'Choose ' + a.text
+      : a.type === 'submit' ? 'Submit the form'
+      : a.type === 'scroll' ? 'Scroll ' + (a.direction || 'down')
+      : g).concat(['Report the result with evidence from the page']);
+  }
+  return [g, 'Report the result with evidence from the page'];
+}
+function pendingLoginMap() {
+  if (!globalThis.__doomPendingLogin) globalThis.__doomPendingLogin = new Map();
+  return globalThis.__doomPendingLogin;
+}
+async function checkpointLoginContinuation(o) {
+  const goal = redactOrderCredentials(rawOrderText((o && o.goal) || ''));
+  const site = normSite((o && o.site) || '');
+  if (!goal || !site || !goalBeyondLogin(goal)) return null;
+  const rec = {
+    site, account: String((o && o.account) || '').trim().slice(0, 120),
+    goal: goal.slice(0, 2000),
+    pendingSteps: continuationPendingSteps(goal, site).slice(0, 20),
+    chatId: o && o.chatId && !isReservedChatId(o.chatId)
+      ? String(o.chatId).slice(0, 80) : null,
+    jobId: (o && o.jobId) ? String(o.jobId).slice(0, 80) : null,
+    createdAt: Date.now(), expiresAt: Date.now() + 24 * 60 * 60 * 1000
+  };
+  pendingLoginMap().set((rec.chatId || 'any') + '|' + site, rec);
+  if (rec.chatId) {
+    await fsPatch(`doom_chats/${encodeURIComponent(rec.chatId)}`,
+      { pendingLogin: rec, updatedAt: Date.now() }).catch(() => {});
+  }
+  if (rec.jobId) {
+    try {
+      const job = await getLongJob(rec.jobId);
+      if (job) {
+        job.pendingLogin = rec;
+        job.checkpointGoal = rec.goal;
+        job.pendingSteps = rec.pendingSteps;
+        await saveLongJob(job, 'login checkpoint — original task pending');
+      }
+    } catch (_e) { /* chat/map checkpoint still holds */ }
+  }
+  return rec;
+}
+async function loadLoginContinuation(o) {
+  const site = normSite((o && o.site) || '');
+  const account = String((o && o.account) || '').trim();
+  const chatId = o && o.chatId && !isReservedChatId(o.chatId)
+    ? String(o.chatId).slice(0, 80) : null;
+  const fresh = (rec) => rec && rec.goal && Number(rec.expiresAt || 0) > Date.now() &&
+    (!site || normSite(rec.site) === site) &&
+    (!account || !rec.account || accountMatchesEmail(account, rec.account) ||
+     String(rec.account).toLowerCase() === account.toLowerCase());
+  for (const rec of pendingLoginMap().values()) if (fresh(rec)) return rec;
+  if (chatId) {
+    const doc = await fsGet(`doom_chats/${encodeURIComponent(chatId)}`).catch(() => null);
+    if (doc && fresh(doc.pendingLogin)) return doc.pendingLogin;
+  }
+  // Card may not send chatId (frontend hold): scan recent chats.
+  try {
+    const docs = await fsList('doom_chats', { pageSize: 100 });
+    const hits = docs.filter(d => !isReservedChatId(d.id) && fresh(d.data.pendingLogin))
+      .sort((a, b) => Number(b.data.pendingLogin.createdAt || 0) -
+        Number(a.data.pendingLogin.createdAt || 0));
+    if (hits.length) return { ...hits[0].data.pendingLogin, chatId: hits[0].id };
+  } catch (_e) { /* in-memory/chat checkpoint only */ }
+  return null;
+}
+async function clearLoginContinuation(rec) {
+  if (!rec) return;
+  pendingLoginMap().delete((rec.chatId || 'any') + '|' + normSite(rec.site));
+  if (rec.chatId && !isReservedChatId(rec.chatId)) {
+    await fsPatch(`doom_chats/${encodeURIComponent(rec.chatId)}`,
+      { pendingLogin: null, updatedAt: Date.now() }).catch(() => {});
+  }
+}
+async function resumeLoginContinuation(o) {
+  const site = normSite((o && o.site) || '');
+  const account = String((o && o.account) || '').trim();
+  let rec = await loadLoginContinuation(o || {});
+  const givenGoal = redactOrderCredentials(rawOrderText((o && o.goal) || ''));
+  if (!rec && givenGoal && goalBeyondLogin(givenGoal)) {
+    rec = await checkpointLoginContinuation({
+      chatId: o && o.chatId, site, account, goal: givenGoal });
+  }
+  if (!rec) return null;
+  // Existing job checkpointed for this goal: drive it, no duplicate.
+  if (rec.jobId) {
+    const job = await getLongJob(rec.jobId).catch(() => null);
+    if (job && ['running', 'paused', 'waiting_input'].includes(job.status)) {
+      if (job.status !== 'running') {
+        job.status = 'running'; job.waitingInput = ''; job.waitingReason = '';
+        job.nextRetryAt = 0; await saveLongJob(job, 'login done — resuming original task').catch(() => {});
+      }
+      await ensureBackgroundDrive(job).catch(() => {});
+      await clearLoginContinuation(rec);
+      return { resumed: true, jobId: job.id, longJob: longJobPublic(job),
+        goal: rec.goal, pendingSteps: rec.pendingSteps };
+    }
+  }
+  // Dedupe a double card-submit: same goal+site already running.
+  try {
+    const docs = await fsList('doom_jobs', { pageSize: 50 });
+    const dupe = docs.map(d => ({ id: d.id, ...d.data })).find(j =>
+      j.status === 'running' && normSite(j.site) === normSite(rec.site) &&
+      String(j.originalOrder || '') === rec.goal);
+    if (dupe) {
+      await ensureBackgroundDrive(dupe).catch(() => {});
+      await clearLoginContinuation(rec);
+      return { resumed: true, deduped: true, jobId: dupe.id,
+        longJob: longJobPublic(dupe), goal: rec.goal, pendingSteps: rec.pendingSteps };
+    }
+  } catch (_e) { /* create below */ }
+  const cw = parseCourseworkOrder(rec.goal, []);
+  const url = (cw && cw.url) || knownLoginUrl(rec.site) ||
+    ('https://' + (LOGIN_SITE_HOSTS[rec.site] || rec.site) + '/');
+  const job = await createLongJob({
+    title: clip('Continue: ' + rec.goal, 120), site: rec.site,
+    account: account || rec.account || '',
+    accountLabel: account || rec.account || '',
+    url, plan: rec.pendingSteps && rec.pendingSteps.length
+      ? rec.pendingSteps : continuationPendingSteps(rec.goal, rec.site),
+    chatId: rec.chatId || (o && o.chatId) || null,
+    originalOrder: rec.goal
+  });
+  job.pendingLogin = null;
+  job.checkpointGoal = rec.goal;
+  job.pendingSteps = job.plan.slice();
+  job.log = Array.isArray(job.log) ? job.log : [];
+  job.log.push({ t: Date.now(),
+    text: 'Login done — original task resumed automatically (login_done_continue)' });
+  await saveLongJob(job, 'login done — resuming original task').catch(() => {});
+  await ensureBackgroundDrive(job).catch(() => {});
+  await clearLoginContinuation(rec);
+  return { resumed: true, jobId: job.id, longJob: longJobPublic(job),
+    goal: rec.goal, pendingSteps: rec.pendingSteps };
 }
 
 // Durable browser-task registry: the worker holds live state in
@@ -7761,8 +8289,9 @@ function liveConnectorStatus() {
       : { status: 'unconfigured', detail: 'FCM not configured — push sends are honest no-ops.', setup: 'Firebase console → add Android app com.anani.doom → google-services.json into the app build; Service accounts → generate key → FCM_SERVICE_ACCOUNT env in Vercel Production → redeploy.' }
   };
 }
-function recordConnectors() {
+async function recordConnectors() {
   const now = Date.now();
+  await gmailConfiguredAsync().catch(() => false); // prime stored-token cache
   const live = liveConnectorStatus();
   for (const def of CONNECTOR_DEFS) {
     const cur = live[def.id];
@@ -7828,6 +8357,7 @@ async function telegramHealthCheck(force) {
   return value;
 }
 async function listConnectors() {
+  await gmailConfiguredAsync().catch(() => false); // prime stored-token cache
   const live = liveConnectorStatus();
   // v3.10.0: real Gmail token health (cached 5 min) — an expired
   // refresh token shows as error with the exact fix, not "ok".
@@ -8246,7 +8776,7 @@ function applyScheduleEdit(item, patch, now) {
    "every 2 hours check Y", "በየቀኑ 6:30 ...", "በየ2 ሰዓት ...".
    Returns createScheduleItem input or null (model handles rest). */
 function parseScheduleOrder(message, now) {
-  const m = String(message || '').trim();
+  const m = rawOrderText(message);
   if (!m || m.length > 600) return null;
   if (/\?\s*$/.test(m) && /^(what|when|list|show|ምን|መቼ)/i.test(m)) return null;
   const t = Number(now) || Date.now();
@@ -8336,7 +8866,7 @@ async function closeActiveBrowser() {
   return { ok: stillActive === 0, closed, closedCount: closed.length, noneOpen: closed.length === 0, verified: stillActive === 0, stillActive };
 }
 function isCloseBrowserOrder(message) {
-  const m = String(message || '').trim();
+  const m = rawOrderText(message);
   if (!m || m.length > 80) return false;
   return /(close|stop|shut)\s+(the\s+)?(browser|work|job|task)|browser\s+(close|stop)|ብሮውሰር.*ዝጋ|ዝጋ.*ብሮውሰር|ብሮውሰሩን\s*ዝጋ|ዝጋው|ስራውን\s*አቁም|^(stop|አቁም|ቁም|በቃ\s*አቁም|close it|ዝጋ)[.!።\s]*$/i.test(m);
 }
@@ -8585,7 +9115,7 @@ async function autoExtractMemory(message) {
 const GOOGLE_SCOPE_FIX = 'Open https://anu-ai.vercel.app/api/doom?action=google-auth-start in a browser signed in as ananid668@gmail.com and approve consent (paste-free reconnect).';
 let gmailHealthCache = { at: 0, value: null };
 async function gmailHealthCheck(force) {
-  if (!gmailConfigured()) {
+  if (!(await gmailConfiguredAsync())) {
     return { configured: false, tokenValid: false, status: 'unconfigured',
       detail: 'Set GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN in Vercel.',
       fix: 'Create/reuse the Google OAuth client, grant Gmail scopes, set the three env vars in Vercel Production, redeploy.' };
@@ -8614,7 +9144,7 @@ async function gmailHealthCheck(force) {
   return value;
 }
 async function googleApiGet(url, scopeName) {
-  if (!gmailConfigured()) {
+  if (!(await gmailConfiguredAsync())) {
     return { ok: false, error: 'google_not_configured',
       detail: 'Google OAuth is not configured (GMAIL_CLIENT_ID / SECRET / REFRESH_TOKEN).',
       fix: GOOGLE_SCOPE_FIX };
@@ -8679,7 +9209,7 @@ async function driveSearch(query) {
   return { ok: true, query: q, files };
 }
 async function gmailUnreadCount() {
-  if (!gmailConfigured()) return { configured: false, unreadCount: null };
+  if (!(await gmailConfiguredAsync())) return { configured: false, unreadCount: null };
   try {
     const token = await gmailAccessToken();
     const list = await gmailApi('/users/me/messages?q=is%3Aunread&maxResults=1', token);
@@ -8697,12 +9227,18 @@ async function buildBriefing() {
   const now = Date.now();
   // Independent reads in parallel — sequential worst-case timeouts
   // (jobs+schedules+memory+Gmail+Calendar) exceeded Vercel 60s.
+  // v3.12.38: a storage failure is partial:true with named errors —
+  // never a false-empty "no jobs / no schedules" briefing.
+  const briefErrors = [];
+  const briefSrc = (name, promise, fallback) => promise.catch((e) => {
+    briefErrors.push(name); logErr('briefing-' + name, e); return fallback;
+  });
   const [jobsRaw, sched, facts, gmail, cal] = await Promise.all([
-    fsList('doom_jobs', { pageSize: 50 }).catch(() => []),
-    loadSchedules().catch(() => ({ items: [] })),
-    loadMemoryFacts().catch(() => []),
-    gmailUnreadCount().catch(() => ({ configured: false, unreadCount: null })),
-    calendarList(1).catch(() => null)
+    briefSrc('jobs', fsList('doom_jobs', { pageSize: 50 }), []),
+    briefSrc('schedules', loadSchedules(), { items: [] }),
+    briefSrc('memory', loadMemoryFacts(), []),
+    briefSrc('gmail', gmailUnreadCount(), { configured: false, unreadCount: null }),
+    briefSrc('calendar', calendarList(1), null)
   ]);
   let jobs = jobsRaw.map(d => ({ id: d.id, ...d.data })).filter(j => !j.direct);
   const unfinished = jobs
@@ -8757,12 +9293,17 @@ async function buildBriefing() {
   lines.push(unfinished.length
     ? `${unfinished.length} unfinished job${unfinished.length === 1 ? '' : 's'}${followUp.length ? ` (${followUp.length} need follow-up)` : ''}: ` +
       unfinished.map(j => `${j.title} [${j.status} ${j.currentStep}/${j.totalSteps}]`).join('; ')
+    : briefErrors.includes('jobs') ? 'Jobs unavailable — storage error, not confirmed empty.'
     : 'No unfinished jobs.');
   lines.push(dueSchedules.length
     ? `${dueSchedules.length} schedule(s) due now: ${dueSchedules.map(i => i.text).join('; ')}`
     : upcomingSchedules.length
       ? `Next schedule: ${upcomingSchedules[0].text} at ${eatTime(upcomingSchedules[0].at)}`
+      : briefErrors.includes('schedules') ? 'Schedules unavailable — storage error, not confirmed empty.'
       : 'No schedules pending.');
+  if (briefErrors.length) {
+    lines.push(`Partial briefing — could not read: ${briefErrors.join(', ')} (storage error; the missing parts are NOT confirmed empty).`);
+  }
   if (gmail.unreadCount !== null && gmail.unreadCount !== undefined) {
     lines.push(`Gmail: ${gmail.unreadCount} unread.`);
   } else if (gmail.configured) {
@@ -8774,7 +9315,8 @@ async function buildBriefing() {
     lines.push('Remembered: ' + memoryHighlights.map(f => f.fact).join('; '));
   }
   return {
-    ok: true, generatedAt: now, summary: lines.join('\n'),
+    ok: true, partial: briefErrors.length > 0, errors: briefErrors,
+    generatedAt: now, summary: lines.join('\n'),
     unfinishedJobs: unfinished, followUp, followUps,
     dueSchedules, upcomingSchedules, memoryHighlights,
     memorySynthesis: synthesis, calendarToday, gmail
@@ -14251,7 +14793,10 @@ export const __vault = {
   clearVaultCacheForTest: () => { globalThis.__doomVaultCache = { at: 0, complete: false, docs: new Map() }; }
 };
 /* Test/eval exports (pure helpers; no secrets, no live state). */
-export const __brain = { routeTask, trimHistoryMessages, splitOrder, coordinatorEligible, parseCourseworkOrder, courseworkPlan };
+export const __brain = { routeTask, trimHistoryMessages, splitOrder, coordinatorEligible, parseCourseworkOrder, courseworkPlan,
+  rawOrderText, parseExplicitCredentials, redactOrderCredentials,
+  parseStepActionsFromInstruction, loginVerifiedSignals, isBusyCode,
+  isReservedChatId, goalBeyondLogin, continuationPendingSteps };
 export const __backend312 = {
   BACKEND_VERSION, routeTask, splitOrder, coordinatorEligible, runCoordinator,
   subAgentPublic, synthesizeMemory, buildFollowUps, extractDurableFacts,
@@ -14268,7 +14813,13 @@ export const __backend312 = {
   buildAgentLaneTask, agentLanesHealth, redact,
   extractCode, isPrivateUrl, claimDriveLease, releaseDriveLease,
   saveMemoryFact, loadMemoryFacts, loadSchedules, runCouncil,
-  agentToolCall, defaultSubtaskRunner, mergeCoordinatorResults
+  agentToolCall, defaultSubtaskRunner, mergeCoordinatorResults,
+  rawOrderText, parseExplicitCredentials, redactOrderCredentials,
+  parseStepActionsFromInstruction, loginVerifiedSignals, isBusyCode,
+  busyCodeOf, isReservedChatId, goalBeyondLogin,
+  continuationPendingSteps, checkpointLoginContinuation,
+  loadLoginContinuation, resumeLoginContinuation, gmailConfiguredAsync,
+  buildBriefing, runAgent, parseLoginTarget, parseScheduleOrder, parseCourseworkOrder
 };
 
 /* ── Handler ── */
@@ -14295,7 +14846,7 @@ export default async function handler(req, res) {
       background: true,
       endurance: true,
       keySet: Boolean(COUNCIL_KEY),
-      gmail: gmailConfigured(),
+      gmail: await gmailConfiguredAsync(),
       vault: Boolean(VAULT_KEY),
       browserWorker: Boolean(BROWSER_WORKER_URL),
       cloudbrowser: Boolean(CLOUDBROWSER_API_TOKEN),
@@ -14421,12 +14972,13 @@ export default async function handler(req, res) {
       if (!KEY_POOLS.groq.entries.length && !KEY_POOLS.gemini.entries.length) return res.status(500).json({ error: 'No AI provider configured (GROQ_API_KEYS / GEMINI_API_KEYS)' });
       const question = String(body.question || '').trim().slice(0, 4000);
       if (!question) return res.status(400).json({ error: 'Question is required' });
-      console.log('[Doom] chat Q:', clip(question, 80));
+      console.log('[Doom] chat Q:', clip(redactOrderCredentials(question), 80));
       // v3.5: server history when the client sends none (the client
       // keeps sending history in the body today; this is the fallback
       // that makes the server the source of truth after the rule lands).
       let history = Array.isArray(body.history) ? body.history : [];
-      const chatId = String(body.chatId || body.chat || '').trim().slice(0, 80);
+      const chatIdRaw = String(body.chatId || body.chat || '').trim().slice(0, 80);
+      const chatId = isReservedChatId(chatIdRaw) ? '' : chatIdRaw;
       if (chatId && !history.length) history = await loadChatHistory(chatId);
       const out = await runCouncil(question, history);
       // v3.5: mirror the turn into doom_chats (best-effort, raced so
@@ -14438,7 +14990,7 @@ export default async function handler(req, res) {
         ]).catch(() => {});
       }
       if (out && out.finalAnswer) out.finalAnswer = sanitizeAnswer(out.finalAnswer);
-      await Promise.race([autoExtractMemory(question), new Promise(r => setTimeout(r, 1200))]).catch(() => {});
+      await Promise.race([autoExtractMemory(redactOrderCredentials(question)), new Promise(r => setTimeout(r, 1200))]).catch(() => {});
       return res.status(200).json(out);
     }
 
@@ -14448,7 +15000,7 @@ export default async function handler(req, res) {
        (chat-list + chat-get) with localStorage as fallback. */
     if (action === 'chat-list') {
       const docs = await fsList('doom_chats', { pageSize: 100 });
-      const chats = docs.filter(d => !['memory-owner', 'schedules-owner', 'push-owner', 'app-manifest-owner', 'google-oauth-owner', 'coordinator-owner'].includes(d.id) && !d.id.startsWith('app-bundle-')).map(d => ({ id: d.id, ...d.data }))
+      const chats = docs.filter(d => !isReservedChatId(d.id)).map(d => ({ id: d.id, ...d.data }))
         .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
         .map(c => ({
           chatId: c.id, title: String(c.title || 'New Doom Chat'),
@@ -14462,6 +15014,7 @@ export default async function handler(req, res) {
     if (action === 'chat-get') {
       const id = String(body.chatId || body.chat || '').trim().slice(0, 80);
       if (!id) return res.status(400).json({ error: 'chatId is required' });
+      if (isReservedChatId(id)) return res.status(404).json({ error: 'chat not found' });
       const doc = await fsGet(`doom_chats/${encodeURIComponent(id)}`);
       if (!doc) return res.status(404).json({ error: 'chat not found' });
       return res.status(200).json({ chat: {
@@ -14476,6 +15029,7 @@ export default async function handler(req, res) {
     if (action === 'chat-meta') {
       const id = String(body.chatId || body.chat || '').trim().slice(0, 80);
       if (!id) return res.status(400).json({ error: 'chatId is required' });
+      if (isReservedChatId(id)) return res.status(404).json({ error: 'chat not found' });
       const patch = {};
       if (typeof body.title === 'string') patch.title = body.title.slice(0, 120);
       if (typeof body.pinned === 'boolean') patch.pinned = body.pinned;
@@ -14490,6 +15044,7 @@ export default async function handler(req, res) {
     if (action === 'chat-delete') {
       const id = String(body.chatId || body.chat || '').trim().slice(0, 80);
       if (!id) return res.status(400).json({ error: 'chatId is required' });
+      if (isReservedChatId(id)) return res.status(404).json({ error: 'chat not found' });
       await fsDelete(`doom_chats/${encodeURIComponent(id)}`);
       return res.status(200).json({ ok: true, chatId: id });
     }
@@ -14512,7 +15067,7 @@ export default async function handler(req, res) {
         ? { mime: String(body.image.mime || 'image/jpeg').slice(0, 80), data: String(body.image.data).replace(/^data:[^,]+,/, '').slice(0, 8000000) }
         : null;
       if (!message && !agentImage) return res.status(400).json({ error: 'message is required' });
-      console.log('[Doom] agent:', clip(message, 80));
+      console.log('[Doom] agent:', clip(redactOrderCredentials(message), 80));
       // v3.3: a repeated requestId returns the stored answer instead of
       // re-running the agent — the resume path for a response lost
       // mid-flight (HTTP 504). The dashboard re-sends the same id.
@@ -14524,7 +15079,8 @@ export default async function handler(req, res) {
       // v3.5: server history when the client sends none; the mirror
       // turn is recorded below (resume turns excluded — the message
       // is synthetic and the job log already records progress).
-      const agentChatId = String(body.chatId || body.chat || '').trim().slice(0, 80);
+      const agentChatIdRaw = String(body.chatId || body.chat || '').trim().slice(0, 80);
+      const agentChatId = isReservedChatId(agentChatIdRaw) ? '' : agentChatIdRaw;
       // v3.9.6: deterministic close on the RAW message, before the
       // memory/context wrapping below hides it from the guard.
       if (!(body.resumeLongJob && body.resumeLongJob.jobId) && isCloseBrowserOrder(message)) {
@@ -14565,7 +15121,7 @@ export default async function handler(req, res) {
           ? '\n\n[Attached photo — transcribed/described by vision]\n' + desc.slice(0, 6000)
           : '\n\n[Attached photo: vision could not read it right now — say so honestly and ask the user to describe it or retry.]';
       }
-      const collector = { loginAccount: normalizeLoginAccountSelection(body) };
+      const collector = { loginAccount: normalizeLoginAccountSelection(body), rawOrder: message, transientLogin: parseExplicitCredentials(message) };
       let leaseHolder = null;
       if (body.resumeLongJob && body.resumeLongJob.jobId) {
         const lj = await getLongJob(String(body.resumeLongJob.jobId)).catch(() => null);
@@ -14598,7 +15154,7 @@ export default async function handler(req, res) {
         ]).catch(() => null);
       }
       if (!(body.resumeLongJob && body.resumeLongJob.jobId) && message) {
-        await Promise.race([autoExtractMemory(message), new Promise(r => setTimeout(r, 1200))]).catch(() => {});
+        await Promise.race([autoExtractMemory(redactOrderCredentials(message)), new Promise(r => setTimeout(r, 1200))]).catch(() => {});
       }
       // v3.12.23: push for login/email/code outcomes too (only
       // needsApproval pushed before), deep-linked to this chat/msg.
@@ -14663,7 +15219,8 @@ export default async function handler(req, res) {
         const stored = await getAgentResult(requestId);
         if (stored) return res.status(200).json(stored);
       }
-      const agentChatId = String(body.chatId || body.chat || '').trim().slice(0, 80);
+      const agentChatIdRaw = String(body.chatId || body.chat || '').trim().slice(0, 80);
+      const agentChatId = isReservedChatId(agentChatIdRaw) ? '' : agentChatIdRaw;
       // v3.9.6: deterministic close on the RAW message (see agent).
       if (!jobId && isCloseBrowserOrder(message)) {
         const { answer, out } = await closeOrderResult(message);
@@ -14701,7 +15258,7 @@ export default async function handler(req, res) {
           }
         } catch (_e) { /* best-effort */ }
       }
-      const collector = { loginAccount: normalizeLoginAccountSelection(body) };
+      const collector = { loginAccount: normalizeLoginAccountSelection(body), rawOrder: message, transientLogin: parseExplicitCredentials(message) };
       let out;
       if (jobId) {
         const existing = await getLongJob(jobId);
@@ -14752,14 +15309,14 @@ export default async function handler(req, res) {
         sources: (out && out.sources) || []
       });
       if (!jobId && message) {
-        await Promise.race([autoExtractMemory(message), new Promise(r => setTimeout(r, 1200))]).catch(() => {});
+        await Promise.race([autoExtractMemory(redactOrderCredentials(message)), new Promise(r => setTimeout(r, 1200))]).catch(() => {});
       }
       if (!jobId && requestId) await storeAgentResult(requestId, shaped);
       if (job) await ensureBackgroundDrive(job).catch(() => {});
       let postedDirect = null;
       if (agentChatId && shaped.answer && !jobId) {
         postedDirect = await Promise.race([
-          recordChatTurn(agentChatId, body.chatTitle, effectiveMessage, shaped.answer),
+          recordChatTurn(agentChatId, body.chatTitle, message, shaped.answer),
           new Promise(r => setTimeout(() => r(null), 1500))
         ]).catch(() => null);
       }
@@ -14958,14 +15515,14 @@ export default async function handler(req, res) {
       });
     }
     if (action === 'gmail-unread') {
-      if (!gmailConfigured()) return res.status(503).json({ error: 'Gmail is not configured. Set GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN in Vercel.' });
+      if (!(await gmailConfiguredAsync())) return res.status(503).json({ error: 'Gmail is not configured. Set GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN in Vercel.' });
       const items = await gmailSearch('is:unread', 10);
       return res.status(200).json({ messages: items.map(lightMail) });
     }
 
     /* ── gmail-code ── */
     if (action === 'gmail-code') {
-      if (!gmailConfigured()) return res.status(503).json({ error: 'Gmail is not configured.' });
+      if (!(await gmailConfiguredAsync())) return res.status(503).json({ error: 'Gmail is not configured.' });
       const site = String(body.site || '').trim();
       const out = await gmailReadCode(site);
       return res.status(200).json(out);
@@ -14973,7 +15530,7 @@ export default async function handler(req, res) {
 
     /* ── gmail-search ── */
     if (action === 'gmail-search') {
-      if (!gmailConfigured()) return res.status(503).json({ error: 'Gmail is not configured.' });
+      if (!(await gmailConfiguredAsync())) return res.status(503).json({ error: 'Gmail is not configured.' });
       const q = String(body.q || '').trim();
       if (!q) return res.status(400).json({ error: 'Search query (q) is required' });
       const items = await gmailSearch(q, 10);
@@ -14982,7 +15539,7 @@ export default async function handler(req, res) {
 
     /* ── gmail-send (double-confirm) ── */
     if (action === 'gmail-send') {
-      if (!gmailConfigured()) return res.status(503).json({ error: 'Gmail is not configured.' });
+      if (!(await gmailConfiguredAsync())) return res.status(503).json({ error: 'Gmail is not configured.' });
       if (body.confirm !== true) {
         return res.status(400).json({ error: 'Send refused: confirm:true is required. Check the details and confirm.' });
       }
@@ -15273,6 +15830,21 @@ export default async function handler(req, res) {
           // Verify sign-in via the worker BEFORE saving (see
           // vaultLoginVerify for the exact contract).
           const out = await vaultLoginVerify(body);
+          // v3.12.38: login success resumes the checkpointed
+          // original task at once — never stop at "logged in".
+          if (out.body && out.body.ok && out.body.loginVerified !== false) {
+            const cont = await resumeLoginContinuation({
+              site: out.body.site || body.site,
+              account: out.body.email || body.email || body.username || '',
+              chatId: body.chatId || body.chat || null,
+              goal: body.continueGoal || body.goal || body.originalOrder || ''
+            }).catch((e) => { logErr('vault-login-continue', e); return null; });
+            if (cont) {
+              out.body.continuation = cont;
+              out.body.longJob = cont.longJob;
+              out.body.message = 'Signed in — continuing your original task now.';
+            }
+          }
           return res.status(out.status).json(out.body);
         }
         if (action === 'vault-list') {
@@ -15314,6 +15886,12 @@ export default async function handler(req, res) {
             return res.status(400).json({ ok: false, error: 'nothing_to_edit', message: 'nothing to edit — give email/username, password, or permission' });
           }
           const saved = await saveVaultLogin({ site, email, password, auto, id: targetId, oldEmail });
+          const cont = await resumeLoginContinuation({
+            site: saved.site || site, account: saved.email || email,
+            chatId: body.chatId || body.chat || null,
+            goal: body.continueGoal || body.goal || body.originalOrder || ''
+          }).catch((e) => { logErr('vault-save-continue', e); return null; });
+          if (cont) { saved.continuation = cont; saved.longJob = cont.longJob; }
           return res.status(200).json(saved);
         }
         if (action === 'vault-permission') {
@@ -15445,7 +16023,10 @@ export default async function handler(req, res) {
        list; the server stores it and the worker ticks it, so a
        schedule fires with the app closed. Payload:
        {schedules:[{id, text, at (epoch ms or ISO), repeat:
-       'none'|'daily'|'weekly', chatId}]}. Syncing [] clears all. */
+       'none'|'daily'|'weekly', chatId}]}. v3.12.38 UNION-MERGE by
+       id: server items absent from the sync are KEPT (a stale/empty
+       app sync must never wipe server-created tasks); deletion is
+       schedule-delete only. */
     if (action === 'schedule-sync') {
       if (!isOwner) return res.status(401).json({ error: 'Wrong or missing owner key.' });
       const incoming = Array.isArray(body.schedules) ? body.schedules.slice(0, 50) : null;
@@ -15481,7 +16062,12 @@ export default async function handler(req, res) {
         }
         items.push(merged);
       }
-      await saveSchedules(items);
+      // Union: keep every existing item the sync did not mention.
+      const syncedIds = new Set(items.map(i => String(i.id)));
+      for (const prev of existing.items) {
+        if (!syncedIds.has(String(prev.id))) items.push(prev);
+      }
+      await saveSchedules(items.slice(-100));
       const pending = items.filter(i => i.enabled && !i.done).length;
       if (pending) await ensureScheduleDrive().catch(() => {});
       else unregisterWorkerCallback('schedules', await driveToken('schedules')).catch(() => {});
@@ -15538,7 +16124,7 @@ export default async function handler(req, res) {
             ? '[Watch task — due NOW. Use the search tool to check this topic and report what is new or changed, with sources. Do NOT schedule it again.]\n'
             : '[Scheduled task — due NOW. Execute it now with your tools and report the result. Do NOT schedule it again.]\n') +
             permNote + due.text;
-          const collector = { permissions: due.permissions };
+          const collector = { permissions: due.permissions, rawOrder: due.text };
           const out = await runAgent(instruction, history, null, null, null, null, false, null, collector, due.chatId || null);
           answer = sanitizeAnswer((out && out.answer) ||
             'Scheduled task ran but produced no result — not marked done, it will retry.');
@@ -15774,14 +16360,20 @@ export default async function handler(req, res) {
 
     /* ── v3.10.0 audit: export/backup (no secrets, ever) ── */
     if (action === 'export' || action === 'backup') {
+      // v3.12.38: storage failure -> partial:true + named errors,
+      // never a false-empty backup that looks complete.
+      const exportErrors = [];
+      const exportSrc = (name, promise, fallback) => promise.catch((e) => {
+        exportErrors.push(name); logErr('export-' + name, e); return fallback;
+      });
       const [chatDocs, jobDocs, facts, sched] = await Promise.all([
-        fsList('doom_chats', { pageSize: 100 }).catch(() => []),
-        fsList('doom_jobs', { pageSize: 50 }).catch(() => []),
-        loadMemoryFacts().catch(() => []),
-        loadSchedules().catch(() => ({ items: [] }))
+        exportSrc('chats', fsList('doom_chats', { pageSize: 100 }), []),
+        exportSrc('jobs', fsList('doom_jobs', { pageSize: 50 }), []),
+        exportSrc('memory', loadMemoryFacts(), []),
+        exportSrc('schedules', loadSchedules(), { items: [] })
       ]);
       const chats = chatDocs
-        .filter(d => !['memory-owner', 'schedules-owner', 'push-owner', 'app-manifest-owner', 'coordinator-owner'].includes(d.id) && !d.id.startsWith('app-bundle-'))
+        .filter(d => !isReservedChatId(d.id))
         .map(d => ({
           chatId: d.id, title: String(d.data.title || ''),
           pinned: Boolean(d.data.pinned), archived: Boolean(d.data.archived),
@@ -15790,7 +16382,8 @@ export default async function handler(req, res) {
         }));
       const jobs = jobDocs.map(d => longJobPublic({ id: d.id, ...d.data }));
       return res.status(200).json({
-        ok: true, exportedAt: Date.now(), version: BACKEND_VERSION,
+        ok: true, partial: exportErrors.length > 0, errors: exportErrors,
+        exportedAt: Date.now(), version: BACKEND_VERSION,
         note: 'Backup excludes vault logins, push tokens and all keys by design.',
         chats, memory: facts, schedules: sched.items || [], jobs
       });
@@ -15803,7 +16396,7 @@ export default async function handler(req, res) {
       const docs = await fsList('doom_chats', { pageSize: 100 });
       const hits = [];
       for (const d of docs) {
-        if (['memory-owner', 'schedules-owner', 'push-owner', 'app-manifest-owner', 'coordinator-owner'].includes(d.id) || d.id.startsWith('app-bundle-')) continue;
+        if (isReservedChatId(d.id)) continue;
         const messages = Array.isArray(d.data.messages) ? d.data.messages : [];
         messages.forEach((m, idx) => {
           const content = String((m && m.content) || '');
