@@ -121,7 +121,7 @@ import { existsSync } from 'node:fs';
 import { gunzipSync, deflateSync } from 'node:zlib';
 
 export const config = { maxDuration: 60 };
-const BACKEND_VERSION = '3.12.41'; // v3.12.41 embedded OTA 5.16.12 audit frontend (approved show-first 31 Dec) + // v3.12.40 logout/sequence effect evidence: login-demo-then-Logout ends back on /login (final URL == start, correct) and the v3.12.39 click-effect gate rejected it as unverified — a logout/sign-out click is now evidenced by logged-out page text, by an intermediate secure page (trail URL / notes / verified login) + the login form reappearing (username/password fields, secure area gone), or by a secure/non-login start transitioning to the login form; login-then-act round trips (intermediate secure page + final state back at the start) count too. An untouched login page with only a "Clicked Logout" claim still fails. Embedded frontend stays 5.16.11 (UI show-first hold). // v3.12.39 live-verification: click/navigation executed requires effect evidence (final URL matching the target/tab or a snapshot showing the clicked state; a lane ok without evidence falls back to the deterministic worker step-action click-text, verified by final URL, else honest click_effect_unverified failure — never executed:true on a lane/worker claim alone) + credential values redacted from all returned answer/result/snapshot text (transient login password and explicit demo/page passwords alike). Embedded frontend stays 5.16.11 (UI show-first hold). // v3.12.38 raw-order parsing (SOUL/MEMORY/facts/photo context never hijacks deterministic routing), login-then-continue (checkpointed goal+pending steps resume automatically after vault-login/card; login_done_continue drives next step; LOGIN_VERIFIED needs two signals), general action execution (lane/browser busy queue+backoff then worker step-action click/fill fallback), explicit in-order credentials transient-only/redacted, scheduled permissions in deterministic branches, schedule-sync union-merge, reserved chatId denylist, gmailConfigured async stored-token, briefing/export partial:true on storage failure. Embedded frontend stays 5.16.11 (UI show-first hold). // v3.12.37 Digital Amhara login: lane skipped for DA login/course orders (lane ate turn budget, poll expired while worker job still running, backend falsely said sign-in form not found under a visible form); login branch reports still-signing-in honestly, form-not-found only on explicit worker verdict // v3.12.36 browser-action routing: open_browser action instructions (click/fill/type/submit/post/edit/finish + Amharic) execute via browser-use lane first, honest hint on lane failure + worker fallback; Railway default provider (CloudBrowser trial ended, explicit auto/cloudbrowser honoured) + CB action misses fail honestly; lane fallback on click/field/option/action misses; course server-overrides Digital-Amhara-only; browser_step type/select/scroll + alias normalization // v3.12.35 embedded OTA 5.16.11 working dots persist + worker login redirect fix // v3.12.34 browser-agent lanes: browser-use worker sidecar + Skyvern fallback after login/form failures only (DOOM_AGENT_LANES=auto|off, worker POST /run/agent with exec token + one Gemini pool key, cert/captcha/download guards, 55s step budget), Manus adapter env-gated prepare-only (MANUS_API_KEY, no signup/card), Genspark manual-overflow brief (no public API, GENSPARK_API_KEY reserved), connector + health agentLanes, owner agent-lane-check diagnostic // v3.12.31 embedded OTA 5.16.9 overnight frontend audit (offline fingerprint unlock, deep-link retry, voice failsafe, unknown-view guard, selection/outbox/toast/switch fixes) // v3.12.30 overnight audit: Gemini per-model circuit breaker (3.8/3.6 live 503 no longer walked first on every call) + per-attempt budget split, search-grounding 503 failover + key/time caps, CloudBrowser failure breaker (trial expiry -> Railway without paying CB latency every step) + 40s CB step budget inside Vercel 60s, vault site-alias symmetric match, parallel model-check // v3.12.29 embedded OTA 5.16.8 header blur removed (Muse top fade) // v3.12.28 free upgrades: Gemini model ladder (3.8/3.6 Flash -> 3.5 Flash-Lite, per-model quota failover), Groq agent qwen3.8-27b fallback, OpenRouter free router first, Steel/Hyperbrowser/Kernel CDP browser adapters env-gated (Railway default), owner model-check // v3.12.27 embedded OTA 5.16.6 Select All contained to one message // v3.12.26 embedded OTA 5.16.5 professional UI (selection lock, card grid buttons) // v3.12.25 OTA boot fix: embedded 5.16.4 (window.stop killed DOMContentLoaded in applied bundles) // v3.12.24 slow-site: CB navigate retry+partial-load check, browser-status retryable/provider honest status, embedded OTA 5.16.1 card auto-retry // v3.12.23 backend audit fixes (CB stale-session eviction, vault sec-account exactness, scheduled-permission coverage + scheduled emailSend, email recipient-bound confirmation + header-injection guard, push deep-link for login/email/code outcomes + empty data values dropped, OTA manifest cache coherence + embedded chunk count, schedule-tick merge-not-overwrite, lease claim verify). Embedded frontend bundle is 5.16 (minApkCode 27: older/unknown APKs are offered the full 5.16 APK, never the 5.16 frontend OTA, which would claim versionCode 27 and suppress the APK update). // v3.12.22 notification deep-link: stable msg ids, push data chatId/msgId, briefing/job post into chat before push, embedded OTA 5.15.1 // v3.12.21 final 5.15: push icon/color/channel explicit, embedded frontend 5.15, APK 5.15/25 manifest // v3.12.20 CB get_page_content pageData{title,url,bodyText} normalized // v3.12.19 CB connect_to_browser needs caller-invented sessionId + browserAddress (docs) // v3.12.18 CB open: keepOpen 300 + recoverSession, unique-label retry on 406 duplicate label // v3.12.17 CB diagnostics: summary/status values in fallback reason // v3.12.16 CB MCP envelope unwrap {success,summary,status,data} — sessionId lives in .data // v3.12.15 CB open_browser response-shape diagnostics in fallback reason // v3.12.14 owner-only browser-check diagnostic (provider + fallback reason, harmless read) // v3.12.13 cloudbrowser in CONNECTOR_DEFS + health field, provider/fallback reason in job log, CB result normalized to snapshot shape // v3.12.12 CloudBrowser MCP provider (auto fallback Railway) // // v3.12.11 embedded OTA 5.14.3 boot recovery (delegation-first taps, guarded render, stray-overlay clear, 8s recovery card) // v3.12.10 embedded OTA 5.14.2 lock-cover failsafe (tap/timeout gate, embedded figure avatar, guarded boot) // // v3.12.9 OTA quota-proof: embedded 5.14.1 bundle + current manifest defaults, zero Firestore reads for manifest/bundle // v3.12.8 VAULT FIX: multi-account vault (site__sha256(email) docs, legacy migrate), index+5min cache quota resilience (storage_quota 503, stale list), verify-before-save vault-login, account threaded through coursework/login/open_browser/start_long_job/resolveJobLogin/check+list_logins; jobs bound to account+vaultId for 3 parallel accounts // v3.12.7 STALL FIX: browserWorkerStep returns worker body (missing return made every browser_step no_result, silent infinite drive loop, heartbeat masked by lease saves) + no-progress tick escalation + login-block pauses with exact reason // // v3.12.6 worker-error fast recovery (8s first backoff, step_in_progress=busy not ladder, novel-progress-only ladder reset, error detail in job log) + verify-before-done enforced in code (complete_long_step needs evidence, finish_long_job needs every plan step evidenced, started/done claim guard) // v3.12.5 waiting_input skip/continue resume (assessment pause must not trap whole audit) // v3.12.4 coursework/long-browser orders -> durable long job (never ephemeral open_browser); coordinator excludes coursework + memory items // v3.12.3 lockout: trim COUNCIL_KEY env + given key (pasted newline locked owner out) // v3.12.2 lockout recovery: public OTA manifest/bundle read + key-check // v3.12.0 brain routing/eval, python delegation, Ge'ez PDF, memory synthesis, connector status, push completeness
+const BACKEND_VERSION = '3.12.42'; // v3.12.42 login-failure honesty: classifyLoginResult explicit invalid-login diag = wrong_password, slow/timeout still-on-login with no rejection = login_timeout (retry, never wrong_password), needs_step_plan noise never masks either; needsLogin payloads carry reason/message when known (selected_account_not_saved / no_saved_login); frontend source 5.16.13 retry note uses backend reason/message and never claims a saved login when none is confirmed. Embedded OTA stays 5.16.12 — 5.16.13 NOT embedded/published (parent decides). + // v3.12.41 embedded OTA 5.16.12 audit frontend (approved show-first 31 Dec) + // v3.12.40 logout/sequence effect evidence: login-demo-then-Logout ends back on /login (final URL == start, correct) and the v3.12.39 click-effect gate rejected it as unverified — a logout/sign-out click is now evidenced by logged-out page text, by an intermediate secure page (trail URL / notes / verified login) + the login form reappearing (username/password fields, secure area gone), or by a secure/non-login start transitioning to the login form; login-then-act round trips (intermediate secure page + final state back at the start) count too. An untouched login page with only a "Clicked Logout" claim still fails. Embedded frontend stays 5.16.11 (UI show-first hold). // v3.12.39 live-verification: click/navigation executed requires effect evidence (final URL matching the target/tab or a snapshot showing the clicked state; a lane ok without evidence falls back to the deterministic worker step-action click-text, verified by final URL, else honest click_effect_unverified failure — never executed:true on a lane/worker claim alone) + credential values redacted from all returned answer/result/snapshot text (transient login password and explicit demo/page passwords alike). Embedded frontend stays 5.16.11 (UI show-first hold). // v3.12.38 raw-order parsing (SOUL/MEMORY/facts/photo context never hijacks deterministic routing), login-then-continue (checkpointed goal+pending steps resume automatically after vault-login/card; login_done_continue drives next step; LOGIN_VERIFIED needs two signals), general action execution (lane/browser busy queue+backoff then worker step-action click/fill fallback), explicit in-order credentials transient-only/redacted, scheduled permissions in deterministic branches, schedule-sync union-merge, reserved chatId denylist, gmailConfigured async stored-token, briefing/export partial:true on storage failure. Embedded frontend stays 5.16.11 (UI show-first hold). // v3.12.37 Digital Amhara login: lane skipped for DA login/course orders (lane ate turn budget, poll expired while worker job still running, backend falsely said sign-in form not found under a visible form); login branch reports still-signing-in honestly, form-not-found only on explicit worker verdict // v3.12.36 browser-action routing: open_browser action instructions (click/fill/type/submit/post/edit/finish + Amharic) execute via browser-use lane first, honest hint on lane failure + worker fallback; Railway default provider (CloudBrowser trial ended, explicit auto/cloudbrowser honoured) + CB action misses fail honestly; lane fallback on click/field/option/action misses; course server-overrides Digital-Amhara-only; browser_step type/select/scroll + alias normalization // v3.12.35 embedded OTA 5.16.11 working dots persist + worker login redirect fix // v3.12.34 browser-agent lanes: browser-use worker sidecar + Skyvern fallback after login/form failures only (DOOM_AGENT_LANES=auto|off, worker POST /run/agent with exec token + one Gemini pool key, cert/captcha/download guards, 55s step budget), Manus adapter env-gated prepare-only (MANUS_API_KEY, no signup/card), Genspark manual-overflow brief (no public API, GENSPARK_API_KEY reserved), connector + health agentLanes, owner agent-lane-check diagnostic // v3.12.31 embedded OTA 5.16.9 overnight frontend audit (offline fingerprint unlock, deep-link retry, voice failsafe, unknown-view guard, selection/outbox/toast/switch fixes) // v3.12.30 overnight audit: Gemini per-model circuit breaker (3.8/3.6 live 503 no longer walked first on every call) + per-attempt budget split, search-grounding 503 failover + key/time caps, CloudBrowser failure breaker (trial expiry -> Railway without paying CB latency every step) + 40s CB step budget inside Vercel 60s, vault site-alias symmetric match, parallel model-check // v3.12.29 embedded OTA 5.16.8 header blur removed (Muse top fade) // v3.12.28 free upgrades: Gemini model ladder (3.8/3.6 Flash -> 3.5 Flash-Lite, per-model quota failover), Groq agent qwen3.8-27b fallback, OpenRouter free router first, Steel/Hyperbrowser/Kernel CDP browser adapters env-gated (Railway default), owner model-check // v3.12.27 embedded OTA 5.16.6 Select All contained to one message // v3.12.26 embedded OTA 5.16.5 professional UI (selection lock, card grid buttons) // v3.12.25 OTA boot fix: embedded 5.16.4 (window.stop killed DOMContentLoaded in applied bundles) // v3.12.24 slow-site: CB navigate retry+partial-load check, browser-status retryable/provider honest status, embedded OTA 5.16.1 card auto-retry // v3.12.23 backend audit fixes (CB stale-session eviction, vault sec-account exactness, scheduled-permission coverage + scheduled emailSend, email recipient-bound confirmation + header-injection guard, push deep-link for login/email/code outcomes + empty data values dropped, OTA manifest cache coherence + embedded chunk count, schedule-tick merge-not-overwrite, lease claim verify). Embedded frontend bundle is 5.16 (minApkCode 27: older/unknown APKs are offered the full 5.16 APK, never the 5.16 frontend OTA, which would claim versionCode 27 and suppress the APK update). // v3.12.22 notification deep-link: stable msg ids, push data chatId/msgId, briefing/job post into chat before push, embedded OTA 5.15.1 // v3.12.21 final 5.15: push icon/color/channel explicit, embedded frontend 5.15, APK 5.15/25 manifest // v3.12.20 CB get_page_content pageData{title,url,bodyText} normalized // v3.12.19 CB connect_to_browser needs caller-invented sessionId + browserAddress (docs) // v3.12.18 CB open: keepOpen 300 + recoverSession, unique-label retry on 406 duplicate label // v3.12.17 CB diagnostics: summary/status values in fallback reason // v3.12.16 CB MCP envelope unwrap {success,summary,status,data} — sessionId lives in .data // v3.12.15 CB open_browser response-shape diagnostics in fallback reason // v3.12.14 owner-only browser-check diagnostic (provider + fallback reason, harmless read) // v3.12.13 cloudbrowser in CONNECTOR_DEFS + health field, provider/fallback reason in job log, CB result normalized to snapshot shape // v3.12.12 CloudBrowser MCP provider (auto fallback Railway) // // v3.12.11 embedded OTA 5.14.3 boot recovery (delegation-first taps, guarded render, stray-overlay clear, 8s recovery card) // v3.12.10 embedded OTA 5.14.2 lock-cover failsafe (tap/timeout gate, embedded figure avatar, guarded boot) // // v3.12.9 OTA quota-proof: embedded 5.14.1 bundle + current manifest defaults, zero Firestore reads for manifest/bundle // v3.12.8 VAULT FIX: multi-account vault (site__sha256(email) docs, legacy migrate), index+5min cache quota resilience (storage_quota 503, stale list), verify-before-save vault-login, account threaded through coursework/login/open_browser/start_long_job/resolveJobLogin/check+list_logins; jobs bound to account+vaultId for 3 parallel accounts // v3.12.7 STALL FIX: browserWorkerStep returns worker body (missing return made every browser_step no_result, silent infinite drive loop, heartbeat masked by lease saves) + no-progress tick escalation + login-block pauses with exact reason // // v3.12.6 worker-error fast recovery (8s first backoff, step_in_progress=busy not ladder, novel-progress-only ladder reset, error detail in job log) + verify-before-done enforced in code (complete_long_step needs evidence, finish_long_job needs every plan step evidenced, started/done claim guard) // v3.12.5 waiting_input skip/continue resume (assessment pause must not trap whole audit) // v3.12.4 coursework/long-browser orders -> durable long job (never ephemeral open_browser); coordinator excludes coursework + memory items // v3.12.3 lockout: trim COUNCIL_KEY env + given key (pasted newline locked owner out) // v3.12.2 lockout recovery: public OTA manifest/bundle read + key-check // v3.12.0 brain routing/eval, python delegation, Ge'ez PDF, memory synthesis, connector status, push completeness
 
 /* ── Env ── */
 const GROQ_KEY = (process.env.GROQ_API_KEY || '').trim();
@@ -1982,14 +1982,55 @@ async function resolveVaultTarget({ site, id, email, account, allAccounts } = {}
   };
 }
 
+/* v3.12.42: needsLogin payloads carry WHY when it is known, so
+   the frontend never has to guess (live defect: sec431 was not
+   in the vault and verify-before-save saved nothing, yet the
+   retry note claimed "the saved login was kept... the password
+   may have changed"). reason/message ride along; account names
+   WHICH account is missing. Never a password. Pure. */
+function needsLoginPayload(site, account, reason, message) {
+  return {
+    site: normSite(site),
+    ...(account ? { account: String(account) } : {}),
+    ...(reason ? { reason: String(reason) } : {}),
+    ...(message ? { message: String(message) } : {})
+  };
+}
+function noSavedLoginPayload(site, account) {
+  const s = normSite(site);
+  if (account) {
+    return needsLoginPayload(s, account, 'selected_account_not_saved',
+      'The selected account (' + account + ') is not saved for ' + s +
+      ' yet, so Doom has no saved password for it — nothing was saved for this account. ' +
+      'Enter its email and password in the login card to add it; other saved accounts are untouched.');
+  }
+  return needsLoginPayload(s, '', 'no_saved_login',
+    'No saved login for ' + s + ' yet — enter the email and password in the login card; ' +
+    'Doom checks the sign-in first and saves only if it works.');
+}
+
 /* Classify a worker sign-in attempt. Pure — unit-tested.
-   Outcomes: signed_in | wrong_password | site_down | busy |
-   storage_quota | code_needed | unknown. */
+   Outcomes: signed_in | wrong_password | login_timeout |
+   site_down | busy | storage_quota | code_needed | unknown.
+   v3.12.42 honesty rules:
+   - wrong_password ONLY on an explicit rejection in the page
+     diag/text (invalid login / incorrect password / ...).
+     Generic "login failed", "please try again", a login form
+     still being visible, or needs_step_plan noise saying
+     "login also failed" are NOT proof the password is wrong.
+   - Slow/timeout with the browser still on the login page and
+     no rejection shown = login_timeout with a retry message —
+     never wrong_password.
+   - needs_step_plan noise must not mask either verdict: an
+     explicit invalid-login diag inside/around it still wins,
+     and its generic failure wording never invents one. */
 function classifyLoginResult(input) {
   const o = input || {};
   const steps = (Array.isArray(o.steps) ? o.steps : []).map(s => String((s && s.text) || s || ''));
-  const text = [o.result || '', o.snapshotText || '', (o.snapshot && o.snapshot.text) || '', o.error || '', steps.join('\n')].join('\n');
-  const url = String(o.url || '');
+  const notes = (Array.isArray(o.notes) ? o.notes : []).map(s => String((s && s.text) || s || ''));
+  const text = [o.result || '', o.snapshotText || '', (o.snapshot && o.snapshot.text) || '',
+    o.diag || '', o.error || '', notes.join('\n'), steps.join('\n')].join('\n');
+  const url = String(o.url || (o.snapshot && o.snapshot.url) || '');
   const status = String(o.status || '');
   if (o.errorCode === 'storage_quota' || /RESOURCE_EXHAUSTED|storage quota is full/i.test(text) ||
       (/firestore/i.test(text) && /429|quota/i.test(text))) {
@@ -2004,25 +2045,41 @@ function classifyLoginResult(input) {
       /enter (the |your )?(verification )?code|6-digit code/i.test(text)) {
     return { outcome: 'code_needed', reason: 'code_needed', message: 'The site sent a verification code — enter the code to finish signing in. The login is not saved yet.' };
   }
+  // Explicit rejection only. This runs on the FULL text (diag
+  // included) so needs_step_plan wrapping cannot hide it.
+  const rejected = /invalid (login|username|user name|password|credentials|email( or password)?)|incorrect (password|username|user name|credentials|email( or password)?)|wrong (password|username|user name)|(?:username|user name|email) or password (?:is |was )?incorrect|password (?:you entered )?(?:is |was )?incorrect|credentials (?:do not|don't|did not) match|authentication failed/i.test(text);
+  if (rejected) {
+    return { outcome: 'wrong_password', reason: 'wrong_password', message: 'The site rejected this email/password — check the password and try again. Nothing was saved.' };
+  }
   const maintenance = (typeof isMaintenanceText === 'function' && isMaintenanceText(text.slice(0, 4000))) ||
     /down for (scheduled )?maintenance|under maintenance|maintenance mode|temporarily unavailable|service unavailable/i.test(text);
-  if (maintenance || /browser (failed|timed out)|worker unreachable|no sign-in form|sign-in form not found/i.test(text) ||
+  if (maintenance || /browser failed|worker unreachable|no sign-in form|sign-in form not found/i.test(text) ||
       Number(o.httpStatus) === 502 || Number(o.httpStatus) === 503) {
     return { outcome: 'site_down', reason: 'site_down', message: 'The site is down or unreachable right now, so the login could not be checked — it was not saved. Try again when the site is back.' };
   }
-  const onLoginPage = /\/(login|signin|sign-in|auth)(\/|$|\?|#)/i.test(url) || /login\/index\.php/i.test(url);
-  const rejected = /invalid (login|username|password|credentials)|incorrect (password|username)|wrong password|login failed|sign-in failed|authentication failed|please try again/i.test(text);
-  if (rejected || (onLoginPage && /password|log ?in|sign ?in/i.test(text))) {
-    return { outcome: 'wrong_password', reason: 'wrong_password', message: 'The site rejected this email/password — check the password and try again. Nothing was saved.' };
-  }
   // v3.12.38: LOGIN_VERIFIED requires two signals where feasible
   // (worker verdict + page evidence past the login wall). A lone
-  // 'Signed in' step on/near the login page is not proof.
+  // 'Signed in' step on/near the login page is not proof. Checked
+  // before the timeout verdict so a needs_step_plan result that
+  // DID sign in (checkpoint saved) is not read as a timeout.
   const lv = loginVerifiedSignals({ steps, result: text, url, status });
   if (lv.verified && !/verification code|log ?in to continue/i.test(text)) {
     return { outcome: 'signed_in', reason: 'signed_in', signals: lv.signals,
       loginDoneContinue: lv.loginDoneContinue,
       message: 'Signed in — login verified and saved.' };
+  }
+  // Slow / timed out / still on the login page with NO explicit
+  // rejection: the password was never proven wrong. Say so and
+  // ask for a retry instead of blaming the password.
+  const onLoginPage = /\/(login|signin|sign-in|auth)(\/|$|\?|#)/i.test(url) || /login\/index\.php/i.test(url);
+  const stillLogin = /still on a (login|sign-in) page|sign-in did not complete|still (signing|logging) in/i.test(text);
+  const timedOut = o.timedOut === true || o.timeout === true ||
+    o.errorCode === 'login_timeout' || o.errorCode === 'timeout' ||
+    /timed out|timeout|took too long/i.test(text) ||
+    status === 'running' || status === 'pending' || status === 'queued';
+  if (timedOut || stillLogin || onLoginPage) {
+    return { outcome: 'login_timeout', reason: 'login_timeout',
+      message: 'The site was too slow to finish signing in, so Doom could not verify this login in time — nothing was saved, and this does not mean the password is wrong. Tap Sign in again to retry.' };
   }
   return { outcome: 'unknown', reason: 'unknown', message: 'The sign-in could not be verified — the login was not saved. Try again.' };
 }
@@ -2091,12 +2148,29 @@ async function vaultLoginVerify(body) {
     }
     if (isFirestoreQuotaError(e)) throw e;
     const c = classifyLoginResult({ error: String((e && e.message) || 'worker error') });
-    return { status: 200, body: { ok: false, reason: c.reason === 'unknown' ? 'site_down' : c.reason, saved: false, site, email, message: c.message } };
+    // v3.12.42: reason and message must agree — an unclassified
+    // worker error is site_down with the site_down message, a
+    // timeout keeps login_timeout (never wrong_password).
+    if (c.reason === 'unknown') {
+      return { status: 200, body: { ok: false, reason: 'site_down', saved: false, site, email,
+        message: 'The site is down or unreachable right now, so the login could not be checked — it was not saved. Try again when the site is back.' } };
+    }
+    return { status: 200, body: { ok: false, reason: c.reason, saved: false, site, email, message: c.message } };
   }
   const steps = final && Array.isArray(final.steps) ? final.steps.map(s => (s && s.text) || s) : [];
+  // v3.12.42: the poll deadline expiring with the job still
+  // running is a login_timeout, not a wrong password; the diag /
+  // notes / snapshot ride along so an explicit invalid-login
+  // rejection is still seen (needs_step_plan noise included).
+  const finalStatus = final ? String(final.status || '') : '';
   const cls = classifyLoginResult({
-    status: final ? final.status : 'running', steps,
-    result: final ? String(final.result || '') : '', url: (final && final.url) || url
+    status: finalStatus || 'running', steps,
+    result: final ? String(final.result || '') : '',
+    diag: final ? String(final.diag || '') : '',
+    notes: final && Array.isArray(final.notes) ? final.notes : [],
+    snapshotText: final && final.snapshot ? String(final.snapshot.text || '') : '',
+    timedOut: !final || (finalStatus !== 'done' && finalStatus !== 'failed' && finalStatus !== 'waiting_code'),
+    url: (final && final.url) || url
   });
   if (cls.outcome === 'signed_in') {
     if (!save) {
@@ -3998,7 +4072,7 @@ async function agentToolCall(name, args, ctx) {
         // Logins panel. runAgent stops this turn on ctx.needsLogin.
         // account names WHICH account is missing, so the card adds that
         // account without overwriting the others saved on the site.
-        ctx.needsLogin = { site: normSite(loginSite), ...(account ? { account } : {}) };
+        ctx.needsLogin = noSavedLoginPayload(loginSite, account);
         return { error: 'no_saved_login', site: loginSite, account: account || '', needsLogin: ctx.needsLogin, hint: 'No saved login for this site/account. The dashboard shows a login card in the chat — stop here.' };
       }
     }
@@ -4278,7 +4352,9 @@ async function agentToolCall(name, args, ctx) {
     // The dashboard renders an inline login card in the chat for this
     // site/account; runAgent stops this turn on ctx.needsLogin. The
     // card ADDS this account — other saved accounts are kept.
-    ctx.needsLogin = { site: normSite(site), ...(account ? { account } : {}) };
+    ctx.needsLogin = needsLoginPayload(site, account, 'login_required',
+      'Login required for ' + normSite(site) + (account ? ' (' + account + ')' : '') +
+      ' — enter the email and password in the login card; Doom checks the sign-in first and saves only if it works.');
     return { needsLogin: ctx.needsLogin };
   }
 
@@ -4540,7 +4616,7 @@ async function agentToolCall(name, args, ctx) {
         // without overwriting them. No account / none saved -> card.
         const { logins } = await vaultListAccounts().catch(() => ({ logins: [] }));
         const saved = logins.filter(l => vaultSiteMatches(l.site, site));
-        ctx.needsLogin = { site: normSite(site), ...(account ? { account } : {}) };
+        ctx.needsLogin = noSavedLoginPayload(site, account);
         if (account && saved.length) {
           return { error: 'wrong_account', site, account, savedEmail: saved[0].email, savedEmails: saved.map(l => l.email),
             needsLogin: ctx.needsLogin,
@@ -6670,7 +6746,7 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
       toolCalls.push('check_login');
       if (!geminiLogin) {
         toolCalls.push('request_login');
-        return { answer: needsLoginAnswer('gemini', rawOrder), toolCalls, browserJob: null, needsLogin: { site: 'gemini' } };
+        return { answer: needsLoginAnswer('gemini', rawOrder), toolCalls, browserJob: null, needsLogin: noSavedLoginPayload('gemini', '') };
       }
       // The Gemini API needs no login — a saved login only means the
       // vault has one for other uses. Never claim a sign-in happened
@@ -6729,7 +6805,7 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
         // other accounts and their running jobs are untouched.
         toolCalls.push('request_login');
         return { answer: needsLoginAnswer(cw.site, rawOrder), toolCalls, browserJob: null,
-          needsLogin: { site: normSite(cw.site), ...(cw.account ? { account: cw.account } : {}) } };
+          needsLogin: noSavedLoginPayload(cw.site, cw.account) };
       }
       const account = gated.login.email || cw.account || '';
       const plan = courseworkPlan(cw.site);
@@ -6831,7 +6907,7 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
     if (!savedLogin) {
       toolCalls.push('request_login');
       return { answer: needsLoginAnswer(site, rawOrder), toolCalls, browserJob: null,
-        needsLogin: { site: normSite(site), ...(account ? { account } : {}) } };
+        needsLogin: noSavedLoginPayload(site, account) };
     }
     const lctx = { history: hist, deadline, browserJob: null, allowLogin, loginAccount, progress: prog, order: rawOrder, chatId: chatId || null, transientLogin, permissions: schedPerms };
     toolCalls.push('open_browser');
@@ -6839,8 +6915,10 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
     let lresult = await agentToolCall('open_browser', { instruction: rawOrder, url, loginSite: site, account: savedLogin.email || account }, lctx);
     if (lctx.browserJob) browserJob = lctx.browserJob;
     if (lctx.needsLogin || (lresult && lresult.needsLogin)) {
+      // v3.12.42: keep the payload open_browser built (reason/
+      // message included) instead of rebuilding a bare one.
       return { answer: needsLoginAnswer(site, rawOrder), toolCalls, browserJob,
-        needsLogin: { site: normSite(site), ...(account ? { account } : {}) } };
+        needsLogin: lctx.needsLogin || (lresult && lresult.needsLogin) || noSavedLoginPayload(site, account) };
     }
     if (lresult && lresult.error === 'click_effect_unverified') {
       // v3.12.39: login/page may have been reached, but the ordered
@@ -11835,7 +11913,8 @@ function clientApkCode(body, req) {
    mocked Firestore fetch; no secrets returned). */
 export const __vault = {
   BACKEND_VERSION, vaultDocId, pickLoginAccount, accountMatchesEmail, vaultSiteMatches,
-  classifyLoginResult, isFirestoreQuotaError, vaultErrorResponse,
+  classifyLoginResult, needsLoginPayload, noSavedLoginPayload,
+  isFirestoreQuotaError, vaultErrorResponse,
   knownLoginUrl, parseAccountFromOrder, normalizeLoginAccountSelection,
   selectedAccountForSite, saveVaultLogin, getLogin,
   getLoginGated, vaultListAccounts, resolveVaultTarget, deleteVaultAccounts,
