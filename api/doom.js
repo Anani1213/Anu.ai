@@ -121,7 +121,7 @@ import { existsSync } from 'node:fs';
 import { gunzipSync, deflateSync } from 'node:zlib';
 
 export const config = { maxDuration: 60 };
-const BACKEND_VERSION = '3.12.39'; // v3.12.39 live-verification: click/navigation executed requires effect evidence (final URL matching the target/tab or a snapshot showing the clicked state; a lane ok without evidence falls back to the deterministic worker step-action click-text, verified by final URL, else honest click_effect_unverified failure — never executed:true on a lane/worker claim alone) + credential values redacted from all returned answer/result/snapshot text (transient login password and explicit demo/page passwords alike). Embedded frontend stays 5.16.11 (UI show-first hold). // v3.12.38 raw-order parsing (SOUL/MEMORY/facts/photo context never hijacks deterministic routing), login-then-continue (checkpointed goal+pending steps resume automatically after vault-login/card; login_done_continue drives next step; LOGIN_VERIFIED needs two signals), general action execution (lane/browser busy queue+backoff then worker step-action click/fill fallback), explicit in-order credentials transient-only/redacted, scheduled permissions in deterministic branches, schedule-sync union-merge, reserved chatId denylist, gmailConfigured async stored-token, briefing/export partial:true on storage failure. Embedded frontend stays 5.16.11 (UI show-first hold). // v3.12.37 Digital Amhara login: lane skipped for DA login/course orders (lane ate turn budget, poll expired while worker job still running, backend falsely said sign-in form not found under a visible form); login branch reports still-signing-in honestly, form-not-found only on explicit worker verdict // v3.12.36 browser-action routing: open_browser action instructions (click/fill/type/submit/post/edit/finish + Amharic) execute via browser-use lane first, honest hint on lane failure + worker fallback; Railway default provider (CloudBrowser trial ended, explicit auto/cloudbrowser honoured) + CB action misses fail honestly; lane fallback on click/field/option/action misses; course server-overrides Digital-Amhara-only; browser_step type/select/scroll + alias normalization // v3.12.35 embedded OTA 5.16.11 working dots persist + worker login redirect fix // v3.12.34 browser-agent lanes: browser-use worker sidecar + Skyvern fallback after login/form failures only (DOOM_AGENT_LANES=auto|off, worker POST /run/agent with exec token + one Gemini pool key, cert/captcha/download guards, 55s step budget), Manus adapter env-gated prepare-only (MANUS_API_KEY, no signup/card), Genspark manual-overflow brief (no public API, GENSPARK_API_KEY reserved), connector + health agentLanes, owner agent-lane-check diagnostic // v3.12.31 embedded OTA 5.16.9 overnight frontend audit (offline fingerprint unlock, deep-link retry, voice failsafe, unknown-view guard, selection/outbox/toast/switch fixes) // v3.12.30 overnight audit: Gemini per-model circuit breaker (3.8/3.6 live 503 no longer walked first on every call) + per-attempt budget split, search-grounding 503 failover + key/time caps, CloudBrowser failure breaker (trial expiry -> Railway without paying CB latency every step) + 40s CB step budget inside Vercel 60s, vault site-alias symmetric match, parallel model-check // v3.12.29 embedded OTA 5.16.8 header blur removed (Muse top fade) // v3.12.28 free upgrades: Gemini model ladder (3.8/3.6 Flash -> 3.5 Flash-Lite, per-model quota failover), Groq agent qwen3.8-27b fallback, OpenRouter free router first, Steel/Hyperbrowser/Kernel CDP browser adapters env-gated (Railway default), owner model-check // v3.12.27 embedded OTA 5.16.6 Select All contained to one message // v3.12.26 embedded OTA 5.16.5 professional UI (selection lock, card grid buttons) // v3.12.25 OTA boot fix: embedded 5.16.4 (window.stop killed DOMContentLoaded in applied bundles) // v3.12.24 slow-site: CB navigate retry+partial-load check, browser-status retryable/provider honest status, embedded OTA 5.16.1 card auto-retry // v3.12.23 backend audit fixes (CB stale-session eviction, vault sec-account exactness, scheduled-permission coverage + scheduled emailSend, email recipient-bound confirmation + header-injection guard, push deep-link for login/email/code outcomes + empty data values dropped, OTA manifest cache coherence + embedded chunk count, schedule-tick merge-not-overwrite, lease claim verify). Embedded frontend bundle is 5.16 (minApkCode 27: older/unknown APKs are offered the full 5.16 APK, never the 5.16 frontend OTA, which would claim versionCode 27 and suppress the APK update). // v3.12.22 notification deep-link: stable msg ids, push data chatId/msgId, briefing/job post into chat before push, embedded OTA 5.15.1 // v3.12.21 final 5.15: push icon/color/channel explicit, embedded frontend 5.15, APK 5.15/25 manifest // v3.12.20 CB get_page_content pageData{title,url,bodyText} normalized // v3.12.19 CB connect_to_browser needs caller-invented sessionId + browserAddress (docs) // v3.12.18 CB open: keepOpen 300 + recoverSession, unique-label retry on 406 duplicate label // v3.12.17 CB diagnostics: summary/status values in fallback reason // v3.12.16 CB MCP envelope unwrap {success,summary,status,data} — sessionId lives in .data // v3.12.15 CB open_browser response-shape diagnostics in fallback reason // v3.12.14 owner-only browser-check diagnostic (provider + fallback reason, harmless read) // v3.12.13 cloudbrowser in CONNECTOR_DEFS + health field, provider/fallback reason in job log, CB result normalized to snapshot shape // v3.12.12 CloudBrowser MCP provider (auto fallback Railway) // // v3.12.11 embedded OTA 5.14.3 boot recovery (delegation-first taps, guarded render, stray-overlay clear, 8s recovery card) // v3.12.10 embedded OTA 5.14.2 lock-cover failsafe (tap/timeout gate, embedded figure avatar, guarded boot) // // v3.12.9 OTA quota-proof: embedded 5.14.1 bundle + current manifest defaults, zero Firestore reads for manifest/bundle // v3.12.8 VAULT FIX: multi-account vault (site__sha256(email) docs, legacy migrate), index+5min cache quota resilience (storage_quota 503, stale list), verify-before-save vault-login, account threaded through coursework/login/open_browser/start_long_job/resolveJobLogin/check+list_logins; jobs bound to account+vaultId for 3 parallel accounts // v3.12.7 STALL FIX: browserWorkerStep returns worker body (missing return made every browser_step no_result, silent infinite drive loop, heartbeat masked by lease saves) + no-progress tick escalation + login-block pauses with exact reason // // v3.12.6 worker-error fast recovery (8s first backoff, step_in_progress=busy not ladder, novel-progress-only ladder reset, error detail in job log) + verify-before-done enforced in code (complete_long_step needs evidence, finish_long_job needs every plan step evidenced, started/done claim guard) // v3.12.5 waiting_input skip/continue resume (assessment pause must not trap whole audit) // v3.12.4 coursework/long-browser orders -> durable long job (never ephemeral open_browser); coordinator excludes coursework + memory items // v3.12.3 lockout: trim COUNCIL_KEY env + given key (pasted newline locked owner out) // v3.12.2 lockout recovery: public OTA manifest/bundle read + key-check // v3.12.0 brain routing/eval, python delegation, Ge'ez PDF, memory synthesis, connector status, push completeness
+const BACKEND_VERSION = '3.12.40'; // v3.12.40 logout/sequence effect evidence: login-demo-then-Logout ends back on /login (final URL == start, correct) and the v3.12.39 click-effect gate rejected it as unverified — a logout/sign-out click is now evidenced by logged-out page text, by an intermediate secure page (trail URL / notes / verified login) + the login form reappearing (username/password fields, secure area gone), or by a secure/non-login start transitioning to the login form; login-then-act round trips (intermediate secure page + final state back at the start) count too. An untouched login page with only a "Clicked Logout" claim still fails. Embedded frontend stays 5.16.11 (UI show-first hold). // v3.12.39 live-verification: click/navigation executed requires effect evidence (final URL matching the target/tab or a snapshot showing the clicked state; a lane ok without evidence falls back to the deterministic worker step-action click-text, verified by final URL, else honest click_effect_unverified failure — never executed:true on a lane/worker claim alone) + credential values redacted from all returned answer/result/snapshot text (transient login password and explicit demo/page passwords alike). Embedded frontend stays 5.16.11 (UI show-first hold). // v3.12.38 raw-order parsing (SOUL/MEMORY/facts/photo context never hijacks deterministic routing), login-then-continue (checkpointed goal+pending steps resume automatically after vault-login/card; login_done_continue drives next step; LOGIN_VERIFIED needs two signals), general action execution (lane/browser busy queue+backoff then worker step-action click/fill fallback), explicit in-order credentials transient-only/redacted, scheduled permissions in deterministic branches, schedule-sync union-merge, reserved chatId denylist, gmailConfigured async stored-token, briefing/export partial:true on storage failure. Embedded frontend stays 5.16.11 (UI show-first hold). // v3.12.37 Digital Amhara login: lane skipped for DA login/course orders (lane ate turn budget, poll expired while worker job still running, backend falsely said sign-in form not found under a visible form); login branch reports still-signing-in honestly, form-not-found only on explicit worker verdict // v3.12.36 browser-action routing: open_browser action instructions (click/fill/type/submit/post/edit/finish + Amharic) execute via browser-use lane first, honest hint on lane failure + worker fallback; Railway default provider (CloudBrowser trial ended, explicit auto/cloudbrowser honoured) + CB action misses fail honestly; lane fallback on click/field/option/action misses; course server-overrides Digital-Amhara-only; browser_step type/select/scroll + alias normalization // v3.12.35 embedded OTA 5.16.11 working dots persist + worker login redirect fix // v3.12.34 browser-agent lanes: browser-use worker sidecar + Skyvern fallback after login/form failures only (DOOM_AGENT_LANES=auto|off, worker POST /run/agent with exec token + one Gemini pool key, cert/captcha/download guards, 55s step budget), Manus adapter env-gated prepare-only (MANUS_API_KEY, no signup/card), Genspark manual-overflow brief (no public API, GENSPARK_API_KEY reserved), connector + health agentLanes, owner agent-lane-check diagnostic // v3.12.31 embedded OTA 5.16.9 overnight frontend audit (offline fingerprint unlock, deep-link retry, voice failsafe, unknown-view guard, selection/outbox/toast/switch fixes) // v3.12.30 overnight audit: Gemini per-model circuit breaker (3.8/3.6 live 503 no longer walked first on every call) + per-attempt budget split, search-grounding 503 failover + key/time caps, CloudBrowser failure breaker (trial expiry -> Railway without paying CB latency every step) + 40s CB step budget inside Vercel 60s, vault site-alias symmetric match, parallel model-check // v3.12.29 embedded OTA 5.16.8 header blur removed (Muse top fade) // v3.12.28 free upgrades: Gemini model ladder (3.8/3.6 Flash -> 3.5 Flash-Lite, per-model quota failover), Groq agent qwen3.8-27b fallback, OpenRouter free router first, Steel/Hyperbrowser/Kernel CDP browser adapters env-gated (Railway default), owner model-check // v3.12.27 embedded OTA 5.16.6 Select All contained to one message // v3.12.26 embedded OTA 5.16.5 professional UI (selection lock, card grid buttons) // v3.12.25 OTA boot fix: embedded 5.16.4 (window.stop killed DOMContentLoaded in applied bundles) // v3.12.24 slow-site: CB navigate retry+partial-load check, browser-status retryable/provider honest status, embedded OTA 5.16.1 card auto-retry // v3.12.23 backend audit fixes (CB stale-session eviction, vault sec-account exactness, scheduled-permission coverage + scheduled emailSend, email recipient-bound confirmation + header-injection guard, push deep-link for login/email/code outcomes + empty data values dropped, OTA manifest cache coherence + embedded chunk count, schedule-tick merge-not-overwrite, lease claim verify). Embedded frontend bundle is 5.16 (minApkCode 27: older/unknown APKs are offered the full 5.16 APK, never the 5.16 frontend OTA, which would claim versionCode 27 and suppress the APK update). // v3.12.22 notification deep-link: stable msg ids, push data chatId/msgId, briefing/job post into chat before push, embedded OTA 5.15.1 // v3.12.21 final 5.15: push icon/color/channel explicit, embedded frontend 5.15, APK 5.15/25 manifest // v3.12.20 CB get_page_content pageData{title,url,bodyText} normalized // v3.12.19 CB connect_to_browser needs caller-invented sessionId + browserAddress (docs) // v3.12.18 CB open: keepOpen 300 + recoverSession, unique-label retry on 406 duplicate label // v3.12.17 CB diagnostics: summary/status values in fallback reason // v3.12.16 CB MCP envelope unwrap {success,summary,status,data} — sessionId lives in .data // v3.12.15 CB open_browser response-shape diagnostics in fallback reason // v3.12.14 owner-only browser-check diagnostic (provider + fallback reason, harmless read) // v3.12.13 cloudbrowser in CONNECTOR_DEFS + health field, provider/fallback reason in job log, CB result normalized to snapshot shape // v3.12.12 CloudBrowser MCP provider (auto fallback Railway) // // v3.12.11 embedded OTA 5.14.3 boot recovery (delegation-first taps, guarded render, stray-overlay clear, 8s recovery card) // v3.12.10 embedded OTA 5.14.2 lock-cover failsafe (tap/timeout gate, embedded figure avatar, guarded boot) // // v3.12.9 OTA quota-proof: embedded 5.14.1 bundle + current manifest defaults, zero Firestore reads for manifest/bundle // v3.12.8 VAULT FIX: multi-account vault (site__sha256(email) docs, legacy migrate), index+5min cache quota resilience (storage_quota 503, stale list), verify-before-save vault-login, account threaded through coursework/login/open_browser/start_long_job/resolveJobLogin/check+list_logins; jobs bound to account+vaultId for 3 parallel accounts // v3.12.7 STALL FIX: browserWorkerStep returns worker body (missing return made every browser_step no_result, silent infinite drive loop, heartbeat masked by lease saves) + no-progress tick escalation + login-block pauses with exact reason // // v3.12.6 worker-error fast recovery (8s first backoff, step_in_progress=busy not ladder, novel-progress-only ladder reset, error detail in job log) + verify-before-done enforced in code (complete_long_step needs evidence, finish_long_job needs every plan step evidenced, started/done claim guard) // v3.12.5 waiting_input skip/continue resume (assessment pause must not trap whole audit) // v3.12.4 coursework/long-browser orders -> durable long job (never ephemeral open_browser); coordinator excludes coursework + memory items // v3.12.3 lockout: trim COUNCIL_KEY env + given key (pasted newline locked owner out) // v3.12.2 lockout recovery: public OTA manifest/bundle read + key-check // v3.12.0 brain routing/eval, python delegation, Ge'ez PDF, memory synthesis, connector status, push completeness
 
 /* ── Env ── */
 const GROQ_KEY = (process.env.GROQ_API_KEY || '').trim();
@@ -480,7 +480,26 @@ function busyCodeOf(src) {
          (effect/verified flag or urlBefore != urlAfter).
    Submit/save-style clicks also count a URL change (the form
    navigated). Fill/type/select/scroll-only orders are not
-   click/navigation and keep their existing behaviour. */
+   click/navigation and keep their existing behaviour.
+   v3.12.40: a login-then-Logout sequence ENDS where it started
+   (/login -> /secure -> /login), so final==start URL is the
+   CORRECT outcome, not a missing effect — the gate rejected it
+   and the answer said "could not verify". Logout/sign-out is
+   evidenced by page STATE, not URL change:
+     (d) logged-out text on the final page ("You logged out of
+         the secure area!") with the secure area gone; or
+     (e) sequence evidence: an intermediate secure page (trail
+         URL, notes/steps, actionResult urlBefore, or a verified
+         login) AND the final login form reappearing
+         (username/password fields present, secure area gone); or
+     (f) a secure/non-login start transitioning to the login
+         form (secure area gone, URL changed).
+   Login-then-act round trips (intermediate secure page + final
+   state back at the start URL, e.g. click Back/Home/Logout)
+   count the same way. An untouched login page carrying only a
+   "Clicked Logout" claim has none of (d)-(f) and still fails:
+   the login form alone, at the start URL, is the initial state,
+   not evidence anything happened. */
 function normUrlForEvidence(u) {
   const raw = String(u || '').trim();
   if (!raw) return '';
@@ -528,6 +547,108 @@ function clickTargetsOf(actions) {
     .map(a => a.type === 'submit' ? 'submit' : String(a.text || '').trim())
     .filter(Boolean);
 }
+/* v3.12.40 logout/sequence helpers (pure). */
+function isLogoutTargetText(t) {
+  return /\b(log\s?out|sign\s?out|logout|signout)\b/i.test(String(t || ''));
+}
+function urlPathForEvidence(u) {
+  try { return new URL(String(u || '')).pathname.toLowerCase(); }
+  catch (_e) { return String(u || '').toLowerCase(); }
+}
+function isLoginPageUrl(u) {
+  return /\/(login|signin|sign-in|auth)(\/|$|\?|#)/i.test(String(u || '')) ||
+    /login\/index\.php/i.test(String(u || ''));
+}
+function isSecurePageUrl(u) {
+  return /\/(secure|dashboard|account|profile|my-courses|my\/courses)(\/|$|\?|#)/i
+    .test(urlPathForEvidence(u));
+}
+/* Login form reappearing: username/email AND password fields,
+   structured (fields/inputs/forms) or as page-text labels. */
+function loginFormEvidence(snap, text) {
+  const items = [];
+  const collect = (arr) => {
+    for (const item of (Array.isArray(arr) ? arr : [])) {
+      if (!item) continue;
+      if (typeof item === 'string') { items.push(item); continue; }
+      if (typeof item === 'object') {
+        items.push([item.type, item.name, item.id, item.label,
+          item.placeholder, item.text, item.title]
+          .filter(Boolean).join(' '));
+        collect(item.fields); collect(item.inputs);
+      }
+    }
+  };
+  collect(snap && snap.fields); collect(snap && snap.inputs);
+  collect(snap && snap.forms);
+  const structured = items.join('\n');
+  if (/\b(user\s?name|username|email|login id)\b/i.test(structured) &&
+      /\b(password|passwd|pwd)\b/i.test(structured)) return true;
+  const t = String(text || '');
+  return /\b(user\s?name|username|email)\b/i.test(t) &&
+    /\bpassword\b/i.test(t);
+}
+/* Secure/logged-in area still on the final page. The logged-out
+   flash ("logged out of the secure area") is NOT presence. */
+function secureAreaPresent(snap, text, finalUrl) {
+  if (/\/secure(\/|$|\?|#)/i.test(urlPathForEvidence(finalUrl))) return true;
+  const t = String(text || '');
+  if (/welcome to the secure area|you logged into a secure area|logged into a secure area/i.test(t))
+    return true;
+  for (const k of ['buttons', 'links']) {
+    const arr = (snap && Array.isArray(snap[k])) ? snap[k] : [];
+    if (arr.some(item => item && isLogoutTargetText(
+        String(item.text || item.label || item.title || '').trim()) &&
+        /^(log\s?out|sign\s?out|logout|signout)$/i.test(
+          String(item.text || item.label || item.title || '').trim())))
+      return true;
+  }
+  return false;
+}
+function loggedOutPageText(text) {
+  return /\b(you (?:have )?(?:been )?(?:logged|signed) out|logged out of|signed out of|successfully (?:logged|signed) out|(?:logout|log out|sign out|signout) (?:successful|complete|completed)|you are (?:now )?(?:logged|signed) out)\b/i
+    .test(String(text || ''));
+}
+/* Intermediate secure page in a login-then-act sequence: a trail
+   URL on a secure/dashboard page, notes/steps showing the secure
+   page or a successful sign-in, an actionResult that started on
+   a secure page, or a verified-login flag. A bare "Clicked X"
+   note is none of these. Returns {found, url}. */
+function intermediateSecureEvidence(result, finalUrl) {
+  const trail = [];
+  const collectUrls = (arr) => {
+    for (const item of (Array.isArray(arr) ? arr : [])) {
+      if (!item) continue;
+      if (typeof item === 'string') trail.push(item);
+      else if (typeof item === 'object' && item.url) trail.push(String(item.url));
+    }
+  };
+  collectUrls(result.visitedUrls); collectUrls(result.history);
+  collectUrls(result.trail); collectUrls(result.sequence);
+  collectUrls(result.urls); collectUrls(result.intermediateUrls);
+  const noteItems = [...(Array.isArray(result.notes) ? result.notes : []),
+    ...(Array.isArray(result.steps) ? result.steps : [])];
+  for (const n of noteItems) {
+    if (n && typeof n === 'object' && n.url) trail.push(String(n.url));
+    const txt = String((n && n.text) || n || '');
+    for (const m of txt.matchAll(/https?:\/\/[^\s"')]+/gi)) trail.push(m[0]);
+  }
+  const ars = Array.isArray(result.actionResults) ? result.actionResults : [];
+  for (const a of ars) {
+    if (!a) continue;
+    if (a.urlBefore) trail.push(String(a.urlBefore));
+    if (a.urlAfter) trail.push(String(a.urlAfter));
+  }
+  const url = trail.find(u => isSecurePageUrl(u) &&
+    normUrlForEvidence(u) !== normUrlForEvidence(finalUrl)) || '';
+  if (url) return { found: true, url };
+  const trailText = noteItems.map(n => String((n && n.text) || n || '')).join('\n');
+  if (/welcome to the secure area|you logged into|logged into a secure area|secure area (?:page|reached|opened|loaded)|\/secure\b|signed in as|logged in as|login successful|sign-in successful/i
+      .test(trailText))
+    return { found: true, url: '' };
+  if (result.loginVerified === true) return { found: true, url: '' };
+  return { found: false, url: '' };
+}
 function actionEffectEvidence(input) {
   const o = input || {};
   const result = (o.result && typeof o.result === 'object') ? o.result : {};
@@ -537,13 +658,18 @@ function actionEffectEvidence(input) {
   const actions = Array.isArray(o.actions) ? o.actions : [];
   let targets = clickTargetsOf(actions);
   let required = targets.length > 0;
+  const instruction = String(o.instruction || '');
   if (!actions.length) {
     // No explicit actions: derive from the instruction itself.
-    const instruction = String(o.instruction || '');
     targets = clickTargetsOf(parseStepActionsFromInstruction(instruction));
     const navTab = instruction.match(
       /\b(?:open|show|view|go to|navigate to|switch to)\s+(?:the\s+)?([A-Za-z][A-Za-z0-9 &_-]{0,40}?)\s+tab\b/i);
     if (!targets.length && navTab) targets = [navTab[1].trim()];
+    // v3.12.40: bare "then log out / sign out" (no click verb) is
+    // still an ordered act whose effect must be evidenced.
+    if (!targets.length && isLogoutTargetText(instruction) &&
+        !/\b(?:do not|don't|never|without)\s+(?:click\s+)?(?:log\s?out|sign\s?out)\b/i.test(instruction))
+      targets = ['Logout'];
     required = targets.length > 0 ||
       /\b(click|tap|press)\b/i.test(instruction) || /ንካ/.test(instruction);
   }
@@ -568,6 +694,35 @@ function actionEffectEvidence(input) {
     }
   }
   const text = String(snap.text || result.text || result.result || '');
+  /* v3.12.40: logout/sign-out + login-then-act sequence evidence.
+     Final URL == start URL is correct after login -> Logout, so
+     state decides: logged-out page text, an intermediate secure
+     page followed by the login form reappearing (username/
+     password fields, secure area gone), or a secure/non-login
+     start transitioning to that form. The login form alone at
+     the start URL (untouched page, claim only) evidences nothing. */
+  const logoutIntent = isLogoutTargetText(target) ||
+    (isLogoutTargetText(instruction) &&
+     !/\b(?:do not|don't|never|without)\s+(?:click\s+)?(?:log\s?out|sign\s?out)\b/i.test(instruction));
+  const loginForm = loginFormEvidence(snap, text);
+  const secureGone = !secureAreaPresent(snap, text, finalUrl);
+  const finalLoginState = secureGone && (loginForm || isLoginPageUrl(finalUrl));
+  if (logoutIntent && secureGone &&
+      loggedOutPageText([text, snap.title, result.title].filter(Boolean).join('\n')))
+    return { ...base, evidenced: true, reason: 'logout_logged_out_text' };
+  const intermediate = intermediateSecureEvidence(result, finalUrl);
+  if (logoutIntent && intermediate.found && finalLoginState)
+    return { ...base, evidenced: true, reason: 'logout_sequence_secure_to_login' };
+  if (logoutIntent && urlChanged && finalLoginState && loginForm &&
+      startUrl && !isLoginPageUrl(startUrl))
+    return { ...base, evidenced: true, reason: 'logout_login_form_reappeared' };
+  if (/\b(log\s?in|sign\s?in)\b/i.test(instruction) && intermediate.found &&
+      secureGone && finalUrl && startUrl &&
+      normUrlForEvidence(finalUrl) === normUrlForEvidence(startUrl) &&
+      (logoutIntent ||
+       /^(back|home|return\b.*|log\s?in|sign\s?in|main page)$/i.test(target.trim())) &&
+      (loginForm || isLoginPageUrl(finalUrl) || loggedOutPageText(text)))
+    return { ...base, evidenced: true, reason: 'login_sequence_round_trip' };
   if (target && text) {
     const esc = target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const state = '(selected|active|current tab|aria-selected|checked|expanded)';
@@ -2460,7 +2615,8 @@ async function cloudBrowserStep(url, { jobId, loginSite, account, actions, shot,
     // job code reads out.snapshot.text; without this a page served
     // by CloudBrowser looked empty to the job.
     snapshot: { url: pageUrl, title: d.title || '', text: pageText,
-      links: d.links || [], forms: d.forms || [], buttons: d.buttons || [] },
+      links: d.links || [], forms: d.forms || [], buttons: d.buttons || [],
+      fields: d.fields || [], inputs: d.inputs || [] },
     notes: results.map(r => r.type + ': ' + (r.ok === false ? ('failed ' + (r.error || '')) : 'ok')),
     actionResults: results, captcha, screenshot
   };
@@ -7323,8 +7479,21 @@ function normalizeAgentLaneResult(laneId, url, httpOk, status, body, fallbackRea
   const out = { ok, provider: laneId, lane: laneId, url: pageUrl, title, text,
     notes, fallbackReason: String(fallbackReason || body.fallbackReason || '') };
   if (snap || text) out.snapshot = snap || { url: pageUrl, title, text,
-    links: body.links || [], forms: body.forms || [], buttons: body.buttons || [] };
+    links: body.links || [], forms: body.forms || [], buttons: body.buttons || [],
+    fields: body.fields || [], inputs: body.inputs || [] };
   if (Array.isArray(body.actionResults)) out.actionResults = body.actionResults;
+  // v3.12.40: keep the sequence trail (intermediate secure page)
+  // so login-then-act effect evidence can see it; URLs redacted.
+  if (Array.isArray(body.steps)) out.steps = body.steps;
+  for (const k of ['visitedUrls', 'history', 'trail', 'sequence',
+      'urls', 'intermediateUrls']) {
+    if (Array.isArray(body[k]))
+      out[k] = body[k].map(u => typeof u === 'string'
+        ? redactCredentialValues(u)
+        : (u && typeof u === 'object' && u.url
+          ? { ...u, url: redactCredentialValues(String(u.url)) } : u));
+  }
+  if (body.loginVerified === true) out.loginVerified = true;
   if (typeof body.screenshot === 'string' && body.screenshot) out.screenshot = body.screenshot;
   if (body.captcha) out.captcha = true;
   if (body.needsUser || body.needs_user) out.needsUser = true;
@@ -15189,6 +15358,8 @@ export const __backend312 = {
   agentToolCall, defaultSubtaskRunner, mergeCoordinatorResults,
   rawOrderText, parseExplicitCredentials, redactOrderCredentials,
   redactCredentialValues, redactBrowserResultText, actionEffectEvidence,
+  isLogoutTargetText, loginFormEvidence, secureAreaPresent,
+  loggedOutPageText, intermediateSecureEvidence,
   clickTargetsOf, urlMatchesClickTarget,
   parseStepActionsFromInstruction, loginVerifiedSignals, isBusyCode,
   busyCodeOf, isReservedChatId, goalBeyondLogin,
