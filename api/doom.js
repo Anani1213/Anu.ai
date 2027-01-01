@@ -121,7 +121,7 @@ import { existsSync } from 'node:fs';
 import { gunzipSync, deflateSync } from 'node:zlib';
 
 export const config = { maxDuration: 60 };
-const BACKEND_VERSION = '3.12.42'; // v3.12.42 login-failure honesty: classifyLoginResult explicit invalid-login diag = wrong_password, slow/timeout still-on-login with no rejection = login_timeout (retry, never wrong_password), needs_step_plan noise never masks either; needsLogin payloads carry reason/message when known (selected_account_not_saved / no_saved_login); frontend source 5.16.13 retry note uses backend reason/message and never claims a saved login when none is confirmed. Embedded OTA stays 5.16.12 — 5.16.13 NOT embedded/published (parent decides). + // v3.12.41 embedded OTA 5.16.12 audit frontend (approved show-first 31 Dec) + // v3.12.40 logout/sequence effect evidence: login-demo-then-Logout ends back on /login (final URL == start, correct) and the v3.12.39 click-effect gate rejected it as unverified — a logout/sign-out click is now evidenced by logged-out page text, by an intermediate secure page (trail URL / notes / verified login) + the login form reappearing (username/password fields, secure area gone), or by a secure/non-login start transitioning to the login form; login-then-act round trips (intermediate secure page + final state back at the start) count too. An untouched login page with only a "Clicked Logout" claim still fails. Embedded frontend stays 5.16.11 (UI show-first hold). // v3.12.39 live-verification: click/navigation executed requires effect evidence (final URL matching the target/tab or a snapshot showing the clicked state; a lane ok without evidence falls back to the deterministic worker step-action click-text, verified by final URL, else honest click_effect_unverified failure — never executed:true on a lane/worker claim alone) + credential values redacted from all returned answer/result/snapshot text (transient login password and explicit demo/page passwords alike). Embedded frontend stays 5.16.11 (UI show-first hold). // v3.12.38 raw-order parsing (SOUL/MEMORY/facts/photo context never hijacks deterministic routing), login-then-continue (checkpointed goal+pending steps resume automatically after vault-login/card; login_done_continue drives next step; LOGIN_VERIFIED needs two signals), general action execution (lane/browser busy queue+backoff then worker step-action click/fill fallback), explicit in-order credentials transient-only/redacted, scheduled permissions in deterministic branches, schedule-sync union-merge, reserved chatId denylist, gmailConfigured async stored-token, briefing/export partial:true on storage failure. Embedded frontend stays 5.16.11 (UI show-first hold). // v3.12.37 Digital Amhara login: lane skipped for DA login/course orders (lane ate turn budget, poll expired while worker job still running, backend falsely said sign-in form not found under a visible form); login branch reports still-signing-in honestly, form-not-found only on explicit worker verdict // v3.12.36 browser-action routing: open_browser action instructions (click/fill/type/submit/post/edit/finish + Amharic) execute via browser-use lane first, honest hint on lane failure + worker fallback; Railway default provider (CloudBrowser trial ended, explicit auto/cloudbrowser honoured) + CB action misses fail honestly; lane fallback on click/field/option/action misses; course server-overrides Digital-Amhara-only; browser_step type/select/scroll + alias normalization // v3.12.35 embedded OTA 5.16.11 working dots persist + worker login redirect fix // v3.12.34 browser-agent lanes: browser-use worker sidecar + Skyvern fallback after login/form failures only (DOOM_AGENT_LANES=auto|off, worker POST /run/agent with exec token + one Gemini pool key, cert/captcha/download guards, 55s step budget), Manus adapter env-gated prepare-only (MANUS_API_KEY, no signup/card), Genspark manual-overflow brief (no public API, GENSPARK_API_KEY reserved), connector + health agentLanes, owner agent-lane-check diagnostic // v3.12.31 embedded OTA 5.16.9 overnight frontend audit (offline fingerprint unlock, deep-link retry, voice failsafe, unknown-view guard, selection/outbox/toast/switch fixes) // v3.12.30 overnight audit: Gemini per-model circuit breaker (3.8/3.6 live 503 no longer walked first on every call) + per-attempt budget split, search-grounding 503 failover + key/time caps, CloudBrowser failure breaker (trial expiry -> Railway without paying CB latency every step) + 40s CB step budget inside Vercel 60s, vault site-alias symmetric match, parallel model-check // v3.12.29 embedded OTA 5.16.8 header blur removed (Muse top fade) // v3.12.28 free upgrades: Gemini model ladder (3.8/3.6 Flash -> 3.5 Flash-Lite, per-model quota failover), Groq agent qwen3.8-27b fallback, OpenRouter free router first, Steel/Hyperbrowser/Kernel CDP browser adapters env-gated (Railway default), owner model-check // v3.12.27 embedded OTA 5.16.6 Select All contained to one message // v3.12.26 embedded OTA 5.16.5 professional UI (selection lock, card grid buttons) // v3.12.25 OTA boot fix: embedded 5.16.4 (window.stop killed DOMContentLoaded in applied bundles) // v3.12.24 slow-site: CB navigate retry+partial-load check, browser-status retryable/provider honest status, embedded OTA 5.16.1 card auto-retry // v3.12.23 backend audit fixes (CB stale-session eviction, vault sec-account exactness, scheduled-permission coverage + scheduled emailSend, email recipient-bound confirmation + header-injection guard, push deep-link for login/email/code outcomes + empty data values dropped, OTA manifest cache coherence + embedded chunk count, schedule-tick merge-not-overwrite, lease claim verify). Embedded frontend bundle is 5.16 (minApkCode 27: older/unknown APKs are offered the full 5.16 APK, never the 5.16 frontend OTA, which would claim versionCode 27 and suppress the APK update). // v3.12.22 notification deep-link: stable msg ids, push data chatId/msgId, briefing/job post into chat before push, embedded OTA 5.15.1 // v3.12.21 final 5.15: push icon/color/channel explicit, embedded frontend 5.15, APK 5.15/25 manifest // v3.12.20 CB get_page_content pageData{title,url,bodyText} normalized // v3.12.19 CB connect_to_browser needs caller-invented sessionId + browserAddress (docs) // v3.12.18 CB open: keepOpen 300 + recoverSession, unique-label retry on 406 duplicate label // v3.12.17 CB diagnostics: summary/status values in fallback reason // v3.12.16 CB MCP envelope unwrap {success,summary,status,data} — sessionId lives in .data // v3.12.15 CB open_browser response-shape diagnostics in fallback reason // v3.12.14 owner-only browser-check diagnostic (provider + fallback reason, harmless read) // v3.12.13 cloudbrowser in CONNECTOR_DEFS + health field, provider/fallback reason in job log, CB result normalized to snapshot shape // v3.12.12 CloudBrowser MCP provider (auto fallback Railway) // // v3.12.11 embedded OTA 5.14.3 boot recovery (delegation-first taps, guarded render, stray-overlay clear, 8s recovery card) // v3.12.10 embedded OTA 5.14.2 lock-cover failsafe (tap/timeout gate, embedded figure avatar, guarded boot) // // v3.12.9 OTA quota-proof: embedded 5.14.1 bundle + current manifest defaults, zero Firestore reads for manifest/bundle // v3.12.8 VAULT FIX: multi-account vault (site__sha256(email) docs, legacy migrate), index+5min cache quota resilience (storage_quota 503, stale list), verify-before-save vault-login, account threaded through coursework/login/open_browser/start_long_job/resolveJobLogin/check+list_logins; jobs bound to account+vaultId for 3 parallel accounts // v3.12.7 STALL FIX: browserWorkerStep returns worker body (missing return made every browser_step no_result, silent infinite drive loop, heartbeat masked by lease saves) + no-progress tick escalation + login-block pauses with exact reason // // v3.12.6 worker-error fast recovery (8s first backoff, step_in_progress=busy not ladder, novel-progress-only ladder reset, error detail in job log) + verify-before-done enforced in code (complete_long_step needs evidence, finish_long_job needs every plan step evidenced, started/done claim guard) // v3.12.5 waiting_input skip/continue resume (assessment pause must not trap whole audit) // v3.12.4 coursework/long-browser orders -> durable long job (never ephemeral open_browser); coordinator excludes coursework + memory items // v3.12.3 lockout: trim COUNCIL_KEY env + given key (pasted newline locked owner out) // v3.12.2 lockout recovery: public OTA manifest/bundle read + key-check // v3.12.0 brain routing/eval, python delegation, Ge'ez PDF, memory synthesis, connector status, push completeness
+const BACKEND_VERSION = '3.12.43'; // v3.12.43 Phase-1 batch (1 Jan real-phone fail): deterministic fallback step plan ALWAYS attached to action orders (order-type template, plan source tagged; user never sees needs_step_plan), vault pick prefers Verified + Ask-first/account-choice gate (never silently try unverified sec633 over verified sec431), invalid login = one attempt, account label named, no auto-retry (browser-status retryable only on worker-retryable/timeout, never invalid_login), waiting verdicts stay waiting. Embedded OTA stays 5.16.12; frontend source 5.16.14 held show-first. // v3.12.42 login-failure honesty: classifyLoginResult explicit invalid-login diag = wrong_password, slow/timeout still-on-login with no rejection = login_timeout (retry, never wrong_password), needs_step_plan noise never masks either; needsLogin payloads carry reason/message when known (selected_account_not_saved / no_saved_login); frontend source 5.16.13 retry note uses backend reason/message and never claims a saved login when none is confirmed. Embedded OTA stays 5.16.12 — 5.16.13 NOT embedded/published (parent decides). + // v3.12.41 embedded OTA 5.16.12 audit frontend (approved show-first 31 Dec) + // v3.12.40 logout/sequence effect evidence: login-demo-then-Logout ends back on /login (final URL == start, correct) and the v3.12.39 click-effect gate rejected it as unverified — a logout/sign-out click is now evidenced by logged-out page text, by an intermediate secure page (trail URL / notes / verified login) + the login form reappearing (username/password fields, secure area gone), or by a secure/non-login start transitioning to the login form; login-then-act round trips (intermediate secure page + final state back at the start) count too. An untouched login page with only a "Clicked Logout" claim still fails. Embedded frontend stays 5.16.11 (UI show-first hold). // v3.12.39 live-verification: click/navigation executed requires effect evidence (final URL matching the target/tab or a snapshot showing the clicked state; a lane ok without evidence falls back to the deterministic worker step-action click-text, verified by final URL, else honest click_effect_unverified failure — never executed:true on a lane/worker claim alone) + credential values redacted from all returned answer/result/snapshot text (transient login password and explicit demo/page passwords alike). Embedded frontend stays 5.16.11 (UI show-first hold). // v3.12.38 raw-order parsing (SOUL/MEMORY/facts/photo context never hijacks deterministic routing), login-then-continue (checkpointed goal+pending steps resume automatically after vault-login/card; login_done_continue drives next step; LOGIN_VERIFIED needs two signals), general action execution (lane/browser busy queue+backoff then worker step-action click/fill fallback), explicit in-order credentials transient-only/redacted, scheduled permissions in deterministic branches, schedule-sync union-merge, reserved chatId denylist, gmailConfigured async stored-token, briefing/export partial:true on storage failure. Embedded frontend stays 5.16.11 (UI show-first hold). // v3.12.37 Digital Amhara login: lane skipped for DA login/course orders (lane ate turn budget, poll expired while worker job still running, backend falsely said sign-in form not found under a visible form); login branch reports still-signing-in honestly, form-not-found only on explicit worker verdict // v3.12.36 browser-action routing: open_browser action instructions (click/fill/type/submit/post/edit/finish + Amharic) execute via browser-use lane first, honest hint on lane failure + worker fallback; Railway default provider (CloudBrowser trial ended, explicit auto/cloudbrowser honoured) + CB action misses fail honestly; lane fallback on click/field/option/action misses; course server-overrides Digital-Amhara-only; browser_step type/select/scroll + alias normalization // v3.12.35 embedded OTA 5.16.11 working dots persist + worker login redirect fix // v3.12.34 browser-agent lanes: browser-use worker sidecar + Skyvern fallback after login/form failures only (DOOM_AGENT_LANES=auto|off, worker POST /run/agent with exec token + one Gemini pool key, cert/captcha/download guards, 55s step budget), Manus adapter env-gated prepare-only (MANUS_API_KEY, no signup/card), Genspark manual-overflow brief (no public API, GENSPARK_API_KEY reserved), connector + health agentLanes, owner agent-lane-check diagnostic // v3.12.31 embedded OTA 5.16.9 overnight frontend audit (offline fingerprint unlock, deep-link retry, voice failsafe, unknown-view guard, selection/outbox/toast/switch fixes) // v3.12.30 overnight audit: Gemini per-model circuit breaker (3.8/3.6 live 503 no longer walked first on every call) + per-attempt budget split, search-grounding 503 failover + key/time caps, CloudBrowser failure breaker (trial expiry -> Railway without paying CB latency every step) + 40s CB step budget inside Vercel 60s, vault site-alias symmetric match, parallel model-check // v3.12.29 embedded OTA 5.16.8 header blur removed (Muse top fade) // v3.12.28 free upgrades: Gemini model ladder (3.8/3.6 Flash -> 3.5 Flash-Lite, per-model quota failover), Groq agent qwen3.8-27b fallback, OpenRouter free router first, Steel/Hyperbrowser/Kernel CDP browser adapters env-gated (Railway default), owner model-check // v3.12.27 embedded OTA 5.16.6 Select All contained to one message // v3.12.26 embedded OTA 5.16.5 professional UI (selection lock, card grid buttons) // v3.12.25 OTA boot fix: embedded 5.16.4 (window.stop killed DOMContentLoaded in applied bundles) // v3.12.24 slow-site: CB navigate retry+partial-load check, browser-status retryable/provider honest status, embedded OTA 5.16.1 card auto-retry // v3.12.23 backend audit fixes (CB stale-session eviction, vault sec-account exactness, scheduled-permission coverage + scheduled emailSend, email recipient-bound confirmation + header-injection guard, push deep-link for login/email/code outcomes + empty data values dropped, OTA manifest cache coherence + embedded chunk count, schedule-tick merge-not-overwrite, lease claim verify). Embedded frontend bundle is 5.16 (minApkCode 27: older/unknown APKs are offered the full 5.16 APK, never the 5.16 frontend OTA, which would claim versionCode 27 and suppress the APK update). // v3.12.22 notification deep-link: stable msg ids, push data chatId/msgId, briefing/job post into chat before push, embedded OTA 5.15.1 // v3.12.21 final 5.15: push icon/color/channel explicit, embedded frontend 5.15, APK 5.15/25 manifest // v3.12.20 CB get_page_content pageData{title,url,bodyText} normalized // v3.12.19 CB connect_to_browser needs caller-invented sessionId + browserAddress (docs) // v3.12.18 CB open: keepOpen 300 + recoverSession, unique-label retry on 406 duplicate label // v3.12.17 CB diagnostics: summary/status values in fallback reason // v3.12.16 CB MCP envelope unwrap {success,summary,status,data} — sessionId lives in .data // v3.12.15 CB open_browser response-shape diagnostics in fallback reason // v3.12.14 owner-only browser-check diagnostic (provider + fallback reason, harmless read) // v3.12.13 cloudbrowser in CONNECTOR_DEFS + health field, provider/fallback reason in job log, CB result normalized to snapshot shape // v3.12.12 CloudBrowser MCP provider (auto fallback Railway) // // v3.12.11 embedded OTA 5.14.3 boot recovery (delegation-first taps, guarded render, stray-overlay clear, 8s recovery card) // v3.12.10 embedded OTA 5.14.2 lock-cover failsafe (tap/timeout gate, embedded figure avatar, guarded boot) // // v3.12.9 OTA quota-proof: embedded 5.14.1 bundle + current manifest defaults, zero Firestore reads for manifest/bundle // v3.12.8 VAULT FIX: multi-account vault (site__sha256(email) docs, legacy migrate), index+5min cache quota resilience (storage_quota 503, stale list), verify-before-save vault-login, account threaded through coursework/login/open_browser/start_long_job/resolveJobLogin/check+list_logins; jobs bound to account+vaultId for 3 parallel accounts // v3.12.7 STALL FIX: browserWorkerStep returns worker body (missing return made every browser_step no_result, silent infinite drive loop, heartbeat masked by lease saves) + no-progress tick escalation + login-block pauses with exact reason // // v3.12.6 worker-error fast recovery (8s first backoff, step_in_progress=busy not ladder, novel-progress-only ladder reset, error detail in job log) + verify-before-done enforced in code (complete_long_step needs evidence, finish_long_job needs every plan step evidenced, started/done claim guard) // v3.12.5 waiting_input skip/continue resume (assessment pause must not trap whole audit) // v3.12.4 coursework/long-browser orders -> durable long job (never ephemeral open_browser); coordinator excludes coursework + memory items // v3.12.3 lockout: trim COUNCIL_KEY env + given key (pasted newline locked owner out) // v3.12.2 lockout recovery: public OTA manifest/bundle read + key-check // v3.12.0 brain routing/eval, python delegation, Ge'ez PDF, memory synthesis, connector status, push completeness
 
 /* ── Env ── */
 const GROQ_KEY = (process.env.GROQ_API_KEY || '').trim();
@@ -446,6 +446,73 @@ function parseStepActionsFromInstruction(instruction) {
     actions.push(f.action);
   }
   return actions.slice(0, 8);
+}
+
+/* v3.12.43 deterministic planner (Anbesaw design, adapted):
+   order-type detection (keyword+URL) -> ready template per type.
+   Model plans are schema-validated (validateStepPlan); one repair
+   pass (normalize aliases/drop invalid) then this fallback. The
+   user NEVER sees "needs a step plan" as a final verdict.
+   planSource tags model|fallback for audit. Assessment orders
+   get a read/audit plan only — Doom never answers KA/Final. */
+const STEP_ACTION_TYPES = ['goto','click-text','fill','type','select','choose','press','submit','scroll','wait','read','download'];
+function validateStepPlan(raw) {
+  const list = normalizeBrowserActions(Array.isArray(raw) ? raw : []);
+  const actions = list.filter(a => a && STEP_ACTION_TYPES.includes(a.type) &&
+    (a.type !== 'goto' && a.type !== 'download' || /^https?:\/\//i.test(String(a.url || ''))) &&
+    (!['click-text','choose'].includes(a.type) || String(a.text || '').trim()) &&
+    (!['fill','type'].includes(a.type) || String(a.value != null ? a.value : a.text || '').length));
+  return { ok: actions.length > 0, actions: actions.slice(0, 8),
+    dropped: list.length - actions.length };
+}
+function detectOrderType(instruction, url) {
+  const s = rawOrderText(instruction);
+  const u = String(url || '');
+  if (!s) return 'read-audit';
+  if (/certification assessment|final assessment|knowledge assessment|\bKA\b|self[- ]?check|ፈተና/i.test(s) &&
+      /\b(do|take|finish|complete|answer|submit)\b|ሥራ|ጨርስ|መልስ/i.test(s)) return 'assessment-audit';
+  if (/^(?:please\s+)?(?:log\s?in|sign\s?in|login|signin)\b/i.test(s) &&
+      !/\bthen\b|\band\s+(?:click|open|download|finish|start|continue)\b/i.test(s)) return 'login';
+  if (/\bdownload\b|አውርድ/i.test(s)) return 'download';
+  if (/\b(fill|type|enter|write)\b|ሙላ|ጻፍ|አስገባ/i.test(s)) return 'fill';
+  if (/\b(click|tap|press|select|choose|submit)\b|ንካ|ምረጥ|ተጫን/i.test(s)) return 'click';
+  if (/\b(open|go to|navigate|visit|start|continue|join|enrol{1,2}|register)\b|ክፈት|ጀምር|ቀጥል|ተቀላቀል/i.test(s) &&
+      !/\b(audit|grades?|progress)\b|ፈትሽ/i.test(s)) return 'open-page';
+  if (/\b(audit|check|report|show|read|grades?|progress|certificate status|my courses)\b|ፈትሽ|አሳይ|ሪፖርት/i.test(s)) return 'read-audit';
+  if (/\b(wait|watch|monitor)\b|ጠብቅ/i.test(s)) return 'wait';
+  return 'read-audit';
+}
+function fallbackStepPlan(instruction, opts) {
+  const o = opts || {};
+  const s = redactOrderCredentials(rawOrderText(instruction));
+  const type = detectOrderType(s, o.url);
+  if (type === 'login') return null; // pure login-verify: no act plan
+  const parsed = parseStepActionsFromInstruction(s);
+  if (parsed.length) return { type, actions: parsed, source: 'fallback' };
+  const nav = s.match(/\b(?:open|show|view|go to|navigate to|switch to)\s+(?:the\s+)?([A-Za-z][A-Za-z0-9 &_-]{0,40}?)(?:\s+(?:tab|page))?(?=\s*(?:,|;|\band\b|\bthen\b|$))/i);
+  let actions;
+  if (type === 'download') {
+    actions = /certificate/i.test(s)
+      ? [{ type: 'click-text', text: 'Download certificate' }, { type: 'read' }]
+      : [{ type: 'click-text', text: 'Download' }, { type: 'read' }];
+  } else if (type === 'open-page' && nav && !/^(the|a|an|it|this|that)$/i.test(nav[1].trim()) &&
+             !/https?:|digital\s*amhara|github|linkedin|youtube|gmail/i.test(nav[1])) {
+    actions = [{ type: 'click-text', text: nav[1].trim() }, { type: 'read' }];
+  } else if (type === 'wait') {
+    actions = [{ type: 'wait', ms: 3000 }, { type: 'read' }];
+  } else {
+    // read-audit / assessment-audit / click / fill with no parseable
+    // target: read the page honestly. Never invent a click target,
+    // never answer an assessment.
+    actions = [{ type: 'read' }];
+  }
+  return { type, actions, source: 'fallback' };
+}
+function ensureStepPlan(modelActions, instruction, opts) {
+  const v = validateStepPlan(modelActions);
+  if (v.ok) return { type: detectOrderType(instruction, opts && opts.url),
+    actions: v.actions, source: v.dropped ? 'model-repaired' : 'model' };
+  return fallbackStepPlan(instruction, opts);
 }
 function isBusyCode(code) {
   return ['browser_busy', 'agent_busy', 'step_in_progress', 'lane_busy',
@@ -1655,7 +1722,14 @@ function pickLoginAccount(accounts, site, account) {
     const frag = pool.filter(x => accountMatchesEmail(x.email, account));
     return frag.length === 1 ? frag[0] : null;
   }
+  // v3.12.43: Verified beats recency. Live evidence 1 Jan: verified
+  // sec431 (Ask first) + unverified sec633 (Automatic) saved for
+  // digitalamhara; most-recent pick could silently try the
+  // unverified account and eat an invalid-login. Verified first,
+  // then most recently used/updated. Ask-first gate still applies
+  // to the verified pick in getLoginGated.
   return [...pool].sort((a, b) =>
+    (Number(b.verified === true) - Number(a.verified === true)) ||
     Math.max(Number(b.lastUsedAt || 0), Number(b.updatedAt || 0)) -
     Math.max(Number(a.lastUsedAt || 0), Number(a.updatedAt || 0)))[0] || null;
 }
@@ -2049,7 +2123,13 @@ function classifyLoginResult(input) {
   // included) so needs_step_plan wrapping cannot hide it.
   const rejected = /invalid (login|username|user name|password|credentials|email( or password)?)|incorrect (password|username|user name|credentials|email( or password)?)|wrong (password|username|user name)|(?:username|user name|email) or password (?:is |was )?incorrect|password (?:you entered )?(?:is |was )?incorrect|credentials (?:do not|don't|did not) match|authentication failed/i.test(text);
   if (rejected) {
-    return { outcome: 'wrong_password', reason: 'wrong_password', message: 'The site rejected this email/password — check the password and try again. Nothing was saved.' };
+    const acct = String(o.account || o.email || '').trim();
+    return { outcome: 'wrong_password', reason: 'wrong_password', code: 'invalid_login', retryable: false, waitingUser: true,
+      account: acct,
+      message: 'The site rejected the saved login' + (acct ? ' for ' + acct : '') +
+        '. Doom stopped after one attempt and will not retry the same login (lockout risk). ' +
+        'It could be a wrong/changed password or a locked account — use Another account, ' +
+        'or re-enter this login in the secure login card. Nothing was saved.' };
   }
   const maintenance = (typeof isMaintenanceText === 'function' && isMaintenanceText(text.slice(0, 4000))) ||
     /down for (scheduled )?maintenance|under maintenance|maintenance mode|temporarily unavailable|service unavailable/i.test(text);
@@ -2164,6 +2244,7 @@ async function vaultLoginVerify(body) {
   // rejection is still seen (needs_step_plan noise included).
   const finalStatus = final ? String(final.status || '') : '';
   const cls = classifyLoginResult({
+    account: email,
     status: finalStatus || 'running', steps,
     result: final ? String(final.result || '') : '',
     diag: final ? String(final.diag || '') : '',
@@ -2267,6 +2348,30 @@ async function getLogin(site, account) {
    auto-used. allowLoginSite is the one-turn allowance from the
    dashboard (site, or the exact account email). */
 async function getLoginGated(site, allowLoginSite, account) {
+  // v3.12.43: multiple saved logins, no account named, and no single
+  // Verified winner -> ask which account. Never silently try an
+  // unverified/wrong account. Exactly one Verified -> it is picked
+  // (verified-first) and its Ask-first gate below still applies.
+  if (!account && !envLogin(site)) {
+    try {
+      const metas = vaultCacheFresh() ? vaultCacheMetas()
+        : (await loadVaultMeta()).accounts;
+      const pool = (metas || []).filter(x => x && x.email && vaultSiteMatches(x.site, site));
+      const exact = pool.filter(x => normSite(x.site) === normSite(site));
+      const use = exact.length ? exact : pool;
+      const verified = use.filter(x => x.verified === true);
+      const allow0 = String(allowLoginSite || '').trim().toLowerCase();
+      const allowed = allow0 && use.some(x =>
+        allow0 === String(x.email).toLowerCase());
+      if (use.length > 1 && verified.length !== 1 && !allowed) {
+        const pref = pickLoginAccount(use, site, '');
+        return { login: null, needsApproval: true, reason: 'account_choice',
+          pendingAccount: { id: (pref && pref.id) || null, email: (pref && pref.email) || '' },
+          choices: use.map(x => ({ email: x.email, verified: x.verified === true,
+            permission: x.auto === false ? 'ask-first' : 'automatic' })) };
+      }
+    } catch (_e) { /* fall through to normal pick/gate */ }
+  }
   const login = await getLogin(site, account);
   if (!login) return { login: null, needsApproval: false };
   if (login.auto !== false) return { login, needsApproval: false };
@@ -2808,10 +2913,19 @@ async function browserWorkerRun(url, instruction, loginSite, login, allowLogin, 
 // Start an async worker job (live browser card). Returns the jobId.
 // A 429 from the worker is re-thrown with status 429 so the caller can
 // pass through {error:'browser busy'}.
-async function browserWorkerStart(url, instruction, loginSite, login, allowLogin, account) {
+async function browserWorkerStart(url, instruction, loginSite, login, allowLogin, account, actions) {
   if (!BROWSER_WORKER_URL) throw new Error('Browser worker not configured — set BROWSER_WORKER_URL in Vercel.');
   const resolvedLogin = await resolveLoginForWorker(loginSite, login, allowLogin, account);
   const payload = { url, instruction, loginSite: loginSite || null, account: account || (resolvedLogin && resolvedLogin.email) || null, async: true };
+  // v3.12.43: action orders ALWAYS carry actions[] (model plan if
+  // supplied+valid, else deterministic fallback template). Pure
+  // login-verify carries none. Worker also synthesizes as backstop.
+  const plan = ensureStepPlan(actions, instruction, { url });
+  if (plan && plan.actions.length) {
+    payload.actions = plan.actions;
+    payload.planSource = plan.source;
+    payload.orderType = plan.type;
+  }
   // Login credentials go ONLY to the worker over HTTPS, never into logs.
   // A code-login marker is never sent — the worker's email-only path
   // needs the email alone.
@@ -4713,10 +4827,15 @@ async function agentToolCall(name, args, ctx) {
     // v3.6.5: `let`, not `const` — the server-goto below reassigns it
     // (v3.6.4 declared it const and the reassignment would have thrown
     // "Assignment to constant variable" whenever the branch ran).
-    let actions = Array.isArray(args && args.actions) && args.actions.length ? args.actions : [{ type: 'read' }];
-    // v3.12.36: lite-model aliases (click/type/select/scroll, fill
-    // value in text, goto href) normalize to worker vocabulary.
-    actions = normalizeBrowserActions(actions);
+    // v3.12.43: schema-validate the model plan; one repair pass
+    // (normalize aliases, drop invalid) then deterministic fallback
+    // from the job order. Source tagged for audit.
+    const planCheck = ensureStepPlan(args && args.actions,
+      [job.originalOrder, (job.plan && job.plan[job.currentStep]) || ''].filter(Boolean).join('\n'),
+      { url: job.url });
+    let actions = planCheck && planCheck.actions.length ? planCheck.actions : [{ type: 'read' }];
+    const planSource = planCheck ? planCheck.source : 'fallback';
+    job._planSource = planSource;
     // v3.7.0: never let a skip/nav click count as progress.
     actions = actions.filter(a => !antiStallNavClick(a));
     if (!actions.length) actions = [{ type: 'read' }];
@@ -4920,7 +5039,7 @@ async function agentToolCall(name, args, ctx) {
     logBrowserProvider(job, out);
     if (out.url) job.url = out.url;
     job.stepCount = Number(job.stepCount || 0) + 1;
-    appendJobHistory(job, 'step ' + job.stepCount + ': ' + actions.map(a => a.type).join(',') + ' -> ' + (out.url || job.url || ''));
+    appendJobHistory(job, 'step ' + job.stepCount + ' [' + planSource + ']: ' + actions.map(a => a.type).join(',') + ' -> ' + (out.url || job.url || ''));
     // v3.6.0 (Doom Browser direct mode): keep the latest screenshot on
     // the job so the direct action can return it to the app. Only for
     // direct (ephemeral) jobs — regular long jobs must not grow a
@@ -11925,7 +12044,7 @@ export const __vault = {
 export const __brain = { routeTask, trimHistoryMessages, splitOrder, coordinatorEligible, parseCourseworkOrder, courseworkPlan,
   rawOrderText, parseExplicitCredentials, redactOrderCredentials,
   redactCredentialValues, actionEffectEvidence, clickTargetsOf,
-  parseStepActionsFromInstruction, loginVerifiedSignals, isBusyCode,
+  parseStepActionsFromInstruction, fallbackStepPlan, ensureStepPlan, validateStepPlan, detectOrderType, loginVerifiedSignals, isBusyCode,
   isReservedChatId, goalBeyondLogin, continuationPendingSteps };
 export const __backend312 = {
   BACKEND_VERSION, routeTask, splitOrder, coordinatorEligible, runCoordinator,
@@ -11949,7 +12068,7 @@ export const __backend312 = {
   isLogoutTargetText, loginFormEvidence, secureAreaPresent,
   loggedOutPageText, intermediateSecureEvidence,
   clickTargetsOf, urlMatchesClickTarget,
-  parseStepActionsFromInstruction, loginVerifiedSignals, isBusyCode,
+  parseStepActionsFromInstruction, fallbackStepPlan, ensureStepPlan, validateStepPlan, detectOrderType, loginVerifiedSignals, isBusyCode,
   busyCodeOf, isReservedChatId, goalBeyondLogin,
   continuationPendingSteps, checkpointLoginContinuation,
   loadLoginContinuation, resumeLoginContinuation, gmailConfiguredAsync,
@@ -12831,10 +12950,32 @@ export default async function handler(req, res) {
           steps: Array.isArray(out.steps) ? out.steps.slice(-10).map(s => clip(String((s && s.text) || s || ''), 200)) : []
         }).catch(() => {});
       }
+      // v3.12.43 waiting verdicts: running/queued/waiting is NEVER
+      // failed/done and never auto-retried. Failed is retryable
+      // ONLY when the worker said so or it is a slow/timeout —
+      // invalid_login/wrong_password/needs_step_plan never retry
+      // (lockout loop: old code set retryable=true on every fail
+      // and the frontend auto-retried an invalid login twice).
+      if (out) out.verdict = out.status === 'queued' ? 'QUEUED'
+        : out.status === 'running' ? 'RUNNING'
+        : (out.status === 'waiting_code' || out.waitingUser) ? 'WAITING_USER'
+        : out.status === 'user_controlled' ? 'WAITING_USER'
+        : out.status === 'done' ? 'DONE'
+        : (out.status === 'failed' || out.status === 'ended' || out.status === 'stopped') ? 'FAILED'
+        : 'WAITING_EXTERNAL';
+      if (out && ['running','queued','waiting_code','user_controlled'].includes(out.status)) {
+        out.waiting = true;
+        out.retryable = false;
+        if (!out.result) out.result = 'Still working…';
+      }
       if (out && out.status === 'failed') {
-        out.retryable = true;
+        const code = String(out.code || (out.structured && out.structured.code) || '');
+        const invalid = /invalid_login|wrong_password|needs_step_plan/i.test(code) ||
+          /invalid login|incorrect (password|username|credentials)/i.test(String(out.result || ''));
+        out.retryable = !invalid && !!((out.structured && out.structured.retryable) ||
+          /took too long|timeout|timed out|site is slow|blocking/i.test(String(out.result || '')));
         out.provider = out.provider || 'railway';
-        if (/took too long|timeout|timed out/i.test(String(out.result || '')))
+        if (!invalid && /took too long|timeout|timed out/i.test(String(out.result || '')))
           out.result = '⚠️ That site is very slow or blocking this browser — Doom retried automatically and will switch browser on the next try.';
       }
       if (out && looksRawBrowserError(out.result)) out.result = '⚠️ ' + humanBrowserError(out.result);
