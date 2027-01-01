@@ -121,7 +121,7 @@ import { existsSync } from 'node:fs';
 import { gunzipSync, deflateSync } from 'node:zlib';
 
 export const config = { maxDuration: 60 };
-const BACKEND_VERSION = '3.12.43'; // v3.12.43 Phase-1 batch (1 Jan real-phone fail): deterministic fallback step plan ALWAYS attached to action orders (order-type template, plan source tagged; user never sees needs_step_plan), vault pick prefers Verified + Ask-first/account-choice gate (never silently try unverified sec633 over verified sec431), invalid login = one attempt, account label named, no auto-retry (browser-status retryable only on worker-retryable/timeout, never invalid_login), waiting verdicts stay waiting. Embedded OTA stays 5.16.12; frontend source 5.16.14 held show-first. // v3.12.42 login-failure honesty: classifyLoginResult explicit invalid-login diag = wrong_password, slow/timeout still-on-login with no rejection = login_timeout (retry, never wrong_password), needs_step_plan noise never masks either; needsLogin payloads carry reason/message when known (selected_account_not_saved / no_saved_login); frontend source 5.16.13 retry note uses backend reason/message and never claims a saved login when none is confirmed. Embedded OTA stays 5.16.12 — 5.16.13 NOT embedded/published (parent decides). + // v3.12.41 embedded OTA 5.16.12 audit frontend (approved show-first 31 Dec) + // v3.12.40 logout/sequence effect evidence: login-demo-then-Logout ends back on /login (final URL == start, correct) and the v3.12.39 click-effect gate rejected it as unverified — a logout/sign-out click is now evidenced by logged-out page text, by an intermediate secure page (trail URL / notes / verified login) + the login form reappearing (username/password fields, secure area gone), or by a secure/non-login start transitioning to the login form; login-then-act round trips (intermediate secure page + final state back at the start) count too. An untouched login page with only a "Clicked Logout" claim still fails. Embedded frontend stays 5.16.11 (UI show-first hold). // v3.12.39 live-verification: click/navigation executed requires effect evidence (final URL matching the target/tab or a snapshot showing the clicked state; a lane ok without evidence falls back to the deterministic worker step-action click-text, verified by final URL, else honest click_effect_unverified failure — never executed:true on a lane/worker claim alone) + credential values redacted from all returned answer/result/snapshot text (transient login password and explicit demo/page passwords alike). Embedded frontend stays 5.16.11 (UI show-first hold). // v3.12.38 raw-order parsing (SOUL/MEMORY/facts/photo context never hijacks deterministic routing), login-then-continue (checkpointed goal+pending steps resume automatically after vault-login/card; login_done_continue drives next step; LOGIN_VERIFIED needs two signals), general action execution (lane/browser busy queue+backoff then worker step-action click/fill fallback), explicit in-order credentials transient-only/redacted, scheduled permissions in deterministic branches, schedule-sync union-merge, reserved chatId denylist, gmailConfigured async stored-token, briefing/export partial:true on storage failure. Embedded frontend stays 5.16.11 (UI show-first hold). // v3.12.37 Digital Amhara login: lane skipped for DA login/course orders (lane ate turn budget, poll expired while worker job still running, backend falsely said sign-in form not found under a visible form); login branch reports still-signing-in honestly, form-not-found only on explicit worker verdict // v3.12.36 browser-action routing: open_browser action instructions (click/fill/type/submit/post/edit/finish + Amharic) execute via browser-use lane first, honest hint on lane failure + worker fallback; Railway default provider (CloudBrowser trial ended, explicit auto/cloudbrowser honoured) + CB action misses fail honestly; lane fallback on click/field/option/action misses; course server-overrides Digital-Amhara-only; browser_step type/select/scroll + alias normalization // v3.12.35 embedded OTA 5.16.11 working dots persist + worker login redirect fix // v3.12.34 browser-agent lanes: browser-use worker sidecar + Skyvern fallback after login/form failures only (DOOM_AGENT_LANES=auto|off, worker POST /run/agent with exec token + one Gemini pool key, cert/captcha/download guards, 55s step budget), Manus adapter env-gated prepare-only (MANUS_API_KEY, no signup/card), Genspark manual-overflow brief (no public API, GENSPARK_API_KEY reserved), connector + health agentLanes, owner agent-lane-check diagnostic // v3.12.31 embedded OTA 5.16.9 overnight frontend audit (offline fingerprint unlock, deep-link retry, voice failsafe, unknown-view guard, selection/outbox/toast/switch fixes) // v3.12.30 overnight audit: Gemini per-model circuit breaker (3.8/3.6 live 503 no longer walked first on every call) + per-attempt budget split, search-grounding 503 failover + key/time caps, CloudBrowser failure breaker (trial expiry -> Railway without paying CB latency every step) + 40s CB step budget inside Vercel 60s, vault site-alias symmetric match, parallel model-check // v3.12.29 embedded OTA 5.16.8 header blur removed (Muse top fade) // v3.12.28 free upgrades: Gemini model ladder (3.8/3.6 Flash -> 3.5 Flash-Lite, per-model quota failover), Groq agent qwen3.8-27b fallback, OpenRouter free router first, Steel/Hyperbrowser/Kernel CDP browser adapters env-gated (Railway default), owner model-check // v3.12.27 embedded OTA 5.16.6 Select All contained to one message // v3.12.26 embedded OTA 5.16.5 professional UI (selection lock, card grid buttons) // v3.12.25 OTA boot fix: embedded 5.16.4 (window.stop killed DOMContentLoaded in applied bundles) // v3.12.24 slow-site: CB navigate retry+partial-load check, browser-status retryable/provider honest status, embedded OTA 5.16.1 card auto-retry // v3.12.23 backend audit fixes (CB stale-session eviction, vault sec-account exactness, scheduled-permission coverage + scheduled emailSend, email recipient-bound confirmation + header-injection guard, push deep-link for login/email/code outcomes + empty data values dropped, OTA manifest cache coherence + embedded chunk count, schedule-tick merge-not-overwrite, lease claim verify). Embedded frontend bundle is 5.16 (minApkCode 27: older/unknown APKs are offered the full 5.16 APK, never the 5.16 frontend OTA, which would claim versionCode 27 and suppress the APK update). // v3.12.22 notification deep-link: stable msg ids, push data chatId/msgId, briefing/job post into chat before push, embedded OTA 5.15.1 // v3.12.21 final 5.15: push icon/color/channel explicit, embedded frontend 5.15, APK 5.15/25 manifest // v3.12.20 CB get_page_content pageData{title,url,bodyText} normalized // v3.12.19 CB connect_to_browser needs caller-invented sessionId + browserAddress (docs) // v3.12.18 CB open: keepOpen 300 + recoverSession, unique-label retry on 406 duplicate label // v3.12.17 CB diagnostics: summary/status values in fallback reason // v3.12.16 CB MCP envelope unwrap {success,summary,status,data} — sessionId lives in .data // v3.12.15 CB open_browser response-shape diagnostics in fallback reason // v3.12.14 owner-only browser-check diagnostic (provider + fallback reason, harmless read) // v3.12.13 cloudbrowser in CONNECTOR_DEFS + health field, provider/fallback reason in job log, CB result normalized to snapshot shape // v3.12.12 CloudBrowser MCP provider (auto fallback Railway) // // v3.12.11 embedded OTA 5.14.3 boot recovery (delegation-first taps, guarded render, stray-overlay clear, 8s recovery card) // v3.12.10 embedded OTA 5.14.2 lock-cover failsafe (tap/timeout gate, embedded figure avatar, guarded boot) // // v3.12.9 OTA quota-proof: embedded 5.14.1 bundle + current manifest defaults, zero Firestore reads for manifest/bundle // v3.12.8 VAULT FIX: multi-account vault (site__sha256(email) docs, legacy migrate), index+5min cache quota resilience (storage_quota 503, stale list), verify-before-save vault-login, account threaded through coursework/login/open_browser/start_long_job/resolveJobLogin/check+list_logins; jobs bound to account+vaultId for 3 parallel accounts // v3.12.7 STALL FIX: browserWorkerStep returns worker body (missing return made every browser_step no_result, silent infinite drive loop, heartbeat masked by lease saves) + no-progress tick escalation + login-block pauses with exact reason // // v3.12.6 worker-error fast recovery (8s first backoff, step_in_progress=busy not ladder, novel-progress-only ladder reset, error detail in job log) + verify-before-done enforced in code (complete_long_step needs evidence, finish_long_job needs every plan step evidenced, started/done claim guard) // v3.12.5 waiting_input skip/continue resume (assessment pause must not trap whole audit) // v3.12.4 coursework/long-browser orders -> durable long job (never ephemeral open_browser); coordinator excludes coursework + memory items // v3.12.3 lockout: trim COUNCIL_KEY env + given key (pasted newline locked owner out) // v3.12.2 lockout recovery: public OTA manifest/bundle read + key-check // v3.12.0 brain routing/eval, python delegation, Ge'ez PDF, memory synthesis, connector status, push completeness
+const BACKEND_VERSION = '3.12.44'; // v3.12.44 stuck-job + audit-only + live-progress batch (1 Jan 16:16 phone audit stuck step 1 login 11min, worker restart, silence looked stopped): coursework plan is AUDIT-ONLY (report unfinished self-check/KA/final, never complete/answer them; reply wording fixed), long-job stall verdict (no progress 3min -> requeue ONCE with login-attempt cap 2, invalid-login never retry, then WAITING_USER honest stuck message delivered to chat), worker boot-id restart detection via heartbeat/health, status query + job-status evaluate stall honestly (never 'continuing' when heartbeat/progress stale), progress fields (step/elapsed/lastActivityAt/verdict) in longJobPublic for the live card. Embedded OTA stays 5.16.12; frontend source 5.16.15 held show-first. // v3.12.43 // v3.12.43 Phase-1 batch (1 Jan real-phone fail): deterministic fallback step plan ALWAYS attached to action orders (order-type template, plan source tagged; user never sees needs_step_plan), vault pick prefers Verified + Ask-first/account-choice gate (never silently try unverified sec633 over verified sec431), invalid login = one attempt, account label named, no auto-retry (browser-status retryable only on worker-retryable/timeout, never invalid_login), waiting verdicts stay waiting. Embedded OTA stays 5.16.12; frontend source 5.16.14 held show-first. // v3.12.42 login-failure honesty: classifyLoginResult explicit invalid-login diag = wrong_password, slow/timeout still-on-login with no rejection = login_timeout (retry, never wrong_password), needs_step_plan noise never masks either; needsLogin payloads carry reason/message when known (selected_account_not_saved / no_saved_login); frontend source 5.16.13 retry note uses backend reason/message and never claims a saved login when none is confirmed. Embedded OTA stays 5.16.12 — 5.16.13 NOT embedded/published (parent decides). + // v3.12.41 embedded OTA 5.16.12 audit frontend (approved show-first 31 Dec) + // v3.12.40 logout/sequence effect evidence: login-demo-then-Logout ends back on /login (final URL == start, correct) and the v3.12.39 click-effect gate rejected it as unverified — a logout/sign-out click is now evidenced by logged-out page text, by an intermediate secure page (trail URL / notes / verified login) + the login form reappearing (username/password fields, secure area gone), or by a secure/non-login start transitioning to the login form; login-then-act round trips (intermediate secure page + final state back at the start) count too. An untouched login page with only a "Clicked Logout" claim still fails. Embedded frontend stays 5.16.11 (UI show-first hold). // v3.12.39 live-verification: click/navigation executed requires effect evidence (final URL matching the target/tab or a snapshot showing the clicked state; a lane ok without evidence falls back to the deterministic worker step-action click-text, verified by final URL, else honest click_effect_unverified failure — never executed:true on a lane/worker claim alone) + credential values redacted from all returned answer/result/snapshot text (transient login password and explicit demo/page passwords alike). Embedded frontend stays 5.16.11 (UI show-first hold). // v3.12.38 raw-order parsing (SOUL/MEMORY/facts/photo context never hijacks deterministic routing), login-then-continue (checkpointed goal+pending steps resume automatically after vault-login/card; login_done_continue drives next step; LOGIN_VERIFIED needs two signals), general action execution (lane/browser busy queue+backoff then worker step-action click/fill fallback), explicit in-order credentials transient-only/redacted, scheduled permissions in deterministic branches, schedule-sync union-merge, reserved chatId denylist, gmailConfigured async stored-token, briefing/export partial:true on storage failure. Embedded frontend stays 5.16.11 (UI show-first hold). // v3.12.37 Digital Amhara login: lane skipped for DA login/course orders (lane ate turn budget, poll expired while worker job still running, backend falsely said sign-in form not found under a visible form); login branch reports still-signing-in honestly, form-not-found only on explicit worker verdict // v3.12.36 browser-action routing: open_browser action instructions (click/fill/type/submit/post/edit/finish + Amharic) execute via browser-use lane first, honest hint on lane failure + worker fallback; Railway default provider (CloudBrowser trial ended, explicit auto/cloudbrowser honoured) + CB action misses fail honestly; lane fallback on click/field/option/action misses; course server-overrides Digital-Amhara-only; browser_step type/select/scroll + alias normalization // v3.12.35 embedded OTA 5.16.11 working dots persist + worker login redirect fix // v3.12.34 browser-agent lanes: browser-use worker sidecar + Skyvern fallback after login/form failures only (DOOM_AGENT_LANES=auto|off, worker POST /run/agent with exec token + one Gemini pool key, cert/captcha/download guards, 55s step budget), Manus adapter env-gated prepare-only (MANUS_API_KEY, no signup/card), Genspark manual-overflow brief (no public API, GENSPARK_API_KEY reserved), connector + health agentLanes, owner agent-lane-check diagnostic // v3.12.31 embedded OTA 5.16.9 overnight frontend audit (offline fingerprint unlock, deep-link retry, voice failsafe, unknown-view guard, selection/outbox/toast/switch fixes) // v3.12.30 overnight audit: Gemini per-model circuit breaker (3.8/3.6 live 503 no longer walked first on every call) + per-attempt budget split, search-grounding 503 failover + key/time caps, CloudBrowser failure breaker (trial expiry -> Railway without paying CB latency every step) + 40s CB step budget inside Vercel 60s, vault site-alias symmetric match, parallel model-check // v3.12.29 embedded OTA 5.16.8 header blur removed (Muse top fade) // v3.12.28 free upgrades: Gemini model ladder (3.8/3.6 Flash -> 3.5 Flash-Lite, per-model quota failover), Groq agent qwen3.8-27b fallback, OpenRouter free router first, Steel/Hyperbrowser/Kernel CDP browser adapters env-gated (Railway default), owner model-check // v3.12.27 embedded OTA 5.16.6 Select All contained to one message // v3.12.26 embedded OTA 5.16.5 professional UI (selection lock, card grid buttons) // v3.12.25 OTA boot fix: embedded 5.16.4 (window.stop killed DOMContentLoaded in applied bundles) // v3.12.24 slow-site: CB navigate retry+partial-load check, browser-status retryable/provider honest status, embedded OTA 5.16.1 card auto-retry // v3.12.23 backend audit fixes (CB stale-session eviction, vault sec-account exactness, scheduled-permission coverage + scheduled emailSend, email recipient-bound confirmation + header-injection guard, push deep-link for login/email/code outcomes + empty data values dropped, OTA manifest cache coherence + embedded chunk count, schedule-tick merge-not-overwrite, lease claim verify). Embedded frontend bundle is 5.16 (minApkCode 27: older/unknown APKs are offered the full 5.16 APK, never the 5.16 frontend OTA, which would claim versionCode 27 and suppress the APK update). // v3.12.22 notification deep-link: stable msg ids, push data chatId/msgId, briefing/job post into chat before push, embedded OTA 5.15.1 // v3.12.21 final 5.15: push icon/color/channel explicit, embedded frontend 5.15, APK 5.15/25 manifest // v3.12.20 CB get_page_content pageData{title,url,bodyText} normalized // v3.12.19 CB connect_to_browser needs caller-invented sessionId + browserAddress (docs) // v3.12.18 CB open: keepOpen 300 + recoverSession, unique-label retry on 406 duplicate label // v3.12.17 CB diagnostics: summary/status values in fallback reason // v3.12.16 CB MCP envelope unwrap {success,summary,status,data} — sessionId lives in .data // v3.12.15 CB open_browser response-shape diagnostics in fallback reason // v3.12.14 owner-only browser-check diagnostic (provider + fallback reason, harmless read) // v3.12.13 cloudbrowser in CONNECTOR_DEFS + health field, provider/fallback reason in job log, CB result normalized to snapshot shape // v3.12.12 CloudBrowser MCP provider (auto fallback Railway) // // v3.12.11 embedded OTA 5.14.3 boot recovery (delegation-first taps, guarded render, stray-overlay clear, 8s recovery card) // v3.12.10 embedded OTA 5.14.2 lock-cover failsafe (tap/timeout gate, embedded figure avatar, guarded boot) // // v3.12.9 OTA quota-proof: embedded 5.14.1 bundle + current manifest defaults, zero Firestore reads for manifest/bundle // v3.12.8 VAULT FIX: multi-account vault (site__sha256(email) docs, legacy migrate), index+5min cache quota resilience (storage_quota 503, stale list), verify-before-save vault-login, account threaded through coursework/login/open_browser/start_long_job/resolveJobLogin/check+list_logins; jobs bound to account+vaultId for 3 parallel accounts // v3.12.7 STALL FIX: browserWorkerStep returns worker body (missing return made every browser_step no_result, silent infinite drive loop, heartbeat masked by lease saves) + no-progress tick escalation + login-block pauses with exact reason // // v3.12.6 worker-error fast recovery (8s first backoff, step_in_progress=busy not ladder, novel-progress-only ladder reset, error detail in job log) + verify-before-done enforced in code (complete_long_step needs evidence, finish_long_job needs every plan step evidenced, started/done claim guard) // v3.12.5 waiting_input skip/continue resume (assessment pause must not trap whole audit) // v3.12.4 coursework/long-browser orders -> durable long job (never ephemeral open_browser); coordinator excludes coursework + memory items // v3.12.3 lockout: trim COUNCIL_KEY env + given key (pasted newline locked owner out) // v3.12.2 lockout recovery: public OTA manifest/bundle read + key-check // v3.12.0 brain routing/eval, python delegation, Ge'ez PDF, memory synthesis, connector status, push completeness
 
 /* ── Env ── */
 const GROQ_KEY = (process.env.GROQ_API_KEY || '').trim();
@@ -4695,8 +4695,8 @@ async function agentToolCall(name, args, ctx) {
     if (isPrivateUrl(url)) return { error: 'private_url_blocked', url, hint: PRIVATE_URL_MSG };
     // Boundary: a plan step for a certification / final assessment is
     // refused at creation — those are his own, Doom never takes them.
-    const bad = plan.find(s => /certification|final assessment/i.test(String(s)));
-    if (bad) return { error: 'assessment_step', step: bad, hint: 'Doom never takes a certification or final assessment — that step is his own. Remove it from the plan.' };
+    const bad = plan.find(s => assessmentAnswerStep(s));
+    if (bad) return { error: 'assessment_step', step: bad, hint: 'Doom never answers self-check / Knowledge Assessment / final / certification questions — those are the account holder\'s. Audit and report them instead.' };
     // v3.6.0 (Doom Browser direct mode): a one-time login passed with
     // the direct command (ctx.directLogin) becomes THIS job's own
     // encrypted login — the vault is never touched, so a second account
@@ -4872,6 +4872,24 @@ async function agentToolCall(name, args, ctx) {
       await saveLongJob(job, 'paused — wrong account login').catch(() => {});
       return { error: 'wrong_account', jobId: job.id, status: job.status, waitingInput: job.waitingInput, site: job.site, account: job.account, savedEmail: login.savedEmail, savedEmails: login.savedEmails || [] };
     }
+    // v3.12.44 login-attempt cap: a login step sends credentials at
+    // most LOGIN_ATTEMPT_CAP times per job; invalid login = stop at
+    // once, never requeue into another attempt (lockout guard).
+    const stepLabelEarly = String((job.plan && job.plan[job.currentStep]) || '');
+    const isLoginStep = /login|sign in/i.test(stepLabelEarly) && !job.loginVerified;
+    if (isLoginStep && loginForWorker) {
+      if (job.invalidLogin || Number(job.loginAttempts || 0) >= LOGIN_ATTEMPT_CAP) {
+        job.status = 'waiting_input';
+        job.waitingReason = job.invalidLogin ? 'invalid_login_no_retry' : 'login_attempt_cap';
+        job.waitingInput = job.invalidLogin
+          ? 'Login was rejected (invalid login) for ' + (job.accountLabel || job.account || job.site) + ' — Doom will not retry it. Check the saved login, then resume.'
+          : 'Login did not complete after ' + LOGIN_ATTEMPT_CAP + ' attempts for ' + (job.accountLabel || job.account || job.site) + ' — Doom stopped instead of retrying. Check the account, then resume.';
+        jobLog(job, 'Paused — ' + job.waitingReason);
+        await saveLongJob(job).catch(() => {});
+        return { jobId: job.id, status: job.status, waitingInput: job.waitingInput, error: job.waitingReason };
+      }
+      job.loginAttempts = Number(job.loginAttempts || 0) + 1;
+    }
     prog('opening_browser');
     // v3.5.6 (6 Dec 2026): force the step URL when the job is not already
     // inside a course/module page. The lite model reads the current page
@@ -4923,8 +4941,14 @@ async function agentToolCall(name, args, ctx) {
     // model's actions are used as-is.
     const onQuizPage = /\/mod\/quiz\//.test(String(job.url || ''));
     const onCoursePageNow = /\/course\/view\.php/.test(String(job.url || ''));
+    if (onQuizPage && job.auditOnly) {
+      // v3.12.44 audit-only: a quiz/self-check page is REPORTED,
+      // never answered or submitted by Doom.
+      actions = [{ type: 'read' }];
+      baseUrl = job.url;
+    }
     const lastText = String(job.lastPageText || '');
-    if (onQuizPage) {
+    if (onQuizPage && !job.auditOnly) {
       /* Quiz recovery, server-owned. A finished attempt (summary /
          submit control visible, or every question marked answered)
          is submitted by the server — the model no longer has to
@@ -5193,6 +5217,15 @@ async function agentToolCall(name, args, ctx) {
       await saveLongJob(job, 'paused — certification / final assessment');
       return { jobId: job.id, status: 'waiting_input', waitingInput: job.waitingInput, url: job.url, snapshot: out.snapshot || null };
     }
+    if (out.error && /invalid_login|wrong_password/i.test(String(out.error) + ' ' + String(out.code || ''))) {
+      job.invalidLogin = true;
+      job.status = 'waiting_input';
+      job.waitingReason = 'invalid_login_no_retry';
+      job.waitingInput = 'Login was rejected (invalid login) for ' + (job.accountLabel || job.account || job.site) + ' — Doom stopped after one attempt and will not retry it. Check the saved login, then resume.';
+      jobLog(job, 'Paused — invalid login, no retry');
+      await saveLongJob(job).catch(() => {});
+      return { jobId: job.id, status: job.status, waitingInput: job.waitingInput, error: 'invalid_login', url: out.url, snapshot: out.snapshot || null };
+    }
     if (out.error) {
       const rec = escalateRecovery(job, 'worker_error',
         'The browser worker kept returning errors through every automatic recovery try. Check the worker/site, then resume the job.');
@@ -5200,6 +5233,7 @@ async function agentToolCall(name, args, ctx) {
       await saveLongJob(job);
       return { jobId: job.id, status: job.status, recovering: !rec.paused, recovery: rec, error: out.error, url: out.url, snapshot: out.snapshot || null, notes: out.notes || [] };
     }
+    noteJobProgress(job, { stepCount: Number(job.stepCount || 0) - 1, currentStep: job.currentStep });
     await maybeRollingSummary(job, ctx.deadline).catch(() => {});
     await saveLongJob(job, 'browser step ' + job.stepCount + ' at ' + (job.url || ''));
     // v3.12.38: login_done_continue from the worker means drive the
@@ -5238,7 +5272,9 @@ async function agentToolCall(name, args, ctx) {
     if (job.partialResults.length > 50) job.partialResults = job.partialResults.slice(-50);
     appendJobHistory(job, 'completed: ' + label + (result ? ' — ' + result : ''));
     resetRecovery(job); // real progress resets the ladder
+    const _prevStep = Number(job.currentStep || 0);
     job.currentStep = Math.min((job.currentStep || 0) + 1, job.totalSteps || 0);
+    noteJobProgress(job, { stepCount: job.stepCount, currentStep: _prevStep });
     job.nextAction = (job.plan && job.plan[job.currentStep]) || 'finish the job';
     if (job.currentStep >= (job.totalSteps || 0) && (job.totalSteps || 0) > 0) {
       job.status = 'done';
@@ -6141,24 +6177,45 @@ function parseCourseworkOrder(message, history) {
   if (site === 'digitalamhara') url = 'https://digitalamhara.et/dl/my/courses.php';
   return { site, url, account: parseAccountFromOrder(m) };
 }
+/* v3.12.44 AUDIT-ONLY coursework: self-check / Knowledge Assessment /
+   final / certification questions are the ACCOUNT HOLDER's. Doom
+   audits and reports unfinished items, scores and certificate
+   status — it never completes or answers them, whatever the order
+   wording. (1 Jan: audit-only order still planned "Complete
+   remaining self-check quizzes" and the reply promised to do them.) */
+function isAuditOnlyOrder(text) {
+  const m = String(text || '');
+  return /audit|check|review|report|verify|ፈትሽ|አረጋግጥ|ሪፖርት/i.test(m) ||
+    /ምንም\s*ጥያቄ\s*አት|አትስራ|አትመልስ|do not (answer|complete|do)|don'?t (answer|complete|do)|report only|audit only/i.test(m);
+}
+function assessmentAnswerStep(step) {
+  return /\b(complete|finish|answer|do|submit|take)\b[^.]*\b(self[- ]?checks?|quizzes|knowledge assessments?|final assessments?|certification|assessments?|questions?)\b/i
+    .test(String(step || '')) ||
+    /certification|final assessment/i.test(String(step || ''));
+}
+function sanitizePlanSteps(plan) {
+  return (Array.isArray(plan) ? plan : []).map(step => {
+    const t = String(step || '');
+    if (!assessmentAnswerStep(t)) return t;
+    const course = (t.match(/\b(Basic|Intermediate|Advanced)\b/) || [])[1];
+    return 'Report unfinished ' + (course ? course + ' ' : '') +
+      'self-check / assessment items and scores (holder answers them — Doom does not)';
+  });
+}
 function courseworkPlan(site) {
   if (site === 'digitalamhara') return [
     'Login and read profile owner name exactly as shown',
-    'Audit Basic course: modules, unfinished self-checks, scores, certificate status',
-    'Complete remaining Basic self-check quizzes (pause before gated assessment)',
-    'Audit Intermediate course: modules, unfinished self-checks, scores, certificate status',
-    'Complete remaining Intermediate self-check quizzes (pause before gated assessment)',
-    'Audit Advanced course: modules, unfinished self-checks, scores, certificate status',
-    'Complete remaining Advanced self-check quizzes (pause before gated assessment)',
+    'Audit Basic course: modules, unfinished self-checks, scores, certificate status (report only — holder answers questions)',
+    'Audit Intermediate course: modules, unfinished self-checks, scores, certificate status (report only — holder answers questions)',
+    'Audit Advanced course: modules, unfinished self-checks, scores, certificate status (report only — holder answers questions)',
     'Verify certificates for all 3 courses and record certificate IDs or exact blockers',
-    'Final report: owner name, per-course status and scores, certificate IDs'
+    'Final report: owner name, per-course status and scores, unfinished items, certificate IDs'
   ];
   return [
     'Login and read profile owner name exactly as shown',
-    'Audit all courses/modules: unfinished items, scores, certificate status',
-    'Complete remaining self-check quizzes (pause before gated assessment)',
+    'Audit all courses/modules: unfinished items, scores, certificate status (report only — holder answers questions)',
     'Verify certificates and record IDs or exact blockers',
-    'Final report: owner name, per-course status and scores, certificate IDs'
+    'Final report: owner name, per-course status and scores, unfinished items, certificate IDs'
   ];
 }
 
@@ -6829,6 +6886,23 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
   // model never gets to claim "closed" on words alone (live
   // 12 Dec: Doom said ብሮውሰሩ ተዘግቷል without closing anything).
   // v3.9.2 DETERMINISTIC save-memory/idea/goal: execute + verify.
+  // v3.12.44 deterministic job-status query — answered from the job
+  // doc with the stall verdict, never by the model guessing
+  // "continuing" (1 Jan 16:27 screenshot).
+  const statusQuery = !resumeJob && rawOrder.match(/\b(job_[a-z0-9]{6,})\b/i) &&
+    /ሁኔታ|status|progress|ምንድነው|እየሠራ|ጨርሷል|stuck|ተጣብቋል/i.test(rawOrder);
+  if (statusQuery) {
+    const job = await getLongJob(statusQuery[1]).catch(() => null);
+    const am = /[\u1200-\u137F]/.test(rawOrder);
+    if (!job) return { answer: am ? 'ያ job አልተገኘም።' : 'That job was not found.', toolCalls: ['job_status'], browserJob: null, needsLogin: null, longJob: null };
+    if (job.status === 'running') {
+      const health = await workerHealth().catch(() => null);
+      await evaluateJobStall(job, health).catch(() => {});
+    }
+    return { answer: jobStatusAnswer(job, Date.now(), am), toolCalls: ['job_status'],
+      browserJob: null, needsLogin: null, longJob: longJobPublic(job),
+      background: job.status === 'running' };
+  }
   const saveMatch = !resumeJob && rawOrder.match(/^(?:remember(?: this)?(?: idea| goal)?|save (?:this )?(?:memory|idea|goal)|አስታውስ|ማስታወሻ\s*ያዝ)\s*[:\-]?\s+(.+)$/i);
   if (saveMatch) {
     if (permOff('files')) return permDenied('files');
@@ -6932,15 +7006,15 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
         title: (cw.site === 'digitalamhara' ? 'Digital Amhara — full audit all 3 courses' : 'Coursework audit — ' + cw.site) +
           (account ? ' — ' + account : ''),
         site: cw.site, account, accountLabel: account, vaultId: gated.login.id || null, url: cw.url, plan,
-        chatId: chatId || null, originalOrder: rawOrder
+        chatId: chatId || null, originalOrder: rawOrder, auditOnly: true
       });
       toolCalls.push('start_long_job');
       if (collector) collector.longJob = job;
       await ensureBackgroundDrive(job).catch(() => {});
       return {
         answer: am
-          ? `ጀምሬአለሁ ወንድሜ — long job ተፈጥሯል (${job.id})። ሁሉንም ኮርሶች እፈትሻለሁ፣ የቀሩ self-check ጥያቄዎችን እሰራለሁ፣ gated assessment ላይ እቆማለሁ። ሲጨርስ ውጤቱን እልክልሃለሁ።`
-          : `Started, ወንድሜ — durable long job created (${job.id}). I will audit every course, complete remaining self-checks, and pause before any gated assessment. The result will be delivered when it finishes.`,
+          ? `ጀምሬአለሁ ወንድሜ — long job ተፈጥሯል (${job.id})። ሁሉንም ኮርሶች እፈትሻለሁ — ያልተጠናቀቁ self-check/assessment ካሉ ሪፖርት አደርጋለሁ፣ ጥያቄዎቹን እኔ አልመልስም (የአካውንቱ ባለቤት ይመልሳቸዋል)። እየሠራሁ መሆኔ በካርዱ ላይ በቀጥታ ይታያል። ሲጨርስ ውጤቱን እልክልሃለሁ።`
+          : `Started, ወንድሜ — durable long job created (${job.id}). I will audit every course and report unfinished self-check/assessment items — I will not answer them (the account holder does). Live progress shows on the card. The result will be delivered when it finishes.`,
         toolCalls, browserJob: null, needsLogin: null,
         longJob: longJobPublic(job), background: true
       };
@@ -8055,6 +8129,11 @@ function buildCheckpoint(job, now) {
     lastHeartbeatAt: now,
     recoveryAttempts: Number(job.recoveryAttempts || 0),
     strategyLevel: Number(job.strategyLevel || 0),
+    lastProgressAt: Number(job.lastProgressAt || 0),
+    stepStartedAt: Number(job.stepStartedAt || 0),
+    loginAttempts: Number(job.loginAttempts || 0),
+    requeueCount: Number(job.requeueCount || 0),
+    auditOnly: Boolean(job.auditOnly),
     originalOrder: String(job.originalOrder || '').slice(0, 4000),
     rollingSummary: String(job.rollingSummary || '').slice(0, 3000),
     updatedAt: now
@@ -8102,6 +8181,10 @@ function restoreFromCheckpoint(job) {
     job.partialResults = cp.partialResults;
   }
   job.recoveryAttempts = Math.max(Number(job.recoveryAttempts || 0), Number(cp.recoveryAttempts || 0));
+  if (!job.lastProgressAt && cp.lastProgressAt) job.lastProgressAt = Number(cp.lastProgressAt);
+  if (!job.stepStartedAt && cp.stepStartedAt) job.stepStartedAt = Number(cp.stepStartedAt);
+  job.loginAttempts = Math.max(Number(job.loginAttempts || 0), Number(cp.loginAttempts || 0));
+  if (cp.auditOnly) job.auditOnly = true;
   job.strategyLevel = Math.max(Number(job.strategyLevel || 0), Number(cp.strategyLevel || 0));
   return job;
 }
@@ -8123,6 +8206,108 @@ function watchdogDecision(job, now) {
   if (inWindow >= REVIVAL_CAP_PER_HOUR) return { revive: false, reason: 'revival_cap', retryAt: windowStart + 3600000 };
   if (Number(job.nextRevivalAt || 0) > t) return { revive: false, reason: 'revival_backoff', retryAt: Number(job.nextRevivalAt) };
   return { revive: true, reason: heartbeat ? 'lease_expired_heartbeat_stale' : 'lease_expired_no_heartbeat', revivalsInWindow: inWindow };
+}
+
+/* v3.12.44 STUCK-JOB VERDICT (1 Jan 16:16 phone audit: step 1 login
+   for 11 min, worker restarted 16:25 jobs:0 callbacks pending, job
+   still said "continuing"). Heartbeat alone masked the stall —
+   every save stamps it. Progress is now tracked separately:
+   lastProgressAt moves ONLY when stepCount/currentStep advance.
+   No progress for STEP_STALL_MS on a running job -> requeue ONCE
+   (login attempts capped, invalid login never retried); still
+   stuck after that -> WAITING_USER with an honest stuck message.
+   Silence must never look like working, and "continuing" must
+   never be claimed when nothing has moved. */
+const STEP_STALL_MS = 180000; // 3 min without progress on one step
+const LOGIN_ATTEMPT_CAP = 2; // per job; invalid login stops at 1
+function jobProgressAt(job) {
+  return Number(job.lastProgressAt ||
+    (job.checkpoint && job.checkpoint.lastProgressAt) ||
+    job.startedAt || job.createdAt || 0);
+}
+function noteJobProgress(job, before, now) {
+  const t = Number(now || Date.now());
+  const moved = Number(job.stepCount || 0) !== Number((before && before.stepCount) || 0) ||
+    Number(job.currentStep || 0) !== Number((before && before.currentStep) || 0);
+  if (moved) {
+    job.lastProgressAt = t;
+    if (Number(job.currentStep || 0) !== Number((before && before.currentStep) || 0)) {
+      job.stepStartedAt = t;
+      job.requeueCount = 0; // fresh step gets its own one requeue
+    }
+  }
+  if (!job.lastProgressAt) job.lastProgressAt = jobProgressAt(job) || t;
+  if (!job.stepStartedAt) job.stepStartedAt = Number(job.startedAt || job.createdAt || t);
+  return moved;
+}
+function workerRestartDetected(job, health) {
+  if (!job || !health) return false;
+  const boot = String(health.bootId || health.startedAt || '');
+  if (!boot) return false;
+  const seen = String(job.workerBootId || '');
+  return Boolean(seen && seen !== boot);
+}
+function jobStallDecision(job, now, health) {
+  const t = Number(now || Date.now());
+  if (!job || job.status !== 'running' || job.userControlled || job.cancelledAt) {
+    return { action: 'none', reason: 'not_running' };
+  }
+  if (Number(job.driveLeaseUntil || 0) > t) return { action: 'none', reason: 'lease_live' };
+  if (Number(job.nextRetryAt || 0) > t) return { action: 'none', reason: 'backoff' };
+  const progressAt = jobProgressAt(job);
+  const stallMs = progressAt ? t - progressAt : 0;
+  const restarted = workerRestartDetected(job, health);
+  const heartbeatAgeMs = jobHeartbeatAt(job) ? t - jobHeartbeatAt(job) : Infinity;
+  const callbackSilent = heartbeatAgeMs > HEARTBEAT_STALE_MS;
+  if (!restarted && stallMs < STEP_STALL_MS && !callbackSilent) {
+    return { action: 'none', reason: 'progressing', stallMs, heartbeatAgeMs };
+  }
+  const reason = restarted ? 'worker_restart'
+    : callbackSilent && stallMs >= STEP_STALL_MS ? 'callback_silent_no_progress'
+    : callbackSilent ? 'callback_silent' : 'step_stall';
+  const loginStep = /login|sign in/i.test(String((job.plan && job.plan[job.currentStep]) || ''));
+  const loginAttempts = Number(job.loginAttempts || 0);
+  if (job.invalidLogin) {
+    return { action: 'waiting_user', reason: 'invalid_login_no_retry', stallMs, heartbeatAgeMs, restarted };
+  }
+  if (Number(job.requeueCount || 0) < 1 && (!loginStep || loginAttempts < LOGIN_ATTEMPT_CAP)) {
+    return { action: 'requeue_once', reason, stallMs, heartbeatAgeMs, restarted };
+  }
+  return { action: 'waiting_user', reason: reason + '_after_requeue', stallMs, heartbeatAgeMs, restarted };
+}
+function jobVerdict(job, now) {
+  const t = Number(now || Date.now());
+  if (!job) return 'unknown';
+  if (job.status === 'done') return 'done';
+  if (job.status === 'waiting_input') return 'waiting_user';
+  if (job.status === 'failed' || job.status === 'cancelled') return 'failed';
+  if (job.status === 'paused') return 'waiting_user';
+  if (job.status !== 'running') return String(job.status || 'unknown');
+  const stallMs = jobProgressAt(job) ? t - jobProgressAt(job) : 0;
+  const heartbeatAgeMs = jobHeartbeatAt(job) ? t - jobHeartbeatAt(job) : Infinity;
+  if (stallMs >= STEP_STALL_MS || heartbeatAgeMs > HEARTBEAT_STALE_MS) return 'stuck';
+  return 'working';
+}
+function jobStatusAnswer(job, now, am) {
+  const t = Number(now || Date.now());
+  const step = Math.min(Number(job.currentStep || 0) + 1, Math.max(1, Number(job.totalSteps || 1)));
+  const label = String((job.plan && job.plan[job.currentStep]) || job.title || '');
+  const elapsedMin = Math.max(0, Math.round((t - (jobStartedAt(job) || t)) / 60000));
+  const progressAgeMin = jobProgressAt(job) ? Math.max(0, Math.round((t - jobProgressAt(job)) / 60000)) : elapsedMin;
+  const verdict = jobVerdict(job, t);
+  if (verdict === 'done') return am ? `${job.id} ተጠናቋል ✅ ${job.summary || ''}`.trim()
+    : `${job.id} is done ✅ ${job.summary || ''}`.trim();
+  if (verdict === 'waiting_user') return am
+    ? `${job.id} እየጠበቀ ነው — step ${step}/${job.totalSteps} (${label})። ${job.waitingInput || 'አንተን እየጠበቀ ነው።'}`
+    : `${job.id} is waiting for you — step ${step}/${job.totalSteps} (${label}). ${job.waitingInput || ''}`.trim();
+  if (verdict === 'failed') return am ? `${job.id} ቆሟል — ${job.summary || job.title}።`
+    : `${job.id} stopped — ${job.summary || job.title}.`;
+  if (verdict === 'stuck') return am
+    ? `${job.id} ተጣብቋል ⚠️ step ${step}/${job.totalSteps} (${label}) ላይ ${progressAgeMin} ደቂቃ ምንም አልተንቀሳቀሰም (ጠቅላላ ${elapsedMin} ደቂቃ)። ዝም ብሎ አይቀጥልም — አንድ ጊዜ እንደገና እሞክራለሁ፣ ካልሆነ ምክንያቱን እልክልሃለሁ።`
+    : `${job.id} is stuck ⚠️ step ${step}/${job.totalSteps} (${label}), no progress for ${progressAgeMin} min (${elapsedMin} min total). It will retry once, then report honestly instead of staying silent.`;
+  return am
+    ? `${job.id} እየሠራ ነው — step ${step}/${job.totalSteps} (${label})፣ ${elapsedMin} ደቂቃ ሆኖታል፣ የመጨረሻ እንቅስቃሴ ከ${progressAgeMin} ደቂቃ በፊት።`
+    : `${job.id} is working — step ${step}/${job.totalSteps} (${label}), ${elapsedMin} min elapsed, last activity ${progressAgeMin} min ago.`;
 }
 function revivalBackoffMs(revivalsInWindow) {
   return Math.min(900000, 30000 * Math.pow(2, Math.max(0, Number(revivalsInWindow || 1) - 1)));
@@ -8328,6 +8513,9 @@ export const __endurance = {
   BACKEND_VERSION, HEARTBEAT_STALE_MS, REVIVAL_CAP_PER_HOUR, RECOVERY_LADDER,
   extractOriginalOrder, buildCheckpoint, applyCheckpoint, restoreFromCheckpoint,
   watchdogDecision, recordRevival, revivalBackoffMs, pauseAllowedReason,
+  STEP_STALL_MS, LOGIN_ATTEMPT_CAP, jobProgressAt, noteJobProgress,
+  workerRestartDetected, jobStallDecision, jobVerdict, jobStatusAnswer,
+  isAuditOnlyOrder, assessmentAnswerStep, sanitizePlanSteps,
   recoveryLadderNext, recoveryBackoffMs, recoveryDirective, escalateRecovery,
   resetRecovery, noteProgressSig, evidenceOk, verifyFinishEvidence,
   appendJobHistory, rollingSummaryDue, jobContextForModel,
@@ -8365,7 +8553,7 @@ async function createLongJob(data) {
     vaultId: data.vaultId ? String(data.vaultId).slice(0, 120) : null,
     url: String(data.url || '').trim().slice(0, 500),
     status: 'running',
-    plan: (Array.isArray(data.plan) ? data.plan : []).map(s => redactOrderCredentials(String(s)).slice(0, 160)).slice(0, 200),
+    plan: sanitizePlanSteps(Array.isArray(data.plan) ? data.plan : []).map(s => redactOrderCredentials(String(s)).slice(0, 160)).slice(0, 200),
     currentStep: 0,
     totalSteps: (Array.isArray(data.plan) ? data.plan.length : 0),
     log: [],
@@ -8385,6 +8573,13 @@ async function createLongJob(data) {
     nextRetryAt: 0,
     nextAction: '',
     partialResults: [],
+    auditOnly: Boolean(data.auditOnly) || isAuditOnlyOrder(data.originalOrder || data.order || ''),
+    lastProgressAt: Date.now(),
+    stepStartedAt: Date.now(),
+    loginAttempts: 0,
+    requeueCount: 0,
+    invalidLogin: false,
+    workerBootId: '',
     history: [],
     rollingSummary: '',
     createdAt: Date.now(),
@@ -8435,6 +8630,13 @@ function longJobPublic(job) {
     recoveryAttempts: Number(job.recoveryAttempts || 0),
     strategyLevel: Number(job.strategyLevel || 0),
     nextRetryAt: Number(job.nextRetryAt || 0),
+    verdict: jobVerdict(job),
+    auditOnly: Boolean(job.auditOnly),
+    lastProgressAt: jobProgressAt(job),
+    lastActivityAt: Math.max(jobProgressAt(job), jobHeartbeatAt(job)),
+    stepStartedAt: Number(job.stepStartedAt || 0),
+    loginAttempts: Number(job.loginAttempts || 0),
+    requeueCount: Number(job.requeueCount || 0),
     partialResults: (Array.isArray(job.partialResults) ? job.partialResults : []).slice(-10),
     subAgents: (Array.isArray(job.subAgents) ? job.subAgents : []).slice(0, 8).map(st => ({
       id: String(st.id || ''), title: String(st.title || '').slice(0, 80),
@@ -8613,7 +8815,9 @@ function longJobResumeMessage(job) {
   const courseLinks = Array.isArray(job.courseLinks) ? job.courseLinks : [];
   const nextAct = courseLinks.find(l => !visited.has(normU(l.href || '')));
   const onQuizPage = /\/mod\/quiz\//.test(String(job.url || ''));
-  const nextInstr = onQuizPage
+  const nextInstr = onQuizPage && job.auditOnly
+    ? `You are ON a quiz/self-check page (${job.url}) in an AUDIT-ONLY job. Do NOT answer, click options, Finish or Submit — those questions are the account holder's. Read only the attempt status/score shown, record it with complete_long_step evidence, and move on.`
+    : onQuizPage
     ? `You are ON a quiz page (${job.url}). STAY here: read the questions and answer them (match by question and answer TEXT). After the last question ALWAYS click Finish attempt, then Submit all and finish on the summary page — never leave an attempt unsubmitted and never re-read the same question page. Do NOT leave the quiz for another activity yet.`
     : nextAct
       ? `NEXT ACTIVITY: use browser_step with a goto action to open ${nextAct.href}${nextAct.title ? ` (${nextAct.title})` : ''} — this is the next activity for the current step. Go DIRECTLY there now; do NOT go back to the course page first.`
@@ -8628,7 +8832,7 @@ function longJobResumeMessage(job) {
     done.length ? `Already finished (NEVER redo these): ${done.join(' | ')}.` : 'No steps finished yet.',
     nextInstr,
     `Use browser_step with this job's session to advance ONE step at a time, then complete_long_step when the snapshot proves it is done. When every step is done, call finish_long_job. If the last page seen or the already-finished steps already prove the current step (e.g. a report step whose answer is already known), call complete_long_step and finish_long_job WITHOUT another browser_step — do not click around a page you have already read.`,
-    `Match answers by question and answer TEXT, never by letter or position. Never go back to an earlier step. If the page shows a Certification Assessment or Final Assessment, STOP — do not answer it; the job pauses for Anani.`
+    job.auditOnly ? `AUDIT-ONLY job: never answer self-check / Knowledge Assessment / final / certification questions — report unfinished items and scores only. Never go back to an earlier step.` : `Match answers by question and answer TEXT, never by letter or position. Never go back to an earlier step. If the page shows a Certification Assessment or Final Assessment, STOP — do not answer it; the job pauses for Anani.`
   ];
   // v3.5.2: carry the last page the previous turn saw, so this turn can
   // act on it (e.g. answer the quiz) without spending a whole browser
@@ -9171,6 +9375,62 @@ async function wakeWorker(timeoutMs = 25000) {
     return r.ok;
   } catch (_e) { return false; }
 }
+/* v3.12.44: worker health with boot identity — a changed bootId /
+   startedAt means the worker restarted and its in-memory jobs are
+   gone, however healthy it looks now. */
+async function workerHealth(timeoutMs = 8000) {
+  if (!BROWSER_WORKER_URL) return null;
+  try {
+    const r = await httpRequest(`${BROWSER_WORKER_URL}/health`, { headers: workerHeaders() }, timeoutMs);
+    if (!r.ok || !r.body) return null;
+    return { version: String(r.body.version || ''), bootId: String(r.body.bootId || ''),
+      startedAt: String(r.body.startedAt || ''), jobs: Number(r.body.jobs || 0),
+      callbacks: Number(r.body.callbacks || 0), running: Number(r.body.running || 0) };
+  } catch (_e) { return null; }
+}
+/* v3.12.44: apply the stall verdict to a running job. Requeue ONCE
+   (re-register background drive; login cap enforced in
+   browser_step), then WAITING_USER + chat delivery. Returns the
+   decision; caller saves/delivers as noted. Never double-logins:
+   invalidLogin and the attempt cap block requeue of a login step. */
+async function evaluateJobStall(job, health) {
+  const decision = jobStallDecision(job, Date.now(), health);
+  if (decision.action === 'none') {
+    if (health && (health.bootId || health.startedAt)) {
+      job.workerBootId = String(health.bootId || health.startedAt);
+    }
+    return decision;
+  }
+  job.log = Array.isArray(job.log) ? job.log : [];
+  if (decision.action === 'requeue_once') {
+    job.requeueCount = Number(job.requeueCount || 0) + 1;
+    job.nextRetryAt = 0;
+    job.lastProgressAt = Date.now(); // the one retry gets a fresh window
+    if (health && (health.bootId || health.startedAt)) job.workerBootId = String(health.bootId || health.startedAt);
+    job.lastAction = 'stuck (' + decision.reason + ') — requeued once';
+    job.log.push({ t: Date.now(), text: 'Stuck on step ' + (Number(job.currentStep || 0) + 1) +
+      ' (' + decision.reason + ') — requeued once, login attempts ' + Number(job.loginAttempts || 0) + '/' + LOGIN_ATTEMPT_CAP });
+    await saveLongJob(job).catch(() => {});
+    await ensureBackgroundDrive(job, { force: true }).catch(() => {});
+    return decision;
+  }
+  // waiting_user: honest stuck verdict, delivered to chat.
+  job.status = 'waiting_input';
+  job.waitingReason = 'stuck:' + decision.reason;
+  const label = String((job.plan && job.plan[job.currentStep]) || job.title || '');
+  job.waitingInput = job.invalidLogin
+    ? 'Login was rejected (invalid login) for ' + (job.accountLabel || job.account || job.site) +
+      ' — Doom stopped after one attempt and will not retry it. Check the saved login, then resume.'
+    : 'Job stuck on step ' + (Number(job.currentStep || 0) + 1) + ' (' + label + ') — ' +
+      decision.reason.replace(/_/g, ' ') + ', no progress after one automatic requeue. ' +
+      'Check the worker/site/login, then resume the job.';
+  job.nextRetryAt = 0;
+  job.lastAction = 'paused — stuck (' + decision.reason + ')';
+  job.log.push({ t: Date.now(), text: 'Paused — stuck verdict (' + decision.reason + '), waiting for Anani' });
+  await saveLongJob(job).catch(() => {});
+  await deliverJobResult(job, '').catch(() => {});
+  return decision;
+}
 async function registerWorkerCallback(id, url, token, intervalMs, body) {
   if (!BROWSER_WORKER_URL) return false;
   const attempt = () => httpRequest(`${BROWSER_WORKER_URL}/callbacks`, {
@@ -9233,8 +9493,14 @@ async function watchdogScan(opts = {}) {
   const jobs = docs.map(d => restoreFromCheckpoint({ id: d.id, ...d.data }))
     .sort((a, b) => jobHeartbeatAt(a) - jobHeartbeatAt(b));
   const toRevive = [];
+  const health = await workerHealth().catch(() => null);
   for (const job of jobs) {
     if (job.status !== 'running' || job.userControlled || job.cancelledAt) continue;
+    // v3.12.44: a stuck job gets requeue-once / waiting verdict here
+    // too — callback silence must not leave it "running" forever.
+    const stall = await evaluateJobStall(job, health).catch(() => null);
+    if (stall && stall.action === 'waiting_user') continue;
+    if (stall && stall.action === 'requeue_once') { activeRunning++; continue; }
     activeRunning++;
     if (opts.excludeJobId && job.id === opts.excludeJobId) continue;
     const decision = watchdogDecision(job, now);
@@ -12041,7 +12307,7 @@ export const __vault = {
   clearVaultCacheForTest: () => { globalThis.__doomVaultCache = { at: 0, complete: false, docs: new Map() }; }
 };
 /* Test/eval exports (pure helpers; no secrets, no live state). */
-export const __brain = { routeTask, trimHistoryMessages, splitOrder, coordinatorEligible, parseCourseworkOrder, courseworkPlan,
+export const __brain = { routeTask, trimHistoryMessages, splitOrder, coordinatorEligible, parseCourseworkOrder, courseworkPlan, isAuditOnlyOrder, assessmentAnswerStep, sanitizePlanSteps,
   rawOrderText, parseExplicitCredentials, redactOrderCredentials,
   redactCredentialValues, actionEffectEvidence, clickTargetsOf,
   parseStepActionsFromInstruction, fallbackStepPlan, ensureStepPlan, validateStepPlan, detectOrderType, loginVerifiedSignals, isBusyCode,
@@ -12603,8 +12869,8 @@ export default async function handler(req, res) {
       const plan = Array.isArray(body.plan) ? body.plan.map(s => String(s)) : [];
       if (!site || !url || !plan.length) return res.status(400).json({ error: 'site, url and a non-empty plan are required' });
       if (!/^https?:\/\//i.test(url)) return res.status(400).json({ error: 'URL must start with http:// or https://' });
-      const bad = plan.find(s => /certification|final assessment/i.test(String(s)));
-      if (bad) return res.status(400).json({ error: 'Doom never takes a certification or final assessment — remove that step from the plan.', step: bad });
+      const bad = plan.find(s => assessmentAnswerStep(s));
+      if (bad) return res.status(400).json({ error: 'Doom never answers self-check / Knowledge Assessment / final / certification questions — audit and report them instead.', step: bad });
       const idemKey = String(body.idempotencyKey || '').trim().slice(0, 80);
       if (idemKey) {
         const existingJobs = await fsList('doom_jobs', { pageSize: 50 }).catch(() => []);
@@ -12644,7 +12910,13 @@ export default async function handler(req, res) {
     if (action === 'job-status') {
       const job = await getLongJob(String(body.jobId || body.job || ''));
       if (!job) return res.status(404).json({ error: 'job not found' });
-      await ensureBackgroundDrive(job).catch(() => {});
+      // v3.12.44: polling the card also judges a stall — silence
+      // becomes requeue-once or an honest waiting verdict.
+      if (job.status === 'running') {
+        const health = await workerHealth().catch(() => null);
+        await evaluateJobStall(job, health).catch(() => {});
+      }
+      if (job.status === 'running') await ensureBackgroundDrive(job).catch(() => {});
       return res.status(200).json({ job: longJobPublic(job) });
     }
     if (action === 'job-cancel') {
@@ -12684,6 +12956,8 @@ export default async function handler(req, res) {
       // the checkpoint (plan step, partial results) is kept, so
       // the job continues where it stopped, never from zero.
       job.stallCount = 0; job.stallSigBase = ''; job.stallNormText = '';
+      job.requeueCount = 0; job.lastProgressAt = Date.now(); job.stepStartedAt = Date.now();
+      if (!job.invalidLogin) job.loginAttempts = 0;
       job.quizSameCount = 0; job.quizRecoveryTried = 0; job.quizLastNorm = '';
       job.deliveredAt = 0; job.deliveredStatus = '';
       resetRecovery(job);
@@ -13244,6 +13518,15 @@ export default async function handler(req, res) {
       if (Number(job.nextRetryAt || 0) > Date.now()) {
         return res.status(200).json({ ok: true, stop: false, skipped: true, recovering: true, retryInMs: Number(job.nextRetryAt) - Date.now(), status: job.status, currentStep: job.currentStep, strategyLevel: Number(job.strategyLevel || 0), lastHeartbeatAt: jobHeartbeatAt(job) });
       }
+      // v3.12.44: worker heartbeat carries bootId; a restart or a
+      // 3-min no-progress step is judged BEFORE another blind turn.
+      const hb = (body && body.heartbeat) || {};
+      const tickHealth = (hb.bootId || hb.startedAt)
+        ? { bootId: String(hb.bootId || ''), startedAt: String(hb.startedAt || '') } : null;
+      const stall = await evaluateJobStall(job, tickHealth).catch(() => null);
+      if (stall && stall.action === 'waiting_user') {
+        return res.status(200).json({ ok: true, stop: true, status: job.status, verdict: 'waiting_user', reason: stall.reason, currentStep: job.currentStep });
+      }
       const holder = 'drive:' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
       if (!(await claimDriveLease(job, holder))) {
         return res.status(200).json({ ok: true, stop: false, skipped: true, status: job.status, currentStep: job.currentStep });
@@ -13255,6 +13538,7 @@ export default async function handler(req, res) {
         out = await runAgent('continue', [], null, null, null, { jobId }, job.direct === true, null, collector, job.chatId || null);
       } catch (e) { tickError = e; }
       job = (await releaseDriveLease(jobId, holder)) || await getLongJob(jobId);
+      if (job) noteJobProgress(job, beforeTick);
       // v3.12.7: silent no-progress ticks escalate instead of looping.
       if (job && !tickError && job.status === 'running' && !job.userControlled) {
         const np = noteDriveProgress(job, beforeTick);
@@ -13287,6 +13571,19 @@ export default async function handler(req, res) {
         return res.status(200).json({ ok: true, stop: true, status: job.status, currentStep: job.currentStep, totalSteps: job.totalSteps, updatedAt: job.updatedAt });
       }
       if (job.status === 'running' && !job.userControlled) {
+        // v3.12.44 periodic progress in chat (silence looks stopped):
+        // post on step change, else every 5 min while running.
+        const stepChanged = Number(job.currentStep || 0) !== beforeTick.currentStep;
+        const dueProgress = Date.now() - Number(job.lastProgressDeliveredAt || jobStartedAt(job) || 0) >= 300000;
+        if (stepChanged || dueProgress) {
+          job.lastProgressDeliveredAt = Date.now();
+          await saveLongJob(job).catch(() => {});
+          const label = String((job.plan && job.plan[job.currentStep]) || job.title || '');
+          await recordChatTurn(job.chatId || 'doom-activity',
+            job.chatId ? undefined : 'Doom activity', '',
+            '⏳ እየሠራሁ ነው — step ' + (Number(job.currentStep || 0) + 1) + '/' + job.totalSteps +
+            ': ' + label + ' (' + Math.max(1, Math.round((Date.now() - (jobStartedAt(job) || Date.now())) / 60000)) + ' ደቂቃ)').catch(() => {});
+        }
         const pub = longJobPublic(job);
         return res.status(200).json({ ok: true, stop: false, status: job.status, currentStep: job.currentStep, totalSteps: job.totalSteps, updatedAt: job.updatedAt, elapsedMs: pub.elapsedMs, lastAction: pub.lastAction, lastHeartbeatAt: pub.lastHeartbeatAt, stepCount: pub.stepCount, strategyLevel: pub.strategyLevel, nextRetryAt: pub.nextRetryAt });
       }
