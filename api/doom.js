@@ -121,7 +121,7 @@ import { existsSync } from 'node:fs';
 import { gunzipSync, deflateSync } from 'node:zlib';
 
 export const config = { maxDuration: 60 };
-const BACKEND_VERSION = '3.12.51'; // v3.12.51 chat job commands (1 Jan 18:27 phone: 'job_myd4ab2vjhpe4m resume አድርግ' got model text, deterministic audit driver never ran — chat resume/cancel/pause text was never parsed, only body.resumeLongJob/button): parseJobCommand routes Amharic/English resume/cancel/pause with job id deterministically before status/model, waiting_input resume flips running, preserves login cap, drives one audit step now + ensureBackgroundDrive callback continues steps, reply carries longJob progress payload. // v3.12.50 // v3.12.50 status-query id bug (1 Jan 18:19 phone: 'undefined በstorage ውስጥ የለም' for job_myd4ab2vjhpe4m; jobs were never disappearing): statusQuery = match && test evaluated to boolean true, so statusQuery[1] was undefined and lookup searched 'undefined' — every chat status query since 3.12.44 falsely reported missing, while progress-card job-status polling (body jobId) found the job fine. parseJobStatusQuery returns the id string; jobMissingAnswer can never print undefined; restart index also mirrored to doom_job_index/<id> best-effort and lookup checks it. // v3.12.49 deterministic audit driver (1 Jan 18:10 phone: audit job_myd4ab2vjhpe4m stuck step1 after requeue; single login worked 17:31, worker Done, callbacks 0): long-job step advance depended on the model calling complete_long_step in a later turn — browser_step success never advanced currentStep. Digital Amhara audit jobs now advance in code per drive-tick (login/owner evidence -> course reads -> certs -> final report), works with live worker 3.12.38 /run/step, timeout/busy = poll-retry not ladder, resume preserves login cap and reuses proven owner evidence without another login. // v3.12.48 // v3.12.48 audit routing + substantive verdict (1 Jan 17:31 phone: sec431 audit order without audit-only suffix became single read-page, answer 'Read page' — Amharic plural ኮርሶች did not match ኮርስ stem, coursework routing missed, login branch summarised step label): coursework detection covers Amharic plurals/stems + DA/sec audit-progress-report signals, audit-only always; browser completion verdict guard forbids empty/generic answers, builds report from page evidence or honest missing/next-step.  // v3.12.47 missing-job honesty + verified creation (1 Jan 16:40: job_myd0nmfh7vl53a genuinely not found twice; created 16:16 under 3.12.43 BEFORE read-back verify existed, 16:27 'continuing' was the model guessing from history, no doom_jobs delete/TTL in code, project hardcoded same write/read): createLongJob patch+read-back must MATCH createdAt/title (3 attempts) or creation fails loudly and no id is announced; a restart index doc (doom_jobs/index_<id>, original order/plan/account, no secrets) is written+verified best-effort so a vanished job can restart in one message; missing-job status explains honestly + offers one-message restart (index order, or exact audit order for legacy jobs). // v3.12.46 embedded OTA 5.16.15 (approved 1 Jan 2027: live long-job progress card + invalid-login no-Retry + login-failure honesty; gzip+b64 embed, manifest defaults updated, minApkCode 27). // v3.12.45 job-lookup honesty (1 Jan 16:34: status query for created job_myd0nmfh7vl53a answered not-found): storage errors (quota/timeout/5xx) are NEVER reported as job-not-found (the .catch(()=>null) masked them), job ids normalised (case/punctuation), direct-get 404 falls back to a doom_jobs scan, createLongJob read-back verifies the doc before its id is announced, drive-tick storage error keeps callback alive instead of stop/missing. // v3.12.44 // v3.12.44 stuck-job + audit-only + live-progress batch (1 Jan 16:16 phone audit stuck step 1 login 11min, worker restart, silence looked stopped): coursework plan is AUDIT-ONLY (report unfinished self-check/KA/final, never complete/answer them; reply wording fixed), long-job stall verdict (no progress 3min -> requeue ONCE with login-attempt cap 2, invalid-login never retry, then WAITING_USER honest stuck message delivered to chat), worker boot-id restart detection via heartbeat/health, status query + job-status evaluate stall honestly (never 'continuing' when heartbeat/progress stale), progress fields (step/elapsed/lastActivityAt/verdict) in longJobPublic for the live card. Embedded OTA stays 5.16.12; frontend source 5.16.15 held show-first. // v3.12.43 // v3.12.43 Phase-1 batch (1 Jan real-phone fail): deterministic fallback step plan ALWAYS attached to action orders (order-type template, plan source tagged; user never sees needs_step_plan), vault pick prefers Verified + Ask-first/account-choice gate (never silently try unverified sec633 over verified sec431), invalid login = one attempt, account label named, no auto-retry (browser-status retryable only on worker-retryable/timeout, never invalid_login), waiting verdicts stay waiting. Embedded OTA stays 5.16.12; frontend source 5.16.14 held show-first. // v3.12.42 login-failure honesty: classifyLoginResult explicit invalid-login diag = wrong_password, slow/timeout still-on-login with no rejection = login_timeout (retry, never wrong_password), needs_step_plan noise never masks either; needsLogin payloads carry reason/message when known (selected_account_not_saved / no_saved_login); frontend source 5.16.13 retry note uses backend reason/message and never claims a saved login when none is confirmed. Embedded OTA stays 5.16.12 — 5.16.13 NOT embedded/published (parent decides). + // v3.12.41 embedded OTA 5.16.12 audit frontend (approved show-first 31 Dec) + // v3.12.40 logout/sequence effect evidence: login-demo-then-Logout ends back on /login (final URL == start, correct) and the v3.12.39 click-effect gate rejected it as unverified — a logout/sign-out click is now evidenced by logged-out page text, by an intermediate secure page (trail URL / notes / verified login) + the login form reappearing (username/password fields, secure area gone), or by a secure/non-login start transitioning to the login form; login-then-act round trips (intermediate secure page + final state back at the start) count too. An untouched login page with only a "Clicked Logout" claim still fails. Embedded frontend stays 5.16.11 (UI show-first hold). // v3.12.39 live-verification: click/navigation executed requires effect evidence (final URL matching the target/tab or a snapshot showing the clicked state; a lane ok without evidence falls back to the deterministic worker step-action click-text, verified by final URL, else honest click_effect_unverified failure — never executed:true on a lane/worker claim alone) + credential values redacted from all returned answer/result/snapshot text (transient login password and explicit demo/page passwords alike). Embedded frontend stays 5.16.11 (UI show-first hold). // v3.12.38 raw-order parsing (SOUL/MEMORY/facts/photo context never hijacks deterministic routing), login-then-continue (checkpointed goal+pending steps resume automatically after vault-login/card; login_done_continue drives next step; LOGIN_VERIFIED needs two signals), general action execution (lane/browser busy queue+backoff then worker step-action click/fill fallback), explicit in-order credentials transient-only/redacted, scheduled permissions in deterministic branches, schedule-sync union-merge, reserved chatId denylist, gmailConfigured async stored-token, briefing/export partial:true on storage failure. Embedded frontend stays 5.16.11 (UI show-first hold). // v3.12.37 Digital Amhara login: lane skipped for DA login/course orders (lane ate turn budget, poll expired while worker job still running, backend falsely said sign-in form not found under a visible form); login branch reports still-signing-in honestly, form-not-found only on explicit worker verdict // v3.12.36 browser-action routing: open_browser action instructions (click/fill/type/submit/post/edit/finish + Amharic) execute via browser-use lane first, honest hint on lane failure + worker fallback; Railway default provider (CloudBrowser trial ended, explicit auto/cloudbrowser honoured) + CB action misses fail honestly; lane fallback on click/field/option/action misses; course server-overrides Digital-Amhara-only; browser_step type/select/scroll + alias normalization // v3.12.35 embedded OTA 5.16.11 working dots persist + worker login redirect fix // v3.12.34 browser-agent lanes: browser-use worker sidecar + Skyvern fallback after login/form failures only (DOOM_AGENT_LANES=auto|off, worker POST /run/agent with exec token + one Gemini pool key, cert/captcha/download guards, 55s step budget), Manus adapter env-gated prepare-only (MANUS_API_KEY, no signup/card), Genspark manual-overflow brief (no public API, GENSPARK_API_KEY reserved), connector + health agentLanes, owner agent-lane-check diagnostic // v3.12.31 embedded OTA 5.16.9 overnight frontend audit (offline fingerprint unlock, deep-link retry, voice failsafe, unknown-view guard, selection/outbox/toast/switch fixes) // v3.12.30 overnight audit: Gemini per-model circuit breaker (3.8/3.6 live 503 no longer walked first on every call) + per-attempt budget split, search-grounding 503 failover + key/time caps, CloudBrowser failure breaker (trial expiry -> Railway without paying CB latency every step) + 40s CB step budget inside Vercel 60s, vault site-alias symmetric match, parallel model-check // v3.12.29 embedded OTA 5.16.8 header blur removed (Muse top fade) // v3.12.28 free upgrades: Gemini model ladder (3.8/3.6 Flash -> 3.5 Flash-Lite, per-model quota failover), Groq agent qwen3.8-27b fallback, OpenRouter free router first, Steel/Hyperbrowser/Kernel CDP browser adapters env-gated (Railway default), owner model-check // v3.12.27 embedded OTA 5.16.6 Select All contained to one message // v3.12.26 embedded OTA 5.16.5 professional UI (selection lock, card grid buttons) // v3.12.25 OTA boot fix: embedded 5.16.4 (window.stop killed DOMContentLoaded in applied bundles) // v3.12.24 slow-site: CB navigate retry+partial-load check, browser-status retryable/provider honest status, embedded OTA 5.16.1 card auto-retry // v3.12.23 backend audit fixes (CB stale-session eviction, vault sec-account exactness, scheduled-permission coverage + scheduled emailSend, email recipient-bound confirmation + header-injection guard, push deep-link for login/email/code outcomes + empty data values dropped, OTA manifest cache coherence + embedded chunk count, schedule-tick merge-not-overwrite, lease claim verify). Embedded frontend bundle is 5.16 (minApkCode 27: older/unknown APKs are offered the full 5.16 APK, never the 5.16 frontend OTA, which would claim versionCode 27 and suppress the APK update). // v3.12.22 notification deep-link: stable msg ids, push data chatId/msgId, briefing/job post into chat before push, embedded OTA 5.15.1 // v3.12.21 final 5.15: push icon/color/channel explicit, embedded frontend 5.15, APK 5.15/25 manifest // v3.12.20 CB get_page_content pageData{title,url,bodyText} normalized // v3.12.19 CB connect_to_browser needs caller-invented sessionId + browserAddress (docs) // v3.12.18 CB open: keepOpen 300 + recoverSession, unique-label retry on 406 duplicate label // v3.12.17 CB diagnostics: summary/status values in fallback reason // v3.12.16 CB MCP envelope unwrap {success,summary,status,data} — sessionId lives in .data // v3.12.15 CB open_browser response-shape diagnostics in fallback reason // v3.12.14 owner-only browser-check diagnostic (provider + fallback reason, harmless read) // v3.12.13 cloudbrowser in CONNECTOR_DEFS + health field, provider/fallback reason in job log, CB result normalized to snapshot shape // v3.12.12 CloudBrowser MCP provider (auto fallback Railway) // // v3.12.11 embedded OTA 5.14.3 boot recovery (delegation-first taps, guarded render, stray-overlay clear, 8s recovery card) // v3.12.10 embedded OTA 5.14.2 lock-cover failsafe (tap/timeout gate, embedded figure avatar, guarded boot) // // v3.12.9 OTA quota-proof: embedded 5.14.1 bundle + current manifest defaults, zero Firestore reads for manifest/bundle // v3.12.8 VAULT FIX: multi-account vault (site__sha256(email) docs, legacy migrate), index+5min cache quota resilience (storage_quota 503, stale list), verify-before-save vault-login, account threaded through coursework/login/open_browser/start_long_job/resolveJobLogin/check+list_logins; jobs bound to account+vaultId for 3 parallel accounts // v3.12.7 STALL FIX: browserWorkerStep returns worker body (missing return made every browser_step no_result, silent infinite drive loop, heartbeat masked by lease saves) + no-progress tick escalation + login-block pauses with exact reason // // v3.12.6 worker-error fast recovery (8s first backoff, step_in_progress=busy not ladder, novel-progress-only ladder reset, error detail in job log) + verify-before-done enforced in code (complete_long_step needs evidence, finish_long_job needs every plan step evidenced, started/done claim guard) // v3.12.5 waiting_input skip/continue resume (assessment pause must not trap whole audit) // v3.12.4 coursework/long-browser orders -> durable long job (never ephemeral open_browser); coordinator excludes coursework + memory items // v3.12.3 lockout: trim COUNCIL_KEY env + given key (pasted newline locked owner out) // v3.12.2 lockout recovery: public OTA manifest/bundle read + key-check // v3.12.0 brain routing/eval, python delegation, Ge'ez PDF, memory synthesis, connector status, push completeness
+const BACKEND_VERSION = '3.12.52'; // v3.12.52 job login approval persistence (1 Jan 18:31 phone: resume executed, card Waiting step1/6 'No usable saved login for motta_sec431_@gmail.com' — sec431 vault login is Verified + Ask first; creation passed the gate on the one-turn allowLogin allowance, job stored vaultId+account but NOT the approval, drive/resume resolveJobLogin had no allowance so needsApproval was lumped into a dead-end text with no approval card): Ask-first approval is now job-scoped + persisted (loginApproval {site,account,vaultId,scope:job}) at creation and on approval-retry resume, resolveJobLogin re-resolves by vaultId/account label and honours only the exact approved account, legacy jobs return a real needsApproval payload so the dashboard card shows (Allow tap resends resume with allowLogin, approval persists, audit drives), needsApproval/wrongAccount/missing messages are distinct + Amharic with the exact next tap. // v3.12.51 chat job commands (1 Jan 18:27 phone: 'job_myd4ab2vjhpe4m resume አድርግ' got model text, deterministic audit driver never ran — chat resume/cancel/pause text was never parsed, only body.resumeLongJob/button): parseJobCommand routes Amharic/English resume/cancel/pause with job id deterministically before status/model, waiting_input resume flips running, preserves login cap, drives one audit step now + ensureBackgroundDrive callback continues steps, reply carries longJob progress payload. // v3.12.50 // v3.12.50 status-query id bug (1 Jan 18:19 phone: 'undefined በstorage ውስጥ የለም' for job_myd4ab2vjhpe4m; jobs were never disappearing): statusQuery = match && test evaluated to boolean true, so statusQuery[1] was undefined and lookup searched 'undefined' — every chat status query since 3.12.44 falsely reported missing, while progress-card job-status polling (body jobId) found the job fine. parseJobStatusQuery returns the id string; jobMissingAnswer can never print undefined; restart index also mirrored to doom_job_index/<id> best-effort and lookup checks it. // v3.12.49 deterministic audit driver (1 Jan 18:10 phone: audit job_myd4ab2vjhpe4m stuck step1 after requeue; single login worked 17:31, worker Done, callbacks 0): long-job step advance depended on the model calling complete_long_step in a later turn — browser_step success never advanced currentStep. Digital Amhara audit jobs now advance in code per drive-tick (login/owner evidence -> course reads -> certs -> final report), works with live worker 3.12.38 /run/step, timeout/busy = poll-retry not ladder, resume preserves login cap and reuses proven owner evidence without another login. // v3.12.48 // v3.12.48 audit routing + substantive verdict (1 Jan 17:31 phone: sec431 audit order without audit-only suffix became single read-page, answer 'Read page' — Amharic plural ኮርሶች did not match ኮርስ stem, coursework routing missed, login branch summarised step label): coursework detection covers Amharic plurals/stems + DA/sec audit-progress-report signals, audit-only always; browser completion verdict guard forbids empty/generic answers, builds report from page evidence or honest missing/next-step.  // v3.12.47 missing-job honesty + verified creation (1 Jan 16:40: job_myd0nmfh7vl53a genuinely not found twice; created 16:16 under 3.12.43 BEFORE read-back verify existed, 16:27 'continuing' was the model guessing from history, no doom_jobs delete/TTL in code, project hardcoded same write/read): createLongJob patch+read-back must MATCH createdAt/title (3 attempts) or creation fails loudly and no id is announced; a restart index doc (doom_jobs/index_<id>, original order/plan/account, no secrets) is written+verified best-effort so a vanished job can restart in one message; missing-job status explains honestly + offers one-message restart (index order, or exact audit order for legacy jobs). // v3.12.46 embedded OTA 5.16.15 (approved 1 Jan 2027: live long-job progress card + invalid-login no-Retry + login-failure honesty; gzip+b64 embed, manifest defaults updated, minApkCode 27). // v3.12.45 job-lookup honesty (1 Jan 16:34: status query for created job_myd0nmfh7vl53a answered not-found): storage errors (quota/timeout/5xx) are NEVER reported as job-not-found (the .catch(()=>null) masked them), job ids normalised (case/punctuation), direct-get 404 falls back to a doom_jobs scan, createLongJob read-back verifies the doc before its id is announced, drive-tick storage error keeps callback alive instead of stop/missing. // v3.12.44 // v3.12.44 stuck-job + audit-only + live-progress batch (1 Jan 16:16 phone audit stuck step 1 login 11min, worker restart, silence looked stopped): coursework plan is AUDIT-ONLY (report unfinished self-check/KA/final, never complete/answer them; reply wording fixed), long-job stall verdict (no progress 3min -> requeue ONCE with login-attempt cap 2, invalid-login never retry, then WAITING_USER honest stuck message delivered to chat), worker boot-id restart detection via heartbeat/health, status query + job-status evaluate stall honestly (never 'continuing' when heartbeat/progress stale), progress fields (step/elapsed/lastActivityAt/verdict) in longJobPublic for the live card. Embedded OTA stays 5.16.12; frontend source 5.16.15 held show-first. // v3.12.43 // v3.12.43 Phase-1 batch (1 Jan real-phone fail): deterministic fallback step plan ALWAYS attached to action orders (order-type template, plan source tagged; user never sees needs_step_plan), vault pick prefers Verified + Ask-first/account-choice gate (never silently try unverified sec633 over verified sec431), invalid login = one attempt, account label named, no auto-retry (browser-status retryable only on worker-retryable/timeout, never invalid_login), waiting verdicts stay waiting. Embedded OTA stays 5.16.12; frontend source 5.16.14 held show-first. // v3.12.42 login-failure honesty: classifyLoginResult explicit invalid-login diag = wrong_password, slow/timeout still-on-login with no rejection = login_timeout (retry, never wrong_password), needs_step_plan noise never masks either; needsLogin payloads carry reason/message when known (selected_account_not_saved / no_saved_login); frontend source 5.16.13 retry note uses backend reason/message and never claims a saved login when none is confirmed. Embedded OTA stays 5.16.12 — 5.16.13 NOT embedded/published (parent decides). + // v3.12.41 embedded OTA 5.16.12 audit frontend (approved show-first 31 Dec) + // v3.12.40 logout/sequence effect evidence: login-demo-then-Logout ends back on /login (final URL == start, correct) and the v3.12.39 click-effect gate rejected it as unverified — a logout/sign-out click is now evidenced by logged-out page text, by an intermediate secure page (trail URL / notes / verified login) + the login form reappearing (username/password fields, secure area gone), or by a secure/non-login start transitioning to the login form; login-then-act round trips (intermediate secure page + final state back at the start) count too. An untouched login page with only a "Clicked Logout" claim still fails. Embedded frontend stays 5.16.11 (UI show-first hold). // v3.12.39 live-verification: click/navigation executed requires effect evidence (final URL matching the target/tab or a snapshot showing the clicked state; a lane ok without evidence falls back to the deterministic worker step-action click-text, verified by final URL, else honest click_effect_unverified failure — never executed:true on a lane/worker claim alone) + credential values redacted from all returned answer/result/snapshot text (transient login password and explicit demo/page passwords alike). Embedded frontend stays 5.16.11 (UI show-first hold). // v3.12.38 raw-order parsing (SOUL/MEMORY/facts/photo context never hijacks deterministic routing), login-then-continue (checkpointed goal+pending steps resume automatically after vault-login/card; login_done_continue drives next step; LOGIN_VERIFIED needs two signals), general action execution (lane/browser busy queue+backoff then worker step-action click/fill fallback), explicit in-order credentials transient-only/redacted, scheduled permissions in deterministic branches, schedule-sync union-merge, reserved chatId denylist, gmailConfigured async stored-token, briefing/export partial:true on storage failure. Embedded frontend stays 5.16.11 (UI show-first hold). // v3.12.37 Digital Amhara login: lane skipped for DA login/course orders (lane ate turn budget, poll expired while worker job still running, backend falsely said sign-in form not found under a visible form); login branch reports still-signing-in honestly, form-not-found only on explicit worker verdict // v3.12.36 browser-action routing: open_browser action instructions (click/fill/type/submit/post/edit/finish + Amharic) execute via browser-use lane first, honest hint on lane failure + worker fallback; Railway default provider (CloudBrowser trial ended, explicit auto/cloudbrowser honoured) + CB action misses fail honestly; lane fallback on click/field/option/action misses; course server-overrides Digital-Amhara-only; browser_step type/select/scroll + alias normalization // v3.12.35 embedded OTA 5.16.11 working dots persist + worker login redirect fix // v3.12.34 browser-agent lanes: browser-use worker sidecar + Skyvern fallback after login/form failures only (DOOM_AGENT_LANES=auto|off, worker POST /run/agent with exec token + one Gemini pool key, cert/captcha/download guards, 55s step budget), Manus adapter env-gated prepare-only (MANUS_API_KEY, no signup/card), Genspark manual-overflow brief (no public API, GENSPARK_API_KEY reserved), connector + health agentLanes, owner agent-lane-check diagnostic // v3.12.31 embedded OTA 5.16.9 overnight frontend audit (offline fingerprint unlock, deep-link retry, voice failsafe, unknown-view guard, selection/outbox/toast/switch fixes) // v3.12.30 overnight audit: Gemini per-model circuit breaker (3.8/3.6 live 503 no longer walked first on every call) + per-attempt budget split, search-grounding 503 failover + key/time caps, CloudBrowser failure breaker (trial expiry -> Railway without paying CB latency every step) + 40s CB step budget inside Vercel 60s, vault site-alias symmetric match, parallel model-check // v3.12.29 embedded OTA 5.16.8 header blur removed (Muse top fade) // v3.12.28 free upgrades: Gemini model ladder (3.8/3.6 Flash -> 3.5 Flash-Lite, per-model quota failover), Groq agent qwen3.8-27b fallback, OpenRouter free router first, Steel/Hyperbrowser/Kernel CDP browser adapters env-gated (Railway default), owner model-check // v3.12.27 embedded OTA 5.16.6 Select All contained to one message // v3.12.26 embedded OTA 5.16.5 professional UI (selection lock, card grid buttons) // v3.12.25 OTA boot fix: embedded 5.16.4 (window.stop killed DOMContentLoaded in applied bundles) // v3.12.24 slow-site: CB navigate retry+partial-load check, browser-status retryable/provider honest status, embedded OTA 5.16.1 card auto-retry // v3.12.23 backend audit fixes (CB stale-session eviction, vault sec-account exactness, scheduled-permission coverage + scheduled emailSend, email recipient-bound confirmation + header-injection guard, push deep-link for login/email/code outcomes + empty data values dropped, OTA manifest cache coherence + embedded chunk count, schedule-tick merge-not-overwrite, lease claim verify). Embedded frontend bundle is 5.16 (minApkCode 27: older/unknown APKs are offered the full 5.16 APK, never the 5.16 frontend OTA, which would claim versionCode 27 and suppress the APK update). // v3.12.22 notification deep-link: stable msg ids, push data chatId/msgId, briefing/job post into chat before push, embedded OTA 5.15.1 // v3.12.21 final 5.15: push icon/color/channel explicit, embedded frontend 5.15, APK 5.15/25 manifest // v3.12.20 CB get_page_content pageData{title,url,bodyText} normalized // v3.12.19 CB connect_to_browser needs caller-invented sessionId + browserAddress (docs) // v3.12.18 CB open: keepOpen 300 + recoverSession, unique-label retry on 406 duplicate label // v3.12.17 CB diagnostics: summary/status values in fallback reason // v3.12.16 CB MCP envelope unwrap {success,summary,status,data} — sessionId lives in .data // v3.12.15 CB open_browser response-shape diagnostics in fallback reason // v3.12.14 owner-only browser-check diagnostic (provider + fallback reason, harmless read) // v3.12.13 cloudbrowser in CONNECTOR_DEFS + health field, provider/fallback reason in job log, CB result normalized to snapshot shape // v3.12.12 CloudBrowser MCP provider (auto fallback Railway) // // v3.12.11 embedded OTA 5.14.3 boot recovery (delegation-first taps, guarded render, stray-overlay clear, 8s recovery card) // v3.12.10 embedded OTA 5.14.2 lock-cover failsafe (tap/timeout gate, embedded figure avatar, guarded boot) // // v3.12.9 OTA quota-proof: embedded 5.14.1 bundle + current manifest defaults, zero Firestore reads for manifest/bundle // v3.12.8 VAULT FIX: multi-account vault (site__sha256(email) docs, legacy migrate), index+5min cache quota resilience (storage_quota 503, stale list), verify-before-save vault-login, account threaded through coursework/login/open_browser/start_long_job/resolveJobLogin/check+list_logins; jobs bound to account+vaultId for 3 parallel accounts // v3.12.7 STALL FIX: browserWorkerStep returns worker body (missing return made every browser_step no_result, silent infinite drive loop, heartbeat masked by lease saves) + no-progress tick escalation + login-block pauses with exact reason // // v3.12.6 worker-error fast recovery (8s first backoff, step_in_progress=busy not ladder, novel-progress-only ladder reset, error detail in job log) + verify-before-done enforced in code (complete_long_step needs evidence, finish_long_job needs every plan step evidenced, started/done claim guard) // v3.12.5 waiting_input skip/continue resume (assessment pause must not trap whole audit) // v3.12.4 coursework/long-browser orders -> durable long job (never ephemeral open_browser); coordinator excludes coursework + memory items // v3.12.3 lockout: trim COUNCIL_KEY env + given key (pasted newline locked owner out) // v3.12.2 lockout recovery: public OTA manifest/bundle read + key-check // v3.12.0 brain routing/eval, python delegation, Ge'ez PDF, memory synthesis, connector status, push completeness
 
 /* ── Env ── */
 const GROQ_KEY = (process.env.GROQ_API_KEY || '').trim();
@@ -4743,7 +4743,7 @@ async function agentToolCall(name, args, ctx) {
     }
     // Bound to its account (+ vault id): a new account's job is a new
     // job doc + its own worker session; running jobs are never touched.
-    const job = await createLongJob({ title, site, account: dlEmail || (login && login.email) || account || '', accountLabel: dlEmail || (login && login.email) || account || '', vaultId, url, plan, direct: ctx.direct === true, loginEnc: dlEnc, loginIv: dlIv, loginEmail: dlEmail, chatId: ctx.chatId || null, anonymous: !login && !dlEmail, originalOrder: ctx.order || title });
+    const job = await createLongJob({ title, site, account: dlEmail || (login && login.email) || account || '', accountLabel: dlEmail || (login && login.email) || account || '', vaultId, loginApproval: dlEmail ? null : jobLoginApprovalFor(login, site, ctx.allowLogin), url, plan, direct: ctx.direct === true, loginEnc: dlEnc, loginIv: dlIv, loginEmail: dlEmail, chatId: ctx.chatId || null, anonymous: !login && !dlEmail, originalOrder: ctx.order || title });
     ctx.longJob = job;
     prog('opening_browser');
     try {
@@ -6844,6 +6844,12 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
         job.waitingReason = '';
         job.nextRetryAt = 0;
         resetRecovery(job);
+        // Approval-card retry carries allowLogin: persist it as this
+        // job's approval so background ticks keep driving (3.12.52).
+        if (allowLoginMatches(allowLogin, job.site, job.account) && !jobApprovalAllowLogin(job)) {
+          job.loginApproval = { site: normSite(job.site), account: job.account || '',
+            vaultId: job.vaultId || null, scope: 'job', approvedAt: Date.now() };
+        }
         if (job.site === 'digitalamhara') job.url = 'https://digitalamhara.et/dl/my/courses.php';
         job.log = Array.isArray(job.log) ? job.log : [];
         job.log.push({ t: Date.now(), text: 'Resumed by owner order — skipping blocker page, continuing audit' });
@@ -6873,11 +6879,12 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
     // v3.12.49: audit resume drives deterministically too — the
     // model never gates step advance (18:10 stuck step 1).
     if (!resumeLongJob.keepMessage && isDeterministicAuditJob(job)) {
-      const driven = await driveAuditStep(job).catch(e => ({ driven: false, reason: clip(e.message || 'audit drive failed', 120) }));
+      const driven = await driveAuditStep(job, { allowLogin }).catch(e => ({ driven: false, reason: clip(e.message || 'audit drive failed', 120) }));
       return { answer: job.status === 'done' ? (job.summary || auditFinalReport(job))
           : driven.advanced ? 'Audit step complete — now step ' + (Number(job.currentStep || 0) + 1) + '/' + job.totalSteps + ': ' + String((job.plan && job.plan[job.currentStep]) || '') + '. Continuing in the background.'
           : 'Audit continuing automatically (' + (driven.reason || 'working') + ') — step ' + (Number(job.currentStep || 0) + 1) + '/' + job.totalSteps + '.',
-        toolCalls: ['audit_drive'], browserJob: null, needsLogin: null, longJob: longJobPublic(job), background: job.status === 'running' };
+        toolCalls: ['audit_drive'], browserJob: null, needsLogin: null,
+        needsApproval: driven.needsApproval || null, longJob: longJobPublic(job), background: job.status === 'running' };
     }
     if (collector) collector.longJob = resumeJob;
     // v3.6.0 (Doom Browser follow-up): keepMessage keeps the user's
@@ -7011,10 +7018,15 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
     // ticks steps 2-6 without user nudging.
     let driven = null;
     if (isDeterministicAuditJob(job)) {
-      driven = await driveAuditStep(job).catch(e => ({ driven: false, reason: clip(e.message || 'audit drive failed', 120) }));
+      driven = await driveAuditStep(job, { allowLogin }).catch(e => ({ driven: false, reason: clip(e.message || 'audit drive failed', 120) }));
     }
     if (job.status === 'running') await ensureBackgroundDrive(job, { force: true }).catch(() => {});
     const stepLabel = String((job.plan && job.plan[job.currentStep]) || '');
+    if (driven && driven.needsApproval) {
+      return { answer: job.waitingInput || needsApprovalAnswer(job.site, rawOrder),
+        toolCalls: ['job_resume', 'audit_drive'], browserJob: null, needsLogin: null,
+        needsApproval: driven.needsApproval, longJob: longJobPublic(job), background: false };
+    }
     return { answer: job.status === 'done' ? (job.summary || auditFinalReport(job))
         : job.status === 'waiting_input' ? (job.waitingInput || (am ? 'Job ይጠብቃል።' : 'Job is waiting for you.'))
         : am ? `እየሠራሁ ነው ወንድሜ — step ${Number(job.currentStep || 0) + 1}/${job.totalSteps}: ${stepLabel}። በካርዱ ላይ progress ይታያል፣ ሲጨርስ ውጤቱን እልክልሃለሁ።`
@@ -7140,7 +7152,8 @@ async function runAgentInner(message, history, resumeCodeJob, allowLogin, reques
       const job = await createLongJob({
         title: (cw.site === 'digitalamhara' ? 'Digital Amhara — full audit all 3 courses' : 'Coursework audit — ' + cw.site) +
           (account ? ' — ' + account : ''),
-        site: cw.site, account, accountLabel: account, vaultId: gated.login.id || null, url: cw.url, plan,
+        site: cw.site, account, accountLabel: account, vaultId: gated.login.id || null,
+        loginApproval: jobLoginApprovalFor(gated.login, cw.site, allowLogin), url: cw.url, plan,
         chatId: chatId || null, originalOrder: rawOrder, auditOnly: true
       });
       toolCalls.push('start_long_job');
@@ -8850,6 +8863,12 @@ async function createLongJob(data, deps) {
   // v3.6.0 (Doom Browser direct mode): an ephemeral job — hidden from
   // job-list, driven by the app's polling, deleted/cancelled when the
   // session ends. Same engine, no separate code path.
+  if (data.loginApproval && data.loginApproval.scope === 'job') {
+    job.loginApproval = { site: normSite(data.loginApproval.site || job.site),
+      account: String(data.loginApproval.account || job.account || '').slice(0, 120),
+      vaultId: data.loginApproval.vaultId ? String(data.loginApproval.vaultId).slice(0, 120) : job.vaultId,
+      scope: 'job', approvedAt: Number(data.loginApproval.approvedAt || Date.now()) };
+  }
   if (data.direct) job.direct = true;
   if (data.chatId) job.chatId = String(data.chatId).slice(0, 80);
   // v3.9.1: a job with no account and no encrypted login is a public/
@@ -9053,6 +9072,37 @@ function isPublicNoLoginSite(site, url) {
   if (s === 'examplecom' || s === 'exampleorg' || s === 'examplenet' || s === 'example') return true;
   try { return /^(www\.)?example\.(com|org|net)$/i.test(new URL(String(url || '')).hostname); } catch (_e) { return false; }
 }
+/* v3.12.52: Ask-first approval is JOB-scoped. The dashboard
+   allowance (allowLogin) lives for one turn; a durable job must
+   carry the approval the owner gave for THIS job/account, or
+   every later drive tick re-hits the gate with no way to ask.
+   Approval matches only the exact site + account email (+ vault
+   id when known) — never another account on the site. */
+function allowLoginMatches(allow, site, email) {
+  const a = String(allow || '').trim();
+  if (!a) return false;
+  return normSite(a) === normSite(site) ||
+    a.toLowerCase() === String(email || '').trim().toLowerCase();
+}
+function jobLoginApprovalFor(login, site, allowLogin) {
+  if (!login || login.auto !== false) return null;
+  if (!allowLoginMatches(allowLogin, site, login.email)) return null;
+  return { site: normSite(site), account: String(login.email || ''),
+    vaultId: login.id || null, scope: 'job', approvedAt: Date.now() };
+}
+function jobApprovalAllowLogin(job) {
+  const ap = job && job.loginApproval;
+  if (!ap || ap.scope !== 'job') return '';
+  if (normSite(ap.site) !== normSite(job.site)) return '';
+  const acct = String(job.account || job.accountLabel || '').trim().toLowerCase();
+  if (acct && String(ap.account || '').trim().toLowerCase() !== acct &&
+      !accountMatchesEmail(ap.account, acct)) return '';
+  if (ap.vaultId && job.vaultId && String(ap.vaultId) !== String(job.vaultId)) return '';
+  return String(ap.account || ap.site || '');
+}
+function effectiveJobAllowLogin(job, ctxAllow) {
+  return String(ctxAllow || '').trim() || jobApprovalAllowLogin(job);
+}
 async function resolveJobLogin(job, ctx) {
   if (job.anonymous && !job.loginEnc) return { anonymous: true, email: '' };
   if (job.loginEnc && job.loginIv) {
@@ -9063,16 +9113,30 @@ async function resolveJobLogin(job, ctx) {
   }
   // Bound to this job's account: pickLoginAccount returns only a
   // matching saved login, never another account on the site.
+  const allowLogin = effectiveJobAllowLogin(job, ctx && ctx.allowLogin);
   let gated;
-  try { gated = await getLoginGated(job.site, ctx && ctx.allowLogin, job.account || null); }
+  try { gated = await getLoginGated(job.site, allowLogin, job.vaultId || job.account || null); }
   catch (e) {
     if (isFirestoreQuotaError(e)) return { storageQuota: true, site: normSite(job.site), account: job.account || '' };
     throw e;
   }
-  if (gated.needsApproval) return { needsApproval: true, site: normSite(job.site), account: job.account || '' };
+  if (gated.needsApproval) return { needsApproval: true, site: normSite(job.site),
+    account: (gated.pendingAccount && gated.pendingAccount.email) || job.account || '',
+    vaultId: (gated.pendingAccount && gated.pendingAccount.id) || job.vaultId || null,
+    reason: gated.reason || 'ask_first', choices: gated.choices || null };
   const login = gated.login;
   if (login) {
+    // Wrong-account guard: a job bound to an account never uses a
+    // different saved login, even if the vault pick drifted.
+    if (job.account && login.email &&
+        String(login.email).trim().toLowerCase() !== String(job.account).trim().toLowerCase() &&
+        !accountMatchesEmail(login.email, job.account)) {
+      return { wrongAccount: true, site: normSite(job.site), account: job.account,
+        savedEmail: login.email, savedEmails: [login.email] };
+    }
     if (!job.vaultId && login.id) job.vaultId = login.id;
+    const approval = jobLoginApprovalFor(login, job.site, allowLogin);
+    if (approval && !jobApprovalAllowLogin(job)) job.loginApproval = approval;
     if (!job.accountLabel && login.email) job.accountLabel = login.email;
     return login;
   }
@@ -9167,7 +9231,7 @@ function auditFinalReport(job) {
 async function driveAuditStep(job, deps) {
   const d = deps || {};
   const stepFn = d.step || ((url, opts) => browserWorkerStep(url, opts));
-  const loginFn = d.login || ((j) => resolveJobLogin(j, {}));
+  const loginFn = d.login || ((j) => resolveJobLogin(j, { allowLogin: d.allowLogin }));
   const save = d.save || ((j, a) => saveLongJob(j, a));
   const now = Number(d.now || Date.now());
   if (!isDeterministicAuditJob(job) || job.status !== 'running') return { driven: false, reason: 'not_audit_job' };
@@ -9210,8 +9274,29 @@ async function driveAuditStep(job, deps) {
   }
   if (!login || login.needsApproval || login.wrongAccount) {
     job.status = 'waiting_input';
-    job.waitingReason = login && login.needsApproval ? 'needs_approval' : 'needs_job_login';
-    job.waitingInput = 'No usable saved login for this job\'s account (' + (job.account || job.site) + '). Sign this job in, then resume it.';
+    const am = /[\u1200-\u137F]/.test(String(job.originalOrder || ''));
+    const acct = (login && login.account) || job.accountLabel || job.account || job.site;
+    if (login && login.needsApproval) {
+      job.waitingReason = 'needs_approval';
+      job.waitingInput = am
+        ? 'የ' + acct + ' login "Ask first" ተደርጓል ወንድሜ — በapproval card ላይ Allow ንካ፣ auditው ወዲያው ይቀጥላል።'
+        : 'The saved login for ' + acct + ' is set to Ask first — tap Allow on the approval card and the audit continues at once.';
+      await save(job, 'paused — needs login approval').catch(() => {});
+      return { driven: true, advanced: false, waiting: true, reason: 'needs_approval',
+        needsApproval: { site: normSite(job.site), account: acct, jobId: job.id } };
+    }
+    if (login && login.wrongAccount) {
+      job.waitingReason = 'wrong_account';
+      job.waitingInput = am
+        ? 'ለ' + acct + ' የተቀመጠ login የለም ወንድሜ (የተቀመጠው ' + (login.savedEmail || 'ሌላ account') + ' ነው) — ሌላ account አልጠቀምም። የዚህን account login በLogins ውስጥ ጨምር፣ ከዚያ resume አድርግ።'
+        : 'No saved login for ' + acct + ' (saved: ' + (login.savedEmail || 'another account') + ') — Doom will not use another account. Add this account in Logins, then resume.';
+      await save(job, 'paused — wrong account').catch(() => {});
+      return { driven: true, advanced: false, waiting: true, reason: 'wrong_account' };
+    }
+    job.waitingReason = 'needs_job_login';
+    job.waitingInput = am
+      ? 'ለ' + acct + ' የተቀመጠ login የለም ወንድሜ — በLogins ውስጥ loginውን ጨምር፣ ከዚያ resume አድርግ።'
+      : 'No saved login for ' + acct + ' — add it in Logins, then resume this job.';
     await save(job, 'paused — needs job login').catch(() => {});
     return { driven: true, advanced: false, waiting: true, reason: job.waitingReason };
   }
@@ -9598,6 +9683,7 @@ async function resumeLoginContinuation(o) {
     title: clip('Continue: ' + rec.goal, 120), site: rec.site,
     account: account || rec.account || '',
     accountLabel: account || rec.account || '',
+    loginApproval: (account || rec.account) ? { site: rec.site, account: account || rec.account, scope: 'job', approvedAt: Date.now() } : null,
     url, plan: rec.pendingSteps && rec.pendingSteps.length
       ? rec.pendingSteps : continuationPendingSteps(rec.goal, rec.site),
     chatId: rec.chatId || (o && o.chatId) || null,
@@ -12853,7 +12939,8 @@ export const __brain = { routeTask, trimHistoryMessages, splitOrder, coordinator
   redactCredentialValues, actionEffectEvidence, clickTargetsOf,
   parseStepActionsFromInstruction, fallbackStepPlan, ensureStepPlan, validateStepPlan, detectOrderType, loginVerifiedSignals, isBusyCode,
   isReservedChatId, goalBeyondLogin, continuationPendingSteps, isEmptyBrowserVerdict, browserEvidenceReport, guardBrowserVerdict,
-  isDeterministicAuditJob, ownerNameFromText, auditCourseLinksFromSnapshot, auditEvidenceLines, completeAuditStep, driveAuditStep, auditFinalReport };
+  isDeterministicAuditJob, ownerNameFromText, auditCourseLinksFromSnapshot, auditEvidenceLines, completeAuditStep, driveAuditStep, auditFinalReport,
+  allowLoginMatches, jobLoginApprovalFor, jobApprovalAllowLogin, effectiveJobAllowLogin, resolveJobLogin };
 export const __backend312 = {
   BACKEND_VERSION, routeTask, splitOrder, coordinatorEligible, runCoordinator,
   subAgentPublic, synthesizeMemory, buildFollowUps, extractDurableFacts,
@@ -13501,8 +13588,13 @@ export default async function handler(req, res) {
       // credential submission on resume).
       applyJobResume(job);
       await saveLongJob(job, 'resumed by Anani');
-      await ensureBackgroundDrive(job).catch(() => {});
-      return res.status(200).json({ job: longJobPublic(job) });
+      let driven = null;
+      if (isDeterministicAuditJob(job)) {
+        driven = await driveAuditStep(job, { allowLogin: body.allowLogin || null }).catch(() => null);
+      }
+      if (job.status === 'running') await ensureBackgroundDrive(job).catch(() => {});
+      return res.status(200).json({ job: longJobPublic(job),
+        needsApproval: (driven && driven.needsApproval) || null });
     }
     if (action === 'job-login') {
       if (!VAULT_KEY) return res.status(503).json({ error: 'Vault is not configured. Set ANU_VAULT_KEY in Vercel.' });
