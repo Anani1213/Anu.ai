@@ -8488,7 +8488,7 @@ function jobStatusAnswer(job, now, am) {
   const t = Number(now || Date.now());
   const step = Math.min(Number(job.currentStep || 0) + 1, Math.max(1, Number(job.totalSteps || 1)));
   const label = String((job.plan && job.plan[job.currentStep]) || job.title || '');
-  const elapsedMin = Math.max(0, Math.round((t - (jobStartedAt(job) || t)) / 60000));
+  const elapsedMin = Math.max(0, Math.round((Number(job.activeMs || 0) || Math.min(t - (Number(job.runStartedAt || 0) || jobStartedAt(job) || t), 4 * 3600000)) / 60000)); // v3.12.57 active/run-segment, not overnight wall-clock
   const progressAgeMin = jobProgressAt(job) ? Math.max(0, Math.round((t - jobProgressAt(job)) / 60000)) : elapsedMin;
   const verdict = jobVerdict(job, t);
   const stale = staleAuditFalseDoneSteps(job);
