@@ -9695,10 +9695,17 @@ async function driveAuditStep(job, deps) {
       (lines.length ? ': ' + lines.join('; ') : '') +
       (acts.length ? ' | activities: ' + acts.join('; ') : ''));
   }
-  // Certificates step: read each direct customcert page (read-only).
+  // Certificates step: ONE course per drive tick (read + download
+  // + render in one tick for all 3 killed the background callback
+  // live 2 Jan — callback_silent stall). Progress in
+  // auditData.certParts survives ticks; finish only when all 3 done.
   if (isCertStep) {
-    const reads = [{ course: 'Basic', out, text }];
-    for (const c of ['Intermediate', 'Advanced']) {
+    job.auditData = job.auditData || { courses: {} };
+    job.auditData.certParts = job.auditData.certParts || {};
+    const pendingCerts = AUDIT_COURSES.filter(c => !job.auditData.certParts[c]);
+    const thisCert = pendingCerts[0] || 'Basic';
+    const reads = thisCert === 'Basic' ? [{ course: 'Basic', out, text }] : [];
+    for (const c of (thisCert === 'Basic' ? [] : [thisCert])) {
       try {
         const o2 = await stepFn(auditCertUrl(c), { jobId: job.id, loginSite: job.site,
           account: job.account, login: loginForWorker,
@@ -9777,12 +9784,24 @@ async function driveAuditStep(job, deps) {
           }
         }
       }
-      parts.push(r.course + ' cert ' + (url || auditCertUrl(r.course)) +
+      const part = r.course + ' cert ' + (url || auditCertUrl(r.course)) +
         (certLines.length ? ': ' + certLines.join('; ') : ': no certificate status lines') +
-        (ids.length ? '; IDs: ' + ids.join(', ') : '') + pngNote);
+        (ids.length ? '; IDs: ' + ids.join(', ') : '') + pngNote;
+      parts.push(part);
+      job.auditData.certParts[r.course] = { part, readable: isReadable,
+        png: Boolean((job.files || []).some(f => f && f.course === r.course && f.renderId)) };
     }
-    return finish('Certificates read directly (' + readable + '/3 readable, ' +
-      pngs + ' PNG delivered) — ' + parts.join(' | '));
+    const doneCerts = AUDIT_COURSES.filter(c => job.auditData.certParts[c]);
+    if (doneCerts.length < 3) {
+      job.nextRetryAt = now + 5000;
+      await save(job, 'certificate ' + thisCert + ' done — next course next tick').catch(() => {});
+      return { driven: true, advanced: false, retry: true, reason: 'cert_next_course' };
+    }
+    const allParts = AUDIT_COURSES.map(c => job.auditData.certParts[c].part);
+    const allReadable = AUDIT_COURSES.filter(c => job.auditData.certParts[c].readable).length;
+    const allPngs = AUDIT_COURSES.filter(c => job.auditData.certParts[c].png).length;
+    return finish('Certificates read directly (' + allReadable + '/3 readable, ' +
+      allPngs + ' PNG delivered) — ' + allParts.join(' | '));
   }
   const lines2 = auditEvidenceLines(text, '');
   return finish('Read at ' + (out.url || targetUrl) + (lines2.length ? ': ' + lines2.join('; ') : ': no evidence lines'));
