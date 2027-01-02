@@ -9768,6 +9768,7 @@ async function driveAuditStep(job, deps) {
           }
           if ((job.files || []).some(f => f && f.course === r.course && f.renderId)) {
             pngs++; pngNote = '; PNG delivered';
+            await save(job, 'certificate PNG captured — ' + r.course).catch(() => {}); // survive tick deadline
             job.auditData.courses[r.course].certPng = true;
           } else {
             markAuditIncomplete(job, idx, r.course +
